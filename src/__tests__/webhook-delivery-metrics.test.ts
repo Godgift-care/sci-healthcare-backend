@@ -79,7 +79,7 @@ describe('webhook delivery metrics (#217)', () => {
     expect(metrics).not.toContain('metric-test-secret');
     const observations = await webhookDeliveryDuration.get();
     expect(
-      observations.values.some((v) => v.metricName.endsWith('_sum') && v.value >= 0.025),
+      observations.values.some((v) => (v.metricName ?? '').endsWith('_sum') && v.value >= 0.025),
     ).toBe(true);
   });
 

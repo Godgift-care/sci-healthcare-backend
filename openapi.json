@@ -3614,6 +3614,119 @@
         }
       }
     },
+    "/v1/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contract events emitted by one Stellar transaction, in ledger then id order — the on-chain record behind whatever that transaction changed. `txHash` is echoed lower-cased, `total` counts the events, and a hash with no events (unknown, or not yet indexed) answers `200` with an empty `events` array rather than a miss.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                  "details": [
+                    {
+                      "keyword": "invalid_format",
+                      "instancePath": "/hash",
+                      "schemaPath": "#/hash/invalid_format",
+                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                      "params": {
+                        "origin": "string",
+                        "format": "regex",
+                        "pattern": "/^[0-9a-fA-F]{64}$/"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: bad_request` — the `hash` path segment is not 64 hexadecimal digits, so the request never reached the read model. `details` carries the schema violation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/receipts": {
       "get": {
         "responses": {
@@ -8750,6 +8863,119 @@
                   "type": "integer"
                 },
                 "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contract events emitted by one Stellar transaction, in ledger then id order — the on-chain record behind whatever that transaction changed. `txHash` is echoed lower-cased, `total` counts the events, and a hash with no events (unknown, or not yet indexed) answers `200` with an empty `events` array rather than a miss.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                  "details": [
+                    {
+                      "keyword": "invalid_format",
+                      "instancePath": "/hash",
+                      "schemaPath": "#/hash/invalid_format",
+                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                      "params": {
+                        "origin": "string",
+                        "format": "regex",
+                        "pattern": "/^[0-9a-fA-F]{64}$/"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: bad_request` — the `hash` path segment is not 64 hexadecimal digits, so the request never reached the read model. `details` carries the schema violation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
               }
             }
           }

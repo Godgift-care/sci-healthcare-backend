@@ -11,6 +11,8 @@ import { encodeCursor } from '../lib/cursor.js';
 import { backfillDailyStats } from '../lib/daily-stats.js';
 import { CLAIM_GRACE_MS } from '../lib/lifecycle.js';
 import { LIST_ROUTE_PUBLIC_MAX } from '../lib/rate-limits.js';
+import { APP_VERSION } from '../lib/version.js';
+import { webhookCircuit } from '../lib/webhooks.js';
 import { resetStatsCache } from '../routes/health.js';
 import { server } from '../stellar/client.js';
 

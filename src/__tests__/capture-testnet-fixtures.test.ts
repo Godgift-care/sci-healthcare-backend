@@ -37,7 +37,9 @@ describe('capture-testnet-fixtures helpers', () => {
       contracts: null,
     });
     const p = parseArgs(['--out', '/tmp/fx', '--window', '50', '--max-ledgers', '400']);
-    expect(p.outDir).toBe('/tmp/fx');
+    // parseArgs resolves --out to an absolute path, so compare against the
+    // resolved form rather than the POSIX literal (on Windows it is C:\tmp\fx).
+    expect(p.outDir).toBe(path.resolve('/tmp/fx'));
     expect(p.window).toBe(50);
     expect(p.maxLedgers).toBe(400);
   });

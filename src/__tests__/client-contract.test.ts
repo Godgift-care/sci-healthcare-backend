@@ -599,6 +599,12 @@ beforeAll(async () => {
   await prisma.governanceEvent.deleteMany();
   await prisma.servicePriceChange.deleteMany();
   await prisma.providerStatusChange.deleteMany();
+  // `/ready` degrades (503) on an unresolved failed event or an aged webhook
+  // delivery left by another file in this shared database, which would make
+  // `client.ready()` throw before it could be shape-checked. Clear both so the
+  // healthy branch is reached regardless of suite order.
+  await prisma.failedEvent.deleteMany();
+  await prisma.webhookDelivery.deleteMany();
   await seedLocalData(prisma);
 
   const now = Date.now();

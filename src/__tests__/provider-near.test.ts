@@ -83,6 +83,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  // Vouchers and services both carry a foreign key to Provider, so a voucher
+  // left behind by another file (the suite shares one database) would make the
+  // blanket provider reset below fail on that constraint. Clear both first.
+  await prisma.voucher.deleteMany();
   await prisma.service.deleteMany();
   await prisma.provider.deleteMany();
   await seed();

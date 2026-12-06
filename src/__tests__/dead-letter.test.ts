@@ -251,11 +251,13 @@ describe('http', () => {
 
     expect((await before('events_applied_total')).join('|')).not.toBe(applied0);
     expect((await before('events_skipped_total')).join('|')).not.toBe(skipped0);
-    expect(await registry.getSingleMetricAsString('events_applied_total')).toContain(
-      'events_applied_total{name="provider_registered"}',
+    // The counters carry a bounded `contract` label alongside `name`
+    // (metrics.ts), so match the sample by name without pinning label order.
+    expect(await registry.getSingleMetricAsString('events_applied_total')).toMatch(
+      /events_applied_total\{[^}]*name="provider_registered"[^}]*\}/,
     );
-    expect(await registry.getSingleMetricAsString('events_skipped_total')).toContain(
-      'events_skipped_total{name="provider_status_changed"}',
+    expect(await registry.getSingleMetricAsString('events_skipped_total')).toMatch(
+      /events_skipped_total\{[^}]*name="provider_status_changed"[^}]*\}/,
     );
   });
 });

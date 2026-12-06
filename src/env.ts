@@ -183,11 +183,12 @@ const envShape = z.object({
 });
 
 /**
- * The CORS rule, applied after the shape parses. Kept off the object literal
- * so `env-docs.test.ts`, which reads the shape as text, stops at its closing
- * brace.
+ * The shape plus the CORS and API-key-hash rules, applied after the object
+ * parses. Kept off the object literal so `env-docs.test.ts`, which reads the
+ * shape as text, stops at its closing brace. The webhook rule is layered on
+ * top of this in `schema` below.
  */
-export const schema = envShape
+const corsSchema = envShape
   .refine((cfg) => corsViolation(cfg) === null, {
     error: (issue) => ({
       message:

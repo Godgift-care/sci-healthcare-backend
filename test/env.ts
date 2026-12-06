@@ -24,6 +24,11 @@ Object.assign(process.env, {
   // The URL is never dialled: tests inject their own fetch.
   WEBHOOK_URLS: 'https://clinic.example.test/webhooks',
   WEBHOOK_SECRET: 'test-webhook-secret-0123456789',
+  // Tests use local servers (127.0.0.1) and non-routable example hosts, so
+  // private destinations are allowed here the way a local .env allows them;
+  // production leaves this false. The SSRF guard itself is covered by tests
+  // that pass `allowPrivate: false` with their own resolver.
+  WEBHOOK_ALLOW_PRIVATE: 'true',
   API_KEY_HASHES: `test:${createHash('sha256').update('test-api-key-for-rate-limit-tests').digest('hex')}`,
   RATE_LIMIT_KEYED_MAX: '150',
 });

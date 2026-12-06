@@ -30,6 +30,8 @@ import {
   NO_STORE,
 } from './lib/cache.js';
 import { errorEnvelope, MAINTENANCE_RETRY_AFTER_SECONDS } from './lib/errors.js';
+import { openapiDocsTransform } from './lib/openapi.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { errorMessage, negotiateLanguage } from './lib/i18n.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
@@ -293,6 +295,8 @@ export async function buildApp(
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(rateLimit, {
     ...DEFAULT_RATE_LIMIT,
+    // #249: emit the IETF draft `RateLimit-*` response headers on every route.
+    enableDraftSpec: true,
     keyGenerator: (req) => (req.apiKeyId ? `api-key:${req.apiKeyId}` : req.ip),
   });
 
