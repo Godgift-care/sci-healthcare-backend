@@ -33,6 +33,14 @@ import { errorEnvelope, MAINTENANCE_RETRY_AFTER_SECONDS } from './lib/errors.js'
 import { errorMessage, negotiateLanguage } from './lib/i18n.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
+import {
+  JSON_API_TYPE,
+  JsonApiIdMissingError,
+  jsonApiCollection,
+  negotiateJsonApi,
+  toJsonApiDocument,
+  toJsonApiErrors,
+} from './lib/json-api.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
 import { APP_VERSION } from './lib/version.js';
@@ -48,6 +56,8 @@ import { streamRoutes } from './routes/stream.js';
 import { transactionRoutes } from './routes/transactions.js';
 import { voucherRoutes } from './routes/vouchers/index.js';
 import { DEFAULT_RATE_LIMIT } from './lib/rate-limits.js';
+import { openapiDocsTransform } from './lib/openapi.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 
 /** Update annually — the test fails when this date is less than 30 days away. */
 export const SECURITY_TXT_EXPIRES = '2027-11-23T00:00:00.000Z';
@@ -296,6 +306,43 @@ export async function buildApp(
     keyGenerator: (req) => (req.apiKeyId ? `api-key:${req.apiKeyId}` : req.ip),
   });
 
+  // The JSON:API representation of the main collections (#415). It re-shapes
+  // the finished body, so queries and pagination are the default ones. Added
+  // before the caching hook, and before compression's route-level hook runs.
+  app.addHook('onSend', async (req, reply, payload) => {
+    const collection = jsonApiCollection(req.routeOptions.url);
+    if (!collection) return payload;
+    const vary = reply.getHeader('vary');
+    reply.header('vary', vary === undefined ? 'Accept' : `${String(vary)}, Accept`);
+
+    const choice = negotiateJsonApi(req.headers.accept);
+    if (choice === 'default' || typeof payload !== 'string') return payload;
+    if (choice === 'not-acceptable') reply.code(406);
+
+    reply.header('content-type', JSON_API_TYPE);
+    const body = JSON.parse(payload) as Record<string, unknown>;
+    if (choice === 'not-acceptable') {
+      return JSON.stringify(
+        toJsonApiErrors(
+          { error: 'not_acceptable', message: 'Unsupported JSON:API media type parameter' },
+          406,
+        ),
+      );
+    }
+    if (reply.statusCode !== 200) {
+      return JSON.stringify(toJsonApiErrors(body, reply.statusCode));
+    }
+    try {
+      return JSON.stringify(toJsonApiDocument(body, collection, req.url));
+    } catch (error) {
+      if (!(error instanceof JsonApiIdMissingError)) throw error;
+      reply.code(400);
+      return JSON.stringify(
+        toJsonApiErrors({ error: 'fields_missing_id', message: error.message }, 400),
+      );
+    }
+  });
+
   // Every response, including errors and 404s, carries the id that appears
   // in the matching log line, plus the configured Stellar network name.
   //
@@ -330,7 +377,13 @@ export async function buildApp(
       return payload;
     }
 
-    const etag = cacheEtag(lastLedger, req.url);
+    // Each representation needs its own validator, or a 304 could revalidate
+    // one against the other.
+    const representation =
+      jsonApiCollection(req.routeOptions.url) && negotiateJsonApi(req.headers.accept) === 'json-api'
+        ? `${req.url} ${JSON_API_TYPE}`
+        : req.url;
+    const etag = cacheEtag(lastLedger, representation);
     reply.header('etag', etag);
 
     if (matchesEtag(req.headers['if-none-match'], etag)) {
