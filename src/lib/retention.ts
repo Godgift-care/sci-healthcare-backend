@@ -100,7 +100,7 @@ export async function pruneContractEvents(
   if (!Number.isFinite(days) || days <= 0) {
     return { enabled: false, deleted: 0, batches: 0, cutoff: null };
   }
-  const batchSize = Math.max(1, Math.floor(opts.batchSize ?? EVENT_PRUNE_BATCH_SIZE));
+  const batchSize = Math.max(1, Math.floor(opts.batchSize ?? env.EVENT_PRUNE_BATCH_SIZE));
   const now = opts.now ?? new Date();
   const cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
   const client = opts.client ?? defaultPrisma;
