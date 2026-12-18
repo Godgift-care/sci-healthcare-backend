@@ -123,7 +123,7 @@ export function attesterRoutes(app: FastifyInstance): void {
     const [rows, total] = await Promise.all([
       prisma.attester.findMany({
         where,
-        orderBy: [{ active: 'desc' }, { addedAt: 'desc' }],
+        orderBy: [{ active: 'desc' }, { addedAt: 'desc' }, { address: 'asc' }],
         take: limit,
         skip: offset,
       }),
