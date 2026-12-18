@@ -37,6 +37,7 @@ import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
 import { APP_VERSION } from './lib/version.js';
 import { attesterRoutes } from './routes/attesters.js';
+import { failureRoutes } from './routes/failures.js';
 import { feedRoutes } from './routes/feed.js';
 import { governanceRoutes } from './routes/governance.js';
 import { healthRoutes } from './routes/health.js';
@@ -48,6 +49,8 @@ import { streamRoutes } from './routes/stream.js';
 import { transactionRoutes } from './routes/transactions.js';
 import { voucherRoutes } from './routes/vouchers/index.js';
 import { DEFAULT_RATE_LIMIT } from './lib/rate-limits.js';
+import { openapiDocsTransform } from './lib/openapi.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 
 /** Update annually — the test fails when this date is less than 30 days away. */
 export const SECURITY_TXT_EXPIRES = '2027-11-23T00:00:00.000Z';
@@ -182,6 +185,7 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
   await scope.register(attesterRoutes);
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
+  await scope.register(failureRoutes);
 }
 
 /**

@@ -597,41 +597,7 @@ export function healthRoutes(app: FastifyInstance): void {
     {
       schema: { tags: ['health'], summary: 'Aggregate dashboard counters' },
     },
-    async () => {
-      const currentLedger = await lastIndexedLedger();
-      const cached = statsMemo.peek('', currentLedger);
-      if (cached !== undefined) return cached;
-
-      const [providers, activeProviders, vouchers, totals, receipts, faucetDrips, faucetWallets] =
-        await Promise.all([
-          prisma.provider.count(),
-          prisma.provider.count({ where: { status: 'Active' } }),
-          prisma.voucher.count(),
-          settledTotals(),
-          prisma.receipt.count(),
-          prisma.faucetDrip.count(),
-          // Distinct wallets, which is the figure worth reporting: one person
-          // pressing the faucet button four times is not four people.
-          prisma.faucetDrip.groupBy({ by: ['wallet'] }),
-        ]);
-
-      const result: StatsResponse = {
-        providers,
-        activeProviders,
-        vouchers,
-        settledVouchers: totals.settledVouchers,
-        settledValue: totals.settledValue,
-        feesCollected: totals.feesCollected,
-        receipts,
-        // Both are 0 when no FAUCET_CONTRACT_ID is configured, because no
-        // drip event ever reaches the indexer.
-        faucetDrips,
-        faucetWallets: faucetWallets.length,
-      };
-
-      statsMemo.remember('', currentLedger, result);
-      return result;
-    },
+    async () => currentStats(await lastIndexedLedger()),
   );
 
   /**
@@ -701,32 +667,119 @@ export function healthRoutes(app: FastifyInstance): void {
     }
     const { days, granularity, fill } = parsed.data;
 
-    // Anchor the window to UTC midnight so a day boundary is a day boundary
-    // regardless of the server's timezone. `to` is exclusive for the query.
-    const now = new Date();
-    const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-    const fromMs = todayUtcMs - (days - 1) * MS_PER_DAY;
+    return dailySeries(days, granularity, fill);
+  });
 
-    const fromDateStr = utcDateString(new Date(fromMs));
-    const toDateStr = utcDateString(new Date(todayUtcMs));
+  summaryRoute(app);
+}
 
-    const stats = await prisma.dailyStat.findMany({
-      where: {
-        date: {
-          gte: fromDateStr,
-          lte: toDateStr,
-        },
+/** The `GET /stats` counters, memoized per ledger (#320). */
+async function currentStats(currentLedger: number | null): Promise<StatsResponse> {
+  const cached = statsMemo.peek('', currentLedger);
+  if (cached !== undefined) return cached;
+
+  const [providers, activeProviders, vouchers, totals, receipts, faucetDrips, faucetWallets] =
+    await Promise.all([
+      prisma.provider.count(),
+      prisma.provider.count({ where: { status: 'Active' } }),
+      prisma.voucher.count(),
+      settledTotals(),
+      prisma.receipt.count(),
+      prisma.faucetDrip.count(),
+      // Distinct wallets, which is the figure worth reporting: one person
+      // pressing the faucet button four times is not four people.
+      prisma.faucetDrip.groupBy({ by: ['wallet'] }),
+    ]);
+
+  const result: StatsResponse = {
+    providers,
+    activeProviders,
+    vouchers,
+    settledVouchers: totals.settledVouchers,
+    settledValue: totals.settledValue,
+    feesCollected: totals.feesCollected,
+    receipts,
+    // Both are 0 when no FAUCET_CONTRACT_ID is configured, because no
+    // drip event ever reaches the indexer.
+    faucetDrips,
+    faucetWallets: faucetWallets.length,
+  };
+
+  statsMemo.remember('', currentLedger, result);
+  return result;
+}
+
+/** The `GET /stats/daily` body for a window ending today. */
+async function dailySeries(days: number, granularity: 'day' | 'week' | 'month', fill: boolean) {
+  // Anchor the window to UTC midnight so a day boundary is a day boundary
+  // regardless of the server's timezone. `to` is exclusive for the query.
+  const now = new Date();
+  const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const fromMs = todayUtcMs - (days - 1) * MS_PER_DAY;
+
+  const fromDateStr = utcDateString(new Date(fromMs));
+  const toDateStr = utcDateString(new Date(todayUtcMs));
+
+  const stats = await prisma.dailyStat.findMany({
+    where: {
+      date: {
+        gte: fromDateStr,
+        lte: toDateStr,
       },
-      orderBy: { date: 'asc' },
-    });
+    },
+    orderBy: { date: 'asc' },
+  });
 
-    return {
-      days,
-      granularity,
-      fill,
-      from: new Date(fromMs).toISOString(),
-      to: new Date(todayUtcMs).toISOString(),
-      series: aggregateDailySeries(stats, fromDateStr, toDateStr, granularity, fill),
-    };
+  return {
+    days,
+    granularity,
+    fill,
+    from: new Date(fromMs).toISOString(),
+    to: new Date(todayUtcMs).toISOString(),
+    series: aggregateDailySeries(stats, fromDateStr, toDateStr, granularity, fill),
+  };
+}
+
+/** How far back the summary's `recentActivity` reaches. */
+const SUMMARY_DAYS = 7;
+
+async function summaryAggregates(ledger: number | null) {
+  const [totals, recentActivity, statuses] = await Promise.all([
+    currentStats(ledger),
+    dailySeries(SUMMARY_DAYS, 'day', true),
+    prisma.voucher.groupBy({ by: ['status'], _count: { _all: true } }),
+  ]);
+  return {
+    totals,
+    recentActivity,
+    vouchersByStatus: Object.fromEntries(statuses.map((s) => [s.status, s._count._all])),
+  };
+}
+
+const summaryMemo = ledgerMemo<Awaited<ReturnType<typeof summaryAggregates>>>();
+
+/** Read on every request: the chain moves even while the cursor does not. */
+async function indexerLag(ledger: number | null) {
+  try {
+    const latestLedger = (await server.getLatestLedger()).sequence;
+    return { latestLedger, lagLedgers: ledger === null ? null : latestLedger - ledger };
+  } catch {
+    return { latestLedger: null, lagLedgers: null };
+  }
+}
+
+/** The headline numbers for a lightweight dashboard in one request (#419). */
+function summaryRoute(app: FastifyInstance): void {
+  // Hidden from the OpenAPI document; described in docs/api-reference.md.
+  app.get('/summary', { schema: { hide: true } }, async () => {
+    const ledger = await lastIndexedLedger();
+    // Keyed by day as well, so the activity window rolls over at midnight UTC.
+    const key = utcDateString(new Date());
+    let aggregates = summaryMemo.peek(key, ledger);
+    if (aggregates === undefined) {
+      aggregates = await summaryAggregates(ledger);
+      summaryMemo.remember(key, ledger, aggregates);
+    }
+    return { ledger, ...(await indexerLag(ledger)), ...aggregates };
   });
 }
