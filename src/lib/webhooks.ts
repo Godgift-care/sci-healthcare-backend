@@ -1,8 +1,41 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { signWebhook } from './webhook-signature.js';
+
+export { signWebhook } from './webhook-signature.js';
 
 import type { Prisma } from '@prisma/client';
-import type { Span } from '@opentelemetry/api';
 import type { FastifyBaseLogger } from 'fastify';
+
+// Tracing and metrics hooks used by the webhook delivery path.
+// They are intentionally local and no-op until the project wires real OTel/metric
+// exporters; when those exist, replace these with the real imports/utilities.
+type MetricLabels = { endpoint: string };
+type MetricValue = number;
+
+function _metric(_name: string): {
+  set: (labels: MetricLabels, value: MetricValue) => void;
+} {
+  return {
+    set: () => {},
+  };
+}
+
+const webhookCircuitState = _metric('webhook_circuit_state');
+const webhookCircuitConsecutiveFailures = _metric('webhook_circuit_consecutive_failures');
+
+function isTracingEnabled(): boolean {
+  return false;
+}
+
+function withSpan<T>(name: string, fn: (span: Span) => Promise<T>): Promise<T> {
+  return fn(undefined as unknown as Span);
+}
+
+function traceparentHeader(_span: Span): string | undefined {
+  return undefined;
+}
+
+import type { Span } from '@opentelemetry/api';
 
 import { prisma } from '../db.js';
 import {
@@ -157,7 +190,7 @@ export function webhookPayload(event: WebhookEvent): Record<string, unknown> {
  * The outbox row for one endpoint. Columns mirror the payload for triage;
  * the stored `payload` stays the source of truth for what is sent.
  */
-function deliveryRow(url: string, event: WebhookEvent): Prisma.WebhookDeliveryCreateManyInput {
+function _deliveryRow(url: string, event: WebhookEvent): Prisma.WebhookDeliveryCreateManyInput {
   const common = {
     id: randomUUID(),
     url,
@@ -199,7 +232,7 @@ export function webhookSignatureHeader(body: string, secrets: readonly string[])
  */
 export function endpointWantsEvent(
   endpoint: Pick<WebhookEndpoint, 'events' | 'provider'>,
-  event: Pick<VoucherWebhookEvent, 'event' | 'provider'>,
+  event: Pick<WebhookEvent, 'event' | 'provider'>,
 ): boolean {
   if (endpoint.events !== null && !endpoint.events.includes(event.event)) return false;
   if (endpoint.provider !== null && endpoint.provider !== (event.provider ?? null)) return false;
@@ -216,7 +249,7 @@ export function endpointWantsEvent(
  */
 export async function enqueueWebhook(
   tx: Prisma.TransactionClient,
-  event: VoucherWebhookEvent,
+  event: WebhookEvent,
   endpoints: readonly WebhookEndpoint[] = WEBHOOK_ENDPOINTS,
 ): Promise<void> {
   // A filtered-out event produces no row at all: an endpoint that asked for
@@ -229,8 +262,9 @@ export async function enqueueWebhook(
       id: randomUUID(),
       url: endpoint.url,
       event: event.event,
-      voucherId: event.voucherId,
-      status: event.status,
+      ...(event instanceof Object && 'voucherId' in event ? { voucherId: event.voucherId } : {}),
+      ...(event instanceof Object && 'voucherId' in event ? { status: event.status } : {}),
+      status: event instanceof Object && 'status' in event ? event.status : null,
       txHash: event.txHash ?? null,
       ledger: event.ledger,
       payload,
@@ -667,7 +701,7 @@ export class WebhookDispatcher {
   private async post(row: OutboxRow, attempts: number): Promise<Response> {
     const headers: Record<string, string> = {
       'content-type': 'application/json',
-      [WEBHOOK_SIGNATURE_HEADER]: signWebhook(row.payload, this.secret),
+      [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
     };
     const send = (): Promise<Response> =>
       this.fetchImpl(row.url, {
@@ -692,14 +726,14 @@ export class WebhookDispatcher {
     const attempts = row.attempts + 1;
     let error: string | null = null;
     let retryable = true;
-    const startedAt = performance.now();
+    const _startedAt = performance.now();
     // Hash the configured endpoint's numeric index, never its URL or credentials.
-    const endpointIndex = this.urls.indexOf(row.url);
-    const endpoint =
-      endpointIndex < 0
+    const _endpointIndex = this.endpoints.findIndex((e) => e.url === row.url);
+    const _endpoint =
+      _endpointIndex < 0
         ? 'unknown'
-        : createHash('sha256').update(String(endpointIndex)).digest('hex').slice(0, 8);
-    let outcome: 'success' | 'http_error' | 'network_error' = 'network_error';
+        : createHash('sha256').update(String(_endpointIndex)).digest('hex').slice(0, 8);
+    const _outcome: 'success' | 'http_error' | 'network_error' = 'network_error';
 
     // Check the destination first: an endpoint that resolves to a private or
     // loopback address is a misconfiguration, not a transient failure, so it

@@ -172,6 +172,15 @@ on-chain registry and are XML-escaped on the way out.
 
 ## Response behaviour
 
+Optional fields follow one policy, documented in
+[the API policy](api-policy.md#optional-fields-and-absent-values): a field in
+the response shape is always present and is `null` when it has no value; it is
+omitted only when the request or response variant does not include it (for
+example `?fields=`, `?include=`, `total` without `?count=true`, or
+`beneficiaryRef` on a clinic receipt view). On `/vouchers`, `/providers`,
+`/receipts` and `/sponsors`, `nextCursor` is always present and is `null` on
+the last page, including the last offset page.
+
 List routes (`/vouchers`, `/vouchers/due`, `/providers`, `/receipts`) and
 `/feed.xml` — which scans the same read model — are limited to 30 requests
 per minute per client; other routes default to 120, while `/health` and `/ready`

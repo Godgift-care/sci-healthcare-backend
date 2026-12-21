@@ -29,6 +29,7 @@ import {
   matchesEtag,
   NO_STORE,
 } from './lib/cache.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { errorEnvelope, MAINTENANCE_RETRY_AFTER_SECONDS } from './lib/errors.js';
 import { errorMessage, negotiateLanguage } from './lib/i18n.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
@@ -48,6 +49,7 @@ import { streamRoutes } from './routes/stream.js';
 import { transactionRoutes } from './routes/transactions.js';
 import { voucherRoutes } from './routes/vouchers/index.js';
 import { DEFAULT_RATE_LIMIT } from './lib/rate-limits.js';
+import { openapiDocsTransform } from './lib/openapi.js';
 
 /** Update annually — the test fails when this date is less than 30 days away. */
 export const SECURITY_TXT_EXPIRES = '2027-11-23T00:00:00.000Z';

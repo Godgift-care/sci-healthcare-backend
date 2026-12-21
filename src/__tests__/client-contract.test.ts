@@ -253,9 +253,10 @@ const CONTRACTS = {
   DailyStats: { present: ['days', 'granularity', 'fill', 'from', 'to', 'series'], absent: [] },
   DailyRow: { present: ['date', 'funded', 'settled', 'refunded'], absent: [] },
   DailyBucket: { present: ['count', 'amount'], absent: [] },
+  // The last offset page still carries the key, with a null value.
   ProvidersResponse: {
-    present: ['total', 'limit', 'offset', 'providers'],
-    absent: ['nextCursor'],
+    present: ['total', 'limit', 'offset', 'nextCursor', 'providers'],
+    absent: [],
   },
   // A default page that filled its limit keeps the count and adds a cursor.
   ProvidersPage: {
@@ -342,8 +343,8 @@ const CONTRACTS = {
     absent: [],
   },
   VouchersResponse: {
-    present: ['total', 'limit', 'offset', 'vouchers'],
-    absent: ['nextCursor'],
+    present: ['total', 'limit', 'offset', 'nextCursor', 'vouchers'],
+    absent: [],
   },
   // The page that filled its limit carries the cursor as well as the count.
   VouchersPage: {
@@ -440,8 +441,16 @@ const CONTRACTS = {
   },
   DueVouchersResponse: { present: ['total', 'vouchers'], absent: [] },
   ReceiptsResponse: {
-    present: ['total', 'limit', 'offset', 'totalSpend', 'totalSpendDisplay', 'receipts'],
-    absent: ['nextCursor'],
+    present: [
+      'total',
+      'limit',
+      'offset',
+      'totalSpend',
+      'totalSpendDisplay',
+      'nextCursor',
+      'receipts',
+    ],
+    absent: [],
   },
   Receipt: {
     present: [

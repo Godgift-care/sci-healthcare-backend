@@ -502,10 +502,10 @@ export function providerRoutes(app: FastifyInstance): void {
       const hasNext = rows.length > limit;
       const page = hasNext ? rows.slice(0, limit) : rows;
       const last = page[page.length - 1];
+      // Always present on the last offset page too: an absent value is null
+      // under the API field-presence policy, never an omitted key.
       const nextCursor =
-        hasNext && last
-          ? encodeSortCursor(sortKeyOf(last, sort), last.address, sort, order)
-          : undefined;
+        hasNext && last ? encodeSortCursor(sortKeyOf(last, sort), last.address, sort, order) : null;
       const link = nextPageLink(req.url, nextCursor);
       if (link) reply.header('link', link);
 

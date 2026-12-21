@@ -525,7 +525,7 @@ describe('per-endpoint secrets and filters (#263)', () => {
       ),
     );
 
-    await dispatcherWith(fetchImpl, { endpoints, secrets: [SECRET] }).deliverPending();
+    await dispatcherWith(fetchImpl, { endpoints, secrets: [] }).deliverPending();
 
     const body = JSON.stringify({
       event: 'voucher_created',

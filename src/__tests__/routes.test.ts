@@ -7,6 +7,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { buildApp } from '../app.js';
 import { prisma, queryStats } from '../db.js';
 import { CONTRACTS, env } from '../env.js';
+import { APP_VERSION } from '../lib/version.js';
+import { webhookCircuit } from '../lib/webhooks.js';
 import { encodeCursor } from '../lib/cursor.js';
 import { backfillDailyStats } from '../lib/daily-stats.js';
 import { CLAIM_GRACE_MS } from '../lib/lifecycle.js';
@@ -2677,9 +2679,36 @@ describe('GET /transactions/:hash/events', () => {
     const hash = 'a'.repeat(64);
     await prisma.contractEvent.createMany({
       data: [
-        { id: 'tx-event-c', contractId: 'contract', contract: 'voucher', name: 'third', ledger: 33, txHash: hash, closedAt: new Date(), data: '{}' },
-        { id: 'tx-event-b', contractId: 'contract', contract: 'voucher', name: 'second', ledger: 31, txHash: hash, closedAt: new Date(), data: '{}' },
-        { id: 'tx-event-a', contractId: 'contract', contract: 'voucher', name: 'first', ledger: 31, txHash: hash, closedAt: new Date(), data: '{}' },
+        {
+          id: 'tx-event-c',
+          contractId: 'contract',
+          contract: 'voucher',
+          name: 'third',
+          ledger: 33,
+          txHash: hash,
+          closedAt: new Date(),
+          data: '{}',
+        },
+        {
+          id: 'tx-event-b',
+          contractId: 'contract',
+          contract: 'voucher',
+          name: 'second',
+          ledger: 31,
+          txHash: hash,
+          closedAt: new Date(),
+          data: '{}',
+        },
+        {
+          id: 'tx-event-a',
+          contractId: 'contract',
+          contract: 'voucher',
+          name: 'first',
+          ledger: 31,
+          txHash: hash,
+          closedAt: new Date(),
+          data: '{}',
+        },
       ],
     });
     const { status, body } = await get(`/transactions/${hash}/events`);
@@ -3571,9 +3600,9 @@ describe('cursor pagination', () => {
     expect(page1Ids.filter((id: string) => page2Ids.includes(id))).toEqual([]);
   });
 
-  it('returns null nextCursor on the last page', async () => {
+  it('returns null nextCursor on the last offset page', async () => {
     const { body } = await get(`/vouchers?funder=${FUNDER}&limit=100`);
-    expect(body.nextCursor).toBeUndefined();
+    expect(body.nextCursor).toBeNull();
   });
 
   it('rejects an invalid cursor', async () => {

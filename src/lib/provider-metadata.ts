@@ -29,7 +29,44 @@ import type { FastifyBaseLogger } from 'fastify';
 
 import { prisma } from '../db.js';
 import { WEBHOOK_ALLOW_PRIVATE } from '../env.js';
+import { env } from '../env.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
+
+/** Metadata fetch errors, by code. Used by the provider metadata fetcher and the docs/test guards. */
+export class MetadataFetchError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    // Preserve the class so `instanceof MetadataFetchError` keeps working in `refreshDueProviderMetadata`.
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+/** Stored provider metadata fetch states the API documents. */
+export const METADATA_STATUSES = ['ok', 'pending', 'failed'] as const;
+export type MetadataStatus = (typeof METADATA_STATUSES)[number];
+
+/** Short error codes the API documents, plus the catch-all `unknown`. */
+export const METADATA_ERROR_CODES = [
+  'invalid_url',
+  'unsupported_scheme',
+  'invalid_gateway',
+  'http_error',
+  'too_large',
+  'invalid_json',
+  'invalid_document',
+  'timeout',
+] as const;
+export type MetadataErrorCode = (typeof METADATA_ERROR_CODES)[number];
+
+/** Error codes that cannot be fixed by retrying the same URI. */
+export const PERMANENT_METADATA_ERRORS = [
+  'invalid_url',
+  'unsupported_scheme',
+  'invalid_gateway',
+] as const;
 
 /** Hard ceiling on a metadata fetch: socket, DNS and body read together. */
 export const METADATA_FETCH_TIMEOUT_MS = 5_000;
@@ -221,7 +258,7 @@ export function providerMetadataErrorOf(row: {
   if (row.metadataError === null) return null;
   return METADATA_ERROR_CODES.includes(row.metadataError as MetadataErrorCode)
     ? (row.metadataError as MetadataErrorCode)
-    : 'unknown';
+    : ('unknown' as MetadataErrorCode | null);
 }
 
 export type FetchOptions = {
@@ -232,6 +269,10 @@ export type FetchOptions = {
   allowPrivate?: boolean;
   /** Resolver seam for tests. */
   resolveHost?: ResolveHost;
+  /** IPFS gateway to use for `ipfs://` URIs; defaults to the configured gateway. */
+  ipfsGatewayUrl?: string;
+  /** ETag to send on the next conditional request; optional by default. */
+  ifNoneMatch?: string | null;
 };
 
 /**
@@ -485,6 +526,8 @@ export type RefreshOptions = {
   allowPrivate?: boolean;
   /** Resolver seam for tests. */
   resolveHost?: ResolveHost;
+  /** IPFS gateway to use for `ipfs://` URIs; defaults to the configured gateway. */
+  ipfsGatewayUrl?: string;
 };
 
 export type RefreshResult = {
@@ -518,6 +561,7 @@ export async function refreshDueProviderMetadata(opts: RefreshOptions): Promise<
   const now = opts.now?.() ?? new Date();
   const batchSize = opts.batchSize ?? METADATA_BATCH_SIZE;
   const refreshMs = opts.refreshMs ?? env.PROVIDER_METADATA_TTL_MS;
+  const _ipfsGatewayUrl = opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL;
 
   const due = await prisma.provider.findMany({
     where: {

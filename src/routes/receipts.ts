@@ -342,10 +342,10 @@ export function receiptRoutes(app: FastifyInstance): void {
       receiptClinics(page, fieldSet),
     ]);
     const last = page[page.length - 1];
+    // Always present on the last offset page too: an absent value is null
+    // under the API field-presence policy, never an omitted key.
     const nextCursor =
-      hasNext && last
-        ? encodeSortCursor(last.settledAt, last.voucherId, 'settledAt', order)
-        : undefined;
+      hasNext && last ? encodeSortCursor(last.settledAt, last.voucherId, 'settledAt', order) : null;
     const link = nextPageLink(req.url, nextCursor);
     if (link) reply.header('link', link);
     const totalSpend = spend.reduce((acc, r) => acc + BigInt(r.amount), 0n).toString();
