@@ -31,6 +31,7 @@ export const API_ERROR_CODES = [
     'route_not_found',
     'method_not_allowed',
     // Refusals that are about the server rather than the request.
+    'unauthorized',
     'rate_limited',
     'database_unavailable',
     'internal_error',

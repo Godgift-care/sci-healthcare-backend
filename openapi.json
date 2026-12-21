@@ -3614,6 +3614,129 @@
         }
       }
     },
+    "/v1/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contract events emitted by one transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is rejected.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "`error: invalid_query` when the hash is not exactly 64 hexadecimal characters."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/receipts": {
       "get": {
         "responses": {
@@ -5168,6 +5291,143 @@
               }
             },
             "description": "`error: stream_full` when the process already holds `SSE_MAX_CONNECTIONS` streams (64 by default). The number in the message is that configured limit. Reconnect shortly, or read the current state from the JSON routes."
+          }
+        }
+      }
+    },
+    "/v1/webhooks/deliveries": {
+      "get": {
+        "summary": "List recent webhook deliveries for the calling integrator",
+        "tags": [
+          "webhooks"
+        ],
+        "description": "Requires a valid `x-api-key` header whose integrator name owns at least one `WEBHOOK_ENDPOINTS` entry. Returns only that integrator’s deliveries, newest first, with delivery status, attempts and timestamps. Paginated with `limit` and a keyset `cursor`; a `Link` header carries `rel=\"next\"` when more rows exist.",
+        "responses": {
+          "200": {
+            "description": "Recent webhook deliveries for the calling integrator’s own endpoints, newest first. Requires a valid `x-api-key`; only rows whose URL belongs to an endpoint owned by that integrator are returned.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "limit": 20,
+                  "nextCursor": null,
+                  "deliveries": [
+                    {
+                      "id": "0b6f1e0a-6a11-4ca3-9f8e-3b1d2a7c9e10",
+                      "event": "voucher_settled",
+                      "endpoint": "https://clinic.example/hooks",
+                      "status": "delivered",
+                      "eventStatus": "Settled",
+                      "attempts": 1,
+                      "voucherId": "42",
+                      "provider": null,
+                      "serviceCode": null,
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "lastError": null,
+                      "createdAt": "2026-11-18T16:23:09.725Z",
+                      "nextAttemptAt": "2026-11-18T16:23:09.725Z",
+                      "deliveredAt": "2026-11-18T16:23:10.125Z",
+                      "abandonedAt": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters"
+                }
+              }
+            },
+            "description": "`error: invalid_query` or `error: invalid_cursor` when the page size or cursor is malformed."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "message": "A valid x-api-key header is required to read webhook delivery history"
+                }
+              }
+            },
+            "description": "`error: unauthorized` when the `x-api-key` header is missing or does not match a configured API key hash."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
           }
         }
       }
@@ -8756,6 +9016,129 @@
         }
       }
     },
+    "/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contract events emitted by one transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is rejected.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "`error: invalid_query` when the hash is not exactly 64 hexadecimal characters."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/receipts": {
       "get": {
         "responses": {
@@ -10310,6 +10693,143 @@
               }
             },
             "description": "`error: stream_full` when the process already holds `SSE_MAX_CONNECTIONS` streams (64 by default). The number in the message is that configured limit. Reconnect shortly, or read the current state from the JSON routes."
+          }
+        }
+      }
+    },
+    "/webhooks/deliveries": {
+      "get": {
+        "summary": "List recent webhook deliveries for the calling integrator",
+        "tags": [
+          "webhooks"
+        ],
+        "description": "Requires a valid `x-api-key` header whose integrator name owns at least one `WEBHOOK_ENDPOINTS` entry. Returns only that integrator’s deliveries, newest first, with delivery status, attempts and timestamps. Paginated with `limit` and a keyset `cursor`; a `Link` header carries `rel=\"next\"` when more rows exist.",
+        "responses": {
+          "200": {
+            "description": "Recent webhook deliveries for the calling integrator’s own endpoints, newest first. Requires a valid `x-api-key`; only rows whose URL belongs to an endpoint owned by that integrator are returned.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "limit": 20,
+                  "nextCursor": null,
+                  "deliveries": [
+                    {
+                      "id": "0b6f1e0a-6a11-4ca3-9f8e-3b1d2a7c9e10",
+                      "event": "voucher_settled",
+                      "endpoint": "https://clinic.example/hooks",
+                      "status": "delivered",
+                      "eventStatus": "Settled",
+                      "attempts": 1,
+                      "voucherId": "42",
+                      "provider": null,
+                      "serviceCode": null,
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "lastError": null,
+                      "createdAt": "2026-11-18T16:23:09.725Z",
+                      "nextAttemptAt": "2026-11-18T16:23:09.725Z",
+                      "deliveredAt": "2026-11-18T16:23:10.125Z",
+                      "abandonedAt": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters"
+                }
+              }
+            },
+            "description": "`error: invalid_query` or `error: invalid_cursor` when the page size or cursor is malformed."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "message": "A valid x-api-key header is required to read webhook delivery history"
+                }
+              }
+            },
+            "description": "`error: unauthorized` when the `x-api-key` header is missing or does not match a configured API key hash."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
           }
         }
       }

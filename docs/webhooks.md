@@ -310,6 +310,36 @@ with the offending entry named; webhooks never start half-configured.
 Filters are applied when the outbox row is written, so a filtered-out event
 costs no row and no retry.
 
+## Delivery history for integrators
+
+An integrator can inspect its own recent deliveries with
+`GET /v1/webhooks/deliveries` (or the unversioned alias). The request must
+carry an `x-api-key` header whose key is configured in `API_KEY_HASHES`
+(the integrator name is the tenant identity). An endpoint belongs to an
+integrator when its `WEBHOOK_ENDPOINTS` entry names it with `integrator`
+(`name` and `tenant` are accepted as aliases):
+
+```json
+[
+  {
+    "url": "https://clinic-a.example/hooks",
+    "secret": "a-long-random-string",
+    "integrator": "clinic-a"
+  }
+]
+```
+
+Only rows whose `url` is one of that integrator's configured endpoints are
+returned, so another tenant's deliveries are never visible. A missing or
+unknown key answers `401 unauthorized`; a valid key with no owned endpoint
+returns an empty page. Results are newest first, paginated with `limit`
+(1–100, default 20) and an opaque keyset `cursor`, and a `Link` header with
+`rel="next"` is sent when another page exists. Each entry carries `id`,
+`event`, `endpoint` (origin and path, query string removed), delivery
+`status` (`delivered`, `abandoned` or `pending`), `eventStatus`, `attempts`,
+the event identifiers, `lastError` and timestamps (`createdAt`,
+`nextAttemptAt`, `deliveredAt`, `abandonedAt`).
+
 ## Private destinations
 
 The server refuses to POST to a host that resolves to a loopback, private,

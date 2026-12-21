@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { prisma } from '../db.js';
+import { listPrisma as prisma } from '../db.js';
 import { providerSummaries } from '../lib/providers.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../lib/rate-limits.js';
 import { serialiseReceipt, type SerialisedReceipt } from '../lib/receipts.js';

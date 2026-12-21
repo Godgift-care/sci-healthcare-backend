@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 
-import { prisma } from '../../db.js';
+import { listPrisma as prisma } from '../../db.js';
 import { AMOUNT_KEY_WIDTH, amountKey } from '../../lib/amounts.js';
 import { columnSelect, includesField } from '../../lib/fields.js';
 import type { Row } from './serialiser.js';

@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 
-import { prisma } from '../../db.js';
+import { listPrisma as prisma } from '../../db.js';
 import { voucherSeq } from '../../lib/voucher-seq.js';
 import { decodeCursor, encodeCursor, nextPageLink } from '../../lib/cursor.js';
 import { ApiError } from '../../lib/errors.js';

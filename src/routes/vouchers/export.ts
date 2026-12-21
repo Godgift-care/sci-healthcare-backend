@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import type { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 
-import { prisma } from '../../db.js';
+import { exportPrisma as prisma } from '../../db.js';
 import { fromBaseUnits } from '../../lib/amounts.js';
 import { csvRow } from '../../lib/csv.js';
 import { ApiError } from '../../lib/errors.js';

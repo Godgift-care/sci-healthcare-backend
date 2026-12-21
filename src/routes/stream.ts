@@ -12,6 +12,7 @@ import {
   type VoucherSignal,
 } from '../lib/event-bus.js';
 import { ApiError } from '../lib/errors.js';
+import { streamMessagesSent, streamReconnects, streamSlowConsumerDrops } from '../lib/metrics.js';
 import { accountAddress } from '../lib/stellar-address.js';
 
 /**
@@ -273,14 +274,19 @@ export function streamRoutes(app: FastifyInstance): void {
         cleanup();
       };
 
-      const write = (frame: string): void => {
+      const write = (frame: string, isMessage = false): void => {
         try {
           // `false` means the client is not draining what it was already
           // given. For a live feed the newest state is the only useful one, so
           // a client that cannot keep up is disconnected — and it will
           // reconnect and read the current state from the JSON routes — rather
           // than allowed to pin an unbounded write buffer in this process.
-          if (!res.write(frame)) drop();
+          if (!res.write(frame)) {
+            streamSlowConsumerDrops.inc();
+            drop();
+            return;
+          }
+          if (isMessage) streamMessagesSent.inc();
         } catch {
           // A socket that died between the write and the flush. Its handler
           // below releases everything; the indexer is owed nothing.
@@ -312,6 +318,7 @@ export function streamRoutes(app: FastifyInstance): void {
         typeof lastEventIdHeader === 'string' && lastEventIdHeader.length > 0
           ? lastEventIdHeader
           : null;
+      if (lastEventId !== null) streamReconnects.inc();
 
       // Subscribe before reading the log, and hold live signals while the
       // replay is in flight. Doing it the other way round leaves a gap: an
@@ -325,7 +332,7 @@ export function streamRoutes(app: FastifyInstance): void {
       const deliver = (signal: VoucherSignal): void => {
         if (delivered.has(signal.id)) return;
         delivered.add(signal.id);
-        write(signalFrame(signal));
+        write(signalFrame(signal), true);
       };
 
       unsubscribe = subscribeVoucherSignals((signal) => {

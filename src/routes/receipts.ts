@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
+import { exportPrisma, listPrisma as prisma } from '../db.js';
 import { fromBaseUnits } from '../lib/amounts.js';
 import { isValidRef } from '../lib/beneficiary.js';
 import { csvRow } from '../lib/csv.js';
@@ -568,7 +568,7 @@ async function* receiptCsv(
   let boundary: { settledAt: Date; voucherId: string } | undefined;
   for (;;) {
     const after = boundary;
-    const batch = await prisma.receipt.findMany({
+    const batch = await exportPrisma.receipt.findMany({
       where: after
         ? {
             AND: [

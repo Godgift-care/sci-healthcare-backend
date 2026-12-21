@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { Prisma, PrismaClient } from '@prisma/client';
 
 import { env } from './env.js';
@@ -58,6 +60,97 @@ export type DatabaseUrlOptions = {
 };
 
 /**
+ * Route classes whose Postgres statement timeout differs (#409).
+ *
+ * Each class gets its own Prisma client (and therefore connection pool) with
+ * its own `statement_timeout`, so a slow list or stats query is cancelled
+ * inside its class budget and cannot hold a connection that an export needs.
+ */
+export type RouteClass = 'default' | 'list' | 'stats' | 'export';
+
+export const ROUTE_CLASSES: readonly RouteClass[] = ['default', 'list', 'stats', 'export'];
+
+/** Longest budget when `DATABASE_STATEMENT_TIMEOUT_MS` is unset. */
+export const DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
+
+/** Resolves the statement timeout for one route class. */
+export function statementTimeoutMsForRouteClass(
+  routeClass: RouteClass,
+  config: {
+    DATABASE_STATEMENT_TIMEOUT_MS?: number | undefined;
+    DATABASE_STATEMENT_TIMEOUT_LIST_MS?: number | undefined;
+    DATABASE_STATEMENT_TIMEOUT_STATS_MS?: number | undefined;
+    DATABASE_STATEMENT_TIMEOUT_EXPORT_MS?: number | undefined;
+  } = env,
+): number {
+  if (routeClass === 'list') return config.DATABASE_STATEMENT_TIMEOUT_LIST_MS ?? 3_000;
+  if (routeClass === 'stats') return config.DATABASE_STATEMENT_TIMEOUT_STATS_MS ?? 5_000;
+  if (routeClass === 'export') return config.DATABASE_STATEMENT_TIMEOUT_EXPORT_MS ?? 60_000;
+  return config.DATABASE_STATEMENT_TIMEOUT_MS ?? DEFAULT_STATEMENT_TIMEOUT_MS;
+}
+
+/** The Postgres URL for one route class; SQLite URLs are returned untouched. */
+export function databaseUrlForRouteClass(
+  routeClass: RouteClass,
+  rawUrl: string = env.DATABASE_URL,
+  options: DatabaseUrlOptions = {},
+): string {
+  return buildDatabaseUrl(rawUrl, {
+    poolSize: options.poolSize ?? env.DATABASE_POOL_SIZE,
+    statementTimeoutMs: options.statementTimeoutMs ?? statementTimeoutMsForRouteClass(routeClass),
+  });
+}
+
+/** Removes the version prefix and query string before matching a route. */
+function normaliseRoutePath(path: string): string {
+  const bare = path.split('?')[0]!.split('#')[0]!;
+  return bare === '/v1' ? '/' : bare.replace(/^\/v1(?=\/)/, '');
+}
+
+/**
+ * Classifies a request path into its statement-timeout class (#409).
+ *
+ * Exports get the long budget, aggregate statistics a middle one, and list /
+ * detail read routes the tightest. Probes, live streams and webhook history
+ * stay on the default class.
+ */
+export function routeClassForPath(path: string): RouteClass {
+  const route = normaliseRoutePath(path);
+  if (
+    route === '/vouchers.csv' ||
+    route.startsWith('/vouchers.csv/') ||
+    route === '/receipts.csv' ||
+    route.startsWith('/receipts.csv/')
+  ) {
+    return 'export';
+  }
+  if (route === '/stats' || route.startsWith('/stats/')) return 'stats';
+  if (
+    route === '/vouchers' ||
+    route.startsWith('/vouchers/') ||
+    route === '/receipts' ||
+    route.startsWith('/receipts/') ||
+    route === '/providers' ||
+    route.startsWith('/providers/') ||
+    route === '/services' ||
+    route.startsWith('/services/') ||
+    route === '/transactions' ||
+    route.startsWith('/transactions/') ||
+    route === '/feed' ||
+    route.startsWith('/feed/') ||
+    route === '/governance' ||
+    route.startsWith('/governance/') ||
+    route === '/attesters' ||
+    route.startsWith('/attesters/') ||
+    route === '/sponsors' ||
+    route.startsWith('/sponsors/')
+  ) {
+    return 'list';
+  }
+  return 'default';
+}
+
+/**
  * Applies connection pool size and statement timeout query parameters to a
  * Postgres database URL. Ignored on non-Postgres URLs (e.g. SQLite file URLs).
  */
@@ -96,51 +189,6 @@ const testQueryEvents: { emit: 'event'; level: 'query' }[] = testInstrumentation
   ? [{ emit: 'event', level: 'query' }]
   : [];
 
-const client = new PrismaClient({
-  datasources: {
-    db: {
-      url: configuredDatabaseUrl,
-    },
-  },
-  log: [
-    ...(env.LOG_LEVEL === 'debug'
-      ? (['query', 'warn', 'error'] as const)
-      : (['warn', 'error'] as const)),
-    ...testQueryEvents,
-  ],
-});
-
-export const prisma = client.$extends({
-  query: {
-    $allModels: {
-      $allOperations: async ({ model, operation, query, args }) => {
-        if (testInstrumentation) queryStats.queries += 1;
-        return observeDatabaseQuery(
-          model,
-          operation,
-          async () => {
-            const result = await query(args);
-            return decimalColumns ? decimalsToStrings(result) : result;
-          },
-          env.DATABASE_SLOW_QUERY_MS,
-        );
-      },
-    },
-    voucher: {
-      create: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
-      createMany: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
-      update: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
-      updateMany: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
-      upsert: ({ args, query }) =>
-        query({
-          ...args,
-          create: withAmountKey(args.create),
-          update: withAmountKey(args.update),
-        }),
-    },
-  },
-}) as unknown as PrismaClient;
-
 /**
  * Subscribe to every statement this client runs; returns the unsubscribe.
  *
@@ -153,11 +201,121 @@ export const prisma = client.$extends({
  */
 const queryListeners = new Set<(sql: string) => void>();
 
-if (testInstrumentation) {
-  client.$on('query', (event) => {
-    for (const listener of queryListeners) listener(event.query);
+function baseClient(url: string): PrismaClient {
+  const base = new PrismaClient({
+    datasources: { db: { url } },
+    log: [
+      ...(env.LOG_LEVEL === 'debug'
+        ? (['query', 'warn', 'error'] as const)
+        : (['warn', 'error'] as const)),
+      ...testQueryEvents,
+    ],
   });
+  if (testInstrumentation) {
+    base.$on('query', (event) => {
+      for (const listener of queryListeners) listener(event.query);
+    });
+  }
+  return base;
 }
+
+function extendedClient(base: PrismaClient): PrismaClient {
+  return base.$extends({
+    query: {
+      $allModels: {
+        $allOperations: async ({ model, operation, query, args }) => {
+          if (testInstrumentation) queryStats.queries += 1;
+          return observeDatabaseQuery(
+            model,
+            operation,
+            async () => {
+              const result = await query(args);
+              return decimalColumns ? decimalsToStrings(result) : result;
+            },
+            env.DATABASE_SLOW_QUERY_MS,
+          );
+        },
+      },
+      voucher: {
+        create: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
+        createMany: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
+        update: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
+        updateMany: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
+        upsert: ({ args, query }) =>
+          query({
+            ...args,
+            create: withAmountKey(args.create),
+            update: withAmountKey(args.update),
+          }),
+      },
+    },
+  }) as unknown as PrismaClient;
+}
+
+const defaultBase = baseClient(configuredDatabaseUrl);
+const defaultPrisma = extendedClient(defaultBase);
+const allBases = new Set<PrismaClient>([defaultBase]);
+
+const classClients = new Map<RouteClass, PrismaClient>([['default', defaultPrisma]]);
+
+/**
+ * Returns the Prisma client configured for one route class (#409).
+ *
+ * SQLite ignores URL timeout parameters, so it keeps the single default
+ * client and the insert path unchanged. On Postgres each class gets a lazy
+ * client with its own `statement_timeout` and connection pool.
+ */
+export function getPrismaForRouteClass(routeClass: RouteClass): PrismaClient {
+  const existing = classClients.get(routeClass);
+  if (existing) return existing;
+  if (!decimalColumns) {
+    classClients.set(routeClass, defaultPrisma);
+    return defaultPrisma;
+  }
+  const base = baseClient(databaseUrlForRouteClass(routeClass));
+  allBases.add(base);
+  const client = extendedClient(base);
+  classClients.set(routeClass, client);
+  return client;
+}
+
+/** Purpose-built clients used by the route modules. */
+export const listPrisma = getPrismaForRouteClass('list');
+export const statsPrisma = getPrismaForRouteClass('stats');
+export const exportPrisma = getPrismaForRouteClass('export');
+
+/**
+ * Per-request context so existing `prisma` call sites route by class without
+ * threading a client through every helper. Outside a request (indexer scripts,
+ * tests) the default client is used.
+ */
+const routeClassStorage = new AsyncLocalStorage<RouteClass>();
+
+export function runWithRouteClass<T>(routeClass: RouteClass, fn: () => T): T {
+  return routeClassStorage.run(routeClass, fn);
+}
+
+export function currentRouteClass(): RouteClass {
+  return routeClassStorage.getStore() ?? 'default';
+}
+
+/**
+ * The default Prisma client unless a route class context is active.
+ *
+ * Direct model access (`prisma.voucher.findMany`) resolves against the active
+ * client, so code shared by several routes automatically gets the right
+ * statement timeout once it runs under `runWithRouteClass`.
+ */
+export const prisma = new Proxy(defaultPrisma, {
+  get(_target, property): unknown {
+    const active =
+      currentRouteClass() === 'default'
+        ? defaultPrisma
+        : getPrismaForRouteClass(currentRouteClass());
+    const value: unknown = Reflect.get(active, property);
+    return typeof value === 'function' ? value.bind(active) : value;
+  },
+});
 
 export function onQuery(listener: (sql: string) => void): () => void {
   queryListeners.add(listener);
@@ -165,7 +323,7 @@ export function onQuery(listener: (sql: string) => void): () => void {
 }
 
 export async function disconnect(): Promise<void> {
-  await prisma.$disconnect();
+  await Promise.all([...allBases].map((base) => base.$disconnect()));
 }
 
 export type DatabaseConnector = {

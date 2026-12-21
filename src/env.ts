@@ -70,6 +70,12 @@ const envShape = z.object({
   DATABASE_URL: z.string().min(1),
   DATABASE_POOL_SIZE: z.coerce.number().int().positive().optional(),
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
+  /** Tighter statement budget for list-style read routes. */
+  DATABASE_STATEMENT_TIMEOUT_LIST_MS: z.coerce.number().int().positive().default(3_000),
+  /** Statement budget for aggregate statistics routes. */
+  DATABASE_STATEMENT_TIMEOUT_STATS_MS: z.coerce.number().int().positive().default(5_000),
+  /** Longer statement budget for streamed CSV exports. */
+  DATABASE_STATEMENT_TIMEOUT_EXPORT_MS: z.coerce.number().int().positive().default(60_000),
   DATABASE_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   DATABASE_SLOW_QUERY_MS: z.coerce.number().int().nonnegative().default(500),
   // Prune ContractEvent rows older than this many days, for settled/refunded
@@ -187,7 +193,7 @@ const envShape = z.object({
  * so `env-docs.test.ts`, which reads the shape as text, stops at its closing
  * brace.
  */
-export const schema = envShape
+const corsSchema = envShape
   .refine((cfg) => corsViolation(cfg) === null, {
     error: (issue) => ({
       message:
@@ -270,6 +276,11 @@ export type WebhookEndpoint = {
   events: readonly string[] | null;
   /** Clinic address this endpoint wants, or null for every clinic. */
   provider: string | null;
+  /**
+   * Integrator that owns this endpoint (#411). Must match an API-key name in
+   * `API_KEY_HASHES` for the history route to expose its deliveries.
+   */
+  integrator?: string | null;
 };
 
 const webhookEndpointSchema = z
@@ -278,6 +289,28 @@ const webhookEndpointSchema = z
     secret: z.string().optional(),
     events: z.array(z.string().min(1)).min(1).optional(),
     provider: z.string().optional(),
+    /** Owner of this endpoint for the delivery history route (#411). */
+    integrator: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+      .optional(),
+    /** Aliases accepted for integrator ownership. */
+    name: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+      .optional(),
+    tenant: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+      .optional(),
+    owner: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+      .optional(),
+    apiKey: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+      .optional(),
   })
   // Strict: a misspelt `event` would otherwise silently mean "all events".
   .strict();
@@ -372,11 +405,14 @@ export function parseWebhookEndpoints(
         `WEBHOOK_ENDPOINTS entry ${i} has no secret and neither WEBHOOK_SECRETS nor WEBHOOK_SECRET is set`,
       );
     }
+    const integrator =
+      entry.integrator ?? entry.name ?? entry.tenant ?? entry.owner ?? entry.apiKey ?? null;
     return {
       url: entry.url,
       secrets,
       events: entry.events ?? null,
       provider: entry.provider ?? null,
+      ...(integrator !== null ? { integrator } : {}),
     };
   });
 }

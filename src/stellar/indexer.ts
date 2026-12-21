@@ -1,8 +1,10 @@
+import type { Prisma } from '@prisma/client';
 import type { FastifyBaseLogger } from 'fastify';
 
 import { prisma } from '../db.js';
 import { contractName, env, getAllDeployments, INDEXED_CONTRACTS } from '../env.js';
 import { refreshDueProviderMetadata } from '../lib/provider-metadata.js';
+import { bulkLoadRows } from '../lib/bulk-copy.js';
 import { hasStreamListeners, publishVoucherSignals, type VoucherSignal } from '../lib/event-bus.js';
 import {
   eventMetricLabels,
@@ -63,6 +65,9 @@ import {
 } from './handlers/index.js';
 
 export type { PendingSignal };
+
+/** One decoded event paired with the raw RPC payload, for backfill writes. */
+export type EventBatchItem = { raw: unknown; decoded: DecodedEvent };
 
 /**
  * Contract events that are known but deliberately not part of the read
@@ -786,6 +791,85 @@ export class Indexer {
   }
 
   /**
+   * Applies one page of backfill events in a single transaction (#412).
+   *
+   * Each event keeps its own savepoint so one bad payload is dead-lettered
+   * without rolling back the page. ContractEvent log rows are collected and
+   * loaded after the commit with `bulkLoadRows`, which uses PostgreSQL COPY
+   * for large pages and duplicate-safe inserts on SQLite.
+   */
+  async applyEvents(items: readonly EventBatchItem[]): Promise<number> {
+    if (items.length === 0) return 0;
+    const logRows: Prisma.ContractEventCreateManyInput[] = [];
+    const pending: PendingSignal[] = [];
+    let applied = 0;
+
+    await prisma.$transaction(
+      async (tx) => {
+        for (const { raw, decoded } of items) {
+          await tx.$executeRawUnsafe('SAVEPOINT event');
+          try {
+            const signal = await this.project(decoded, tx, false);
+            await tx.$executeRawUnsafe('RELEASE SAVEPOINT event');
+            applied += 1;
+            recordEventLatency(decoded.ledgerClosedAt);
+            if (signal) pending.push(signal);
+            logRows.push(this.contractEventRow(decoded));
+          } catch (err) {
+            await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT event');
+            await tx.$executeRawUnsafe('RELEASE SAVEPOINT event');
+            await recordFailure(tx, raw as never, decoded, err);
+            this.log.warn(
+              {
+                err,
+                event: decoded.name,
+                id: decoded.id,
+                txHash: decoded.txHash,
+                ledger: decoded.ledger,
+              },
+              'event skipped',
+            );
+          }
+        }
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+
+    await bulkLoadRows({
+      table: 'ContractEvent',
+      columns: [
+        'id',
+        'contractId',
+        'contract',
+        'name',
+        'ledger',
+        'txHash',
+        'closedAt',
+        'voucherId',
+        'data',
+      ],
+      rows: logRows,
+      onConflictDoNothing: true,
+      fallback: async (rows) => {
+        if (rows.length === 0) return;
+        const ids = [...new Set(rows.map((row) => row.id))];
+        const existing = await prisma.contractEvent.findMany({
+          where: { id: { in: ids } },
+          select: { id: true },
+        });
+        const have = new Set(existing.map((row) => row.id));
+        const missing = rows.filter((row) => !have.has(row.id));
+        if (missing.length > 0) {
+          await prisma.contractEvent.createMany({ data: missing });
+        }
+      },
+    });
+
+    await this.publishCommitted(pending);
+    return applied;
+  }
+
+  /**
    * Fetches the metadata of every clinic whose URI is new or a day old.
    *
    * Only reachable while this instance holds the single-writer lease (it
@@ -829,10 +913,10 @@ export class Indexer {
    * that is not a voucher state change. Nothing is published here: the caller
    * holds the transaction, and only it knows whether the writes survive.
    */
-  private async project(e: DecodedEvent, db: Db): Promise<PendingSignal | null> {
+  private async project(e: DecodedEvent, db: Db, recordLog = true): Promise<PendingSignal | null> {
     // Logged in the same transaction as the projection, so the log can never
     // claim an event whose projection rolled back, or the reverse.
-    await this.recordEvent(db, e);
+    if (recordLog) await this.recordEvent(db, e);
     const d = e.fields;
 
     const voucherCtx: VoucherHandlerContext = {
@@ -940,21 +1024,26 @@ export class Indexer {
     );
   }
 
+  /** The ContractEvent row a decoded event appends to the log. */
+  private contractEventRow(e: DecodedEvent): Prisma.ContractEventCreateManyInput {
+    return {
+      id: e.id,
+      contractId: e.contractId,
+      contract: contractName(e.contractId),
+      name: e.name,
+      ledger: e.ledger,
+      txHash: e.txHash,
+      closedAt: e.ledgerClosedAt,
+      voucherId: voucherIdOf(e.fields),
+      data: serialiseEventData(e.fields),
+    };
+  }
+
   /** Appends the event to the append-only log. Idempotent on the event id. */
   private async recordEvent(db: Db, e: DecodedEvent): Promise<void> {
     await db.contractEvent.upsert({
       where: { id: e.id },
-      create: {
-        id: e.id,
-        contractId: e.contractId,
-        contract: contractName(e.contractId),
-        name: e.name,
-        ledger: e.ledger,
-        txHash: e.txHash,
-        closedAt: e.ledgerClosedAt,
-        voucherId: voucherIdOf(e.fields),
-        data: serialiseEventData(e.fields),
-      },
+      create: this.contractEventRow(e),
       update: {},
     });
   }

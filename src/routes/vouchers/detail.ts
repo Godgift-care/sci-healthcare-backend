@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { prisma } from '../../db.js';
+import { listPrisma as prisma } from '../../db.js';
 import { ApiError } from '../../lib/errors.js';
 import { providerDetails } from '../../lib/providers.js';
 import { receiptsByVoucherId } from '../../lib/receipts.js';

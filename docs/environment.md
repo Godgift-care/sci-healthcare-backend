@@ -7,6 +7,8 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | Variable | Required | Default | Example | What it does |
 | --- | --- | --- | --- | --- |
 | `NODE_ENV` | No | `development` | `production` | Deployment environment; `production` rejects the wildcard `CORS_ORIGIN` `*` |
+| `API_KEY_HASHES` | No | `` | `clinic-a:<sha256hex>,clinic-b:<sha256hex>` | Comma-separated `name:<sha256hex>` API key pairs; keyed requests get the higher `RATE_LIMIT_KEYED_MAX` budget and the name is the integrator identity for webhook delivery history |
+| `RATE_LIMIT_KEYED_MAX` | No | `1200` | `1200` | Requests per minute allowed to each recognized API key |
 | `PORT` | No | `8080` | `8080` | HTTP port the API listens on |
 | `HOST` | No | `0.0.0.0` | `0.0.0.0` | Address the API binds to |
 | `LOG_LEVEL` | No | `info` | `info` | pino log level: `fatal`, `error`, `warn`, `info`, `debug` or `trace` |
@@ -17,7 +19,11 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `DATABASE_URL` | Yes | — | `file:./dev.db` | Database connection string. SQLite paths resolve **relative to `prisma/`**; production uses a Postgres URL |
 | `DATABASE_CONNECT_TIMEOUT_MS` | No | `60000` | `60000` | Maximum startup wait for the first database connection, using bounded exponential backoff |
 | `DATABASE_POOL_SIZE` | No | — | `5` | Maximum Postgres connection pool size; applied via `connection_limit` parameter on Postgres URLs, ignored on SQLite |
-| `DATABASE_STATEMENT_TIMEOUT_MS` | No | — | `10000` | Maximum Postgres query execution time in milliseconds; applied via `statement_timeout` parameter on Postgres URLs, ignored on SQLite |
+| `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | Queries slower than this many milliseconds are logged as a warning without query values |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | No | — | `10000` | Maximum Postgres query execution time in milliseconds for routes without a class override; applied via `statement_timeout` parameter on Postgres URLs, ignored on SQLite |
+| `DATABASE_STATEMENT_TIMEOUT_LIST_MS` | No | `3000` | `3000` | Postgres statement timeout for list and detail read routes (`/vouchers`, `/receipts`, `/providers`, `/services`, `/transactions`, `/feed`, `/governance`, `/attesters`, `/sponsors`); each class has its own Prisma client and connection pool |
+| `DATABASE_STATEMENT_TIMEOUT_STATS_MS` | No | `5000` | `5000` | Postgres statement timeout for aggregate statistics routes (`/stats`, `/stats/funnel`, `/stats/disputes`, `/stats/daily`); applied on a separate Prisma client and connection pool |
+| `DATABASE_STATEMENT_TIMEOUT_EXPORT_MS` | No | `60000` | `60000` | Postgres statement timeout for streamed CSV exports (`/vouchers.csv`); longer than list/stat budgets and applied on its own Prisma client and connection pool |
 | `IPFS_GATEWAY_URL` | No | `https://ipfs.io/ipfs` | `https://gateway.pinata.cloud/ipfs` | Base URL of the gateway used to resolve `ipfs://<cid>` provider metadata pointers. The CID and path are appended to it; only http(s) gateways are accepted |
 | `PROVIDER_METADATA_TTL_MS` | No | `86400000` | `86400000` | How long a cached provider metadata document is trusted before the refresh pass re-requests it. The request is conditional on the stored ETag, so an unchanged document costs one `304` |
 | `EVENT_RETENTION_DAYS` | No | `0` | `365` | Prune `ContractEvent` log rows older than this many days, in batches, for vouchers in a final status (`Settled`, `Refunded`) and for events that belong to no voucher. History of open vouchers is never pruned. `0` (default) keeps the log forever |
@@ -39,6 +45,7 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `RECONCILE_INTERVAL_MS` | No | — | `3600000` | Optional interval in milliseconds for lease-holder reconciliation passes; unset disables automatic reconciliation, and each pass checks at most 100 non-terminal vouchers plus 25 terminal samples |
 | `INDEXER_BACKOFF_MAX_MS` | No | `60000` | `60000` | Ceiling for the backoff applied after RPC failures |
 | `SHUTDOWN_TIMEOUT_MS` | No | `15000` | `15000` | How long SIGTERM/SIGINT waits for the indexer cycle in flight before the process hard-exits |
+| `STATS_MIN_CELL` | No | `5` | `5` | Minimum sample count before a clinic or service statistic is shown; smaller cells are suppressed |
 | `SSE_HEARTBEAT_MS` | No | `15000` | `15000` | Idle interval between `: heartbeat` comments on `GET /stream` |
 | `SSE_MAX_CONNECTIONS` | No | `64` | `64` | Concurrent `GET /stream` connections one process will hold; past that the route answers `503 stream_full` |
 | `WEBHOOK_URLS` | No |  | `https://clinic.example/hooks` | Comma-separated endpoints sent a signed notification for each voucher event; blank (the default) disables webhooks. Ignored when `WEBHOOK_ENDPOINTS` is set |
