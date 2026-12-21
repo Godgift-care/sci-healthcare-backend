@@ -3614,6 +3614,35 @@
         }
       }
     },
+    "/v1/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events emitted by one transaction, in ledger order.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "total": 0,
+                  "events": []
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/receipts": {
       "get": {
         "responses": {
@@ -8750,6 +8779,35 @@
                   "type": "integer"
                 },
                 "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events emitted by one transaction, in ledger order.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "total": 0,
+                  "events": []
+                }
               }
             }
           }

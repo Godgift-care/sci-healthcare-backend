@@ -29,11 +29,15 @@ import {
   matchesEtag,
   NO_STORE,
 } from './lib/cache.js';
+import { AUDIT_ACTIONS, recordStateChange } from './lib/audit.js';
+import { degradedStatus, isShedPath, type DegradedStatus } from './lib/degraded.js';
 import { errorEnvelope, MAINTENANCE_RETRY_AFTER_SECONDS } from './lib/errors.js';
 import { errorMessage, negotiateLanguage } from './lib/i18n.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
+import { openapiDocsTransform } from './lib/openapi.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
 import { APP_VERSION } from './lib/version.js';
 import { attesterRoutes } from './routes/attesters.js';
@@ -134,7 +138,35 @@ export type BuildAppOptions = {
 declare module 'fastify' {
   interface FastifyRequest {
     apiKeyId: string | null;
+    degradedStatus?: DegradedStatus;
   }
+}
+
+/** Probes and metadata endpoints stay truthful during degraded mode. */
+function isDegradedExemptPath(url: string): boolean {
+  const path = url.split('?')[0]!.split('#')[0]!;
+  const normalized = path.startsWith('/v1/') ? path.slice(3) : path;
+  return (
+    normalized === '/health' ||
+    normalized === '/ready' ||
+    normalized === '/metrics' ||
+    normalized === '/version' ||
+    normalized === '/indexer' ||
+    normalized === '/openapi.json' ||
+    normalized.startsWith('/docs') ||
+    normalized.startsWith('/schemas/')
+  );
+}
+
+function degradedHeaders(status: DegradedStatus): Record<string, string> {
+  return {
+    'x-indexer-degraded': 'true',
+    'x-data-stale': 'true',
+    'x-staleness-lag-ledgers': String(status.lagLedgers ?? 0),
+    'x-staleness-threshold-ledgers': String(status.thresholdLedgers),
+    'x-staleness-banner': status.banner ?? 'Data is stale',
+    warning: '110 - "Response is stale"',
+  };
 }
 
 /**
@@ -205,6 +237,15 @@ export async function buildApp(
     (process.env.MAINTENANCE_MODE === 'true' || env.MAINTENANCE_MODE === 'true');
 
   if (isMaintenance) {
+    // Maintenance mode is an operational action, so remember when it was
+    // last seen enabled (#385). Deduplicated by recordStateChange.
+    try {
+      await recordStateChange(AUDIT_ACTIONS.MAINTENANCE_ENABLED, 'maintenance', {
+        enabled: true,
+      });
+    } catch {
+      // The audit log must not prevent the maintenance guard from starting.
+    }
     app.addHook('onRequest', async (req, reply) => {
       const path = req.url.split('?')[0]!.split('#')[0]!;
       if (
@@ -233,6 +274,38 @@ export async function buildApp(
         });
     });
   }
+
+  // Read-only degraded mode (#389): when indexing lag passes the threshold,
+  // expensive routes are shed and every other response gets staleness
+  // headers. The status is recomputed from the cursor on each request, so
+  // normal mode resumes automatically once the indexer catches up.
+  app.addHook('onRequest', async (req, reply) => {
+    if (isDegradedExemptPath(req.url)) return;
+    const status = await degradedStatus();
+    if (!status.degraded) return;
+    req.degradedStatus = status;
+    for (const [name, value] of Object.entries(degradedHeaders(status))) {
+      reply.header(name, value);
+    }
+    if (!isShedPath(req.url)) return;
+    const seconds = String(MAINTENANCE_RETRY_AFTER_SECONDS);
+    return reply
+      .code(503)
+      .header('retry-after', seconds)
+      .header('cache-control', NO_STORE)
+      .send({
+        error: 'degraded_mode',
+        message:
+          status.banner ??
+          `Service is in degraded mode: the indexer is ${status.lagLedgers} ledgers behind`,
+        degraded: true,
+        stale: true,
+        lagLedgers: status.lagLedgers,
+        thresholdLedgers: status.thresholdLedgers,
+        indexedLedger: status.indexedLedger,
+        latestLedger: status.latestLedger,
+      });
+  });
 
   // Every route the app and its plugins register, prefix already applied.
   // The not-found handler reads this to tell a wrong verb from an unknown
@@ -293,6 +366,7 @@ export async function buildApp(
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(rateLimit, {
     ...DEFAULT_RATE_LIMIT,
+    enableDraftSpec: true,
     keyGenerator: (req) => (req.apiKeyId ? `api-key:${req.apiKeyId}` : req.ip),
   });
 
@@ -306,6 +380,45 @@ export async function buildApp(
   app.addHook('onSend', async (req, reply, payload) => {
     reply.header('x-request-id', req.id);
     reply.header('x-stellar-network', env.STELLAR_NETWORK);
+
+    const degraded = req.degradedStatus;
+    if (degraded?.degraded && !isDegradedExemptPath(req.url)) {
+      for (const [name, value] of Object.entries(degradedHeaders(degraded))) {
+        reply.header(name, value);
+      }
+      reply.header('cache-control', NO_STORE);
+      if (reply.statusCode === 200 && req.method === 'GET') {
+        const contentType = String(reply.getHeader('content-type') ?? '');
+        const body =
+          typeof payload === 'string'
+            ? payload
+            : Buffer.isBuffer(payload)
+              ? payload.toString('utf8')
+              : null;
+        if (contentType.includes('application/json') && body !== null) {
+          try {
+            const parsed: unknown = JSON.parse(body);
+            if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              return JSON.stringify({
+                ...parsed,
+                _meta: {
+                  degraded: true,
+                  stale: true,
+                  lagLedgers: degraded.lagLedgers,
+                  thresholdLedgers: degraded.thresholdLedgers,
+                  indexedLedger: degraded.indexedLedger,
+                  latestLedger: degraded.latestLedger,
+                  banner: degraded.banner,
+                },
+              });
+            }
+          } catch {
+            // Not JSON; keep the original body.
+          }
+        }
+      }
+      return payload;
+    }
 
     const policy = cachePolicy(req.routeOptions.url);
     if (policy === NO_STORE) {

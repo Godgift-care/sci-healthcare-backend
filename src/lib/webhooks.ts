@@ -12,8 +12,19 @@ import {
   WEBHOOK_SECRETS,
   type WebhookEndpoint,
 } from '../env.js';
-import { webhookDeliveriesAbandoned, webhookDeliveriesPending } from './metrics.js';
+import {
+  webhookCircuitConsecutiveFailures,
+  webhookCircuitState,
+  webhookDeliveriesAbandoned,
+  webhookDeliveriesPending,
+  webhookDeliveriesTotal,
+  webhookDeliveryDuration,
+} from './metrics.js';
+import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
+import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
+
+export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 
 /**
  * Signed webhook notifications for voucher, clinic and service events.
@@ -26,16 +37,6 @@ import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from 
  * Delivery is decoupled from indexing through the `WebhookDelivery` outbox:
  * a clinic with a slow or unreachable endpoint must never stall the cursor.
  */
-
-/**
- * Header carrying the HMAC-SHA256 of the raw request body.
- *
- * With `WEBHOOK_SECRETS` set, one hex digest per key is sent, comma-separated
- * in the configured (newest first) order. A receiver accepts the delivery if
- * any digest matches its own key, so rotation needs no synchronised cutover
- * (#262). With one key the header value is exactly the single hex digest.
- */
-export const WEBHOOK_SIGNATURE_HEADER = 'x-sci-signature';
 
 /**
  * Stable id of one delivery target (`WebhookDelivery.id`). It is created once
@@ -199,7 +200,7 @@ export function webhookSignatureHeader(body: string, secrets: readonly string[])
  */
 export function endpointWantsEvent(
   endpoint: Pick<WebhookEndpoint, 'events' | 'provider'>,
-  event: Pick<VoucherWebhookEvent, 'event' | 'provider'>,
+  event: { event: string; provider?: string | null },
 ): boolean {
   if (endpoint.events !== null && !endpoint.events.includes(event.event)) return false;
   if (endpoint.provider !== null && endpoint.provider !== (event.provider ?? null)) return false;
@@ -216,26 +217,15 @@ export function endpointWantsEvent(
  */
 export async function enqueueWebhook(
   tx: Prisma.TransactionClient,
-  event: VoucherWebhookEvent,
+  event: WebhookEvent,
   endpoints: readonly WebhookEndpoint[] = WEBHOOK_ENDPOINTS,
 ): Promise<void> {
   // A filtered-out event produces no row at all: an endpoint that asked for
   // one clinic's `voucher_settled` does not get a row it will never be sent.
   const targets = endpoints.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
-  const payload = JSON.stringify(webhookPayload(event));
   await tx.webhookDelivery.createMany({
-    data: targets.map((endpoint) => ({
-      id: randomUUID(),
-      url: endpoint.url,
-      event: event.event,
-      voucherId: event.voucherId,
-      status: event.status,
-      txHash: event.txHash ?? null,
-      ledger: event.ledger,
-      payload,
-      nextAttemptAt: new Date(),
-    })),
+    data: targets.map((endpoint) => deliveryRow(endpoint.url, event)),
   });
 }
 
@@ -514,6 +504,10 @@ export class WebhookDispatcher {
   private readonly allowPrivate: boolean;
   private readonly resolveHost: ResolveHost | undefined;
 
+  private get urls(): readonly string[] {
+    return this.endpoints.map((endpoint) => endpoint.url);
+  }
+
   constructor(
     private readonly log: FastifyBaseLogger,
     opts: WebhookDispatcherOptions = {},
@@ -667,7 +661,9 @@ export class WebhookDispatcher {
   private async post(row: OutboxRow, attempts: number): Promise<Response> {
     const headers: Record<string, string> = {
       'content-type': 'application/json',
-      [WEBHOOK_SIGNATURE_HEADER]: signWebhook(row.payload, this.secret),
+      [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
+      [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
+      [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
     };
     const send = (): Promise<Response> =>
       this.fetchImpl(row.url, {
@@ -713,16 +709,8 @@ export class WebhookDispatcher {
         throw new Error(error);
       }
 
-      const res = await this.fetchImpl(row.url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
-          [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
-          [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
-        },
-        body: row.payload,
-      });
+      const res = await this.post(row, attempts);
+      outcome = res.ok ? 'success' : 'http_error';
 
       if (res.ok) {
         this.circuit.recordSuccess(row.url);
@@ -756,7 +744,14 @@ export class WebhookDispatcher {
       if (error === null) {
         error = (err as Error).message;
         retryable = true;
+        this.circuit.recordFailure(row.url);
       }
+    } finally {
+      webhookDeliveryDuration.observe(
+        { endpoint, outcome },
+        Math.max(0, (performance.now() - startedAt) / 1000),
+      );
+      webhookDeliveriesTotal.inc({ endpoint, outcome });
     }
 
     const abandoned = !retryable || attempts >= this.maxAttempts;

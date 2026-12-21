@@ -58,6 +58,12 @@ const envShape = z.object({
   MAINTENANCE_MODE: z.enum(['true', 'false']).default('false'),
   READY_MAX_LAG_LEDGERS: z.coerce.number().int().nonnegative().default(120),
   /**
+   * Indexer lag in ledgers above which the API enters read-only degraded
+   * mode (#389): reads carry staleness headers/banner data and expensive
+   * aggregate routes are shed with 503. 0 disables the mode.
+   */
+  DEGRADED_LAG_LEDGERS: z.coerce.number().int().nonnegative().default(300),
+  /**
    * How long a webhook delivery may stay pending before `/ready` reports the
    * backlog. Every retry finishes inside the backoff ceiling (six attempts
    * within a few minutes), so anything older than this means the delivery
@@ -187,25 +193,13 @@ const envShape = z.object({
  * so `env-docs.test.ts`, which reads the shape as text, stops at its closing
  * brace.
  */
-export const schema = envShape
-  .refine((cfg) => corsViolation(cfg) === null, {
-    error: (issue) => ({
-      message:
-        corsViolation(issue.input as CorsConfig) ?? 'CORS_ORIGIN must contain valid http(s) URLs',
-    }),
-    path: ['CORS_ORIGIN'],
-  })
-  .superRefine((cfg, ctx) => {
-    try {
-      parseApiKeyHashes(cfg.API_KEY_HASHES);
-    } catch (error) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['API_KEY_HASHES'],
-        message: error instanceof Error ? error.message : 'must contain valid API key hashes',
-      });
-    }
-  });
+const corsSchema = envShape.refine((cfg) => corsViolation(cfg) === null, {
+  error: (issue) => ({
+    message:
+      corsViolation(issue.input as CorsConfig) ?? 'CORS_ORIGIN must contain valid http(s) URLs',
+  }),
+  path: ['CORS_ORIGIN'],
+});
 
 /**
  * Expected network passphrases for each STELLAR_NETWORK value.
@@ -399,6 +393,15 @@ function parseWebhookUrls(raw: string): string[] {
  * Exported so tests can drive it directly without touching `process.env`.
  */
 export const schema = corsSchema.superRefine((value, ctx) => {
+  try {
+    parseApiKeyHashes(value.API_KEY_HASHES);
+  } catch (error) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['API_KEY_HASHES'],
+      message: error instanceof Error ? error.message : 'must contain valid API key hashes',
+    });
+  }
   // Parse once here so a malformed list fails as an ordinary environment
   // error with the variable named, before any endpoint is used.
   try {

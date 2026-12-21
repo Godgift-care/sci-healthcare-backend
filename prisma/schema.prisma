@@ -567,6 +567,30 @@ model WebhookDelivery {
   @@index([deliveredAt, abandonedAt, nextAttemptAt])
 }
 
+/// Append-only audit log of admin and operational actions (#385).
+///
+/// Written whenever an operator pauses or resumes the indexer, changes the
+/// maintenance-mode or secret configuration, or runs another operational
+/// action. Rows are never updated or deleted: the application client refuses
+/// update/delete/upsert operations and the Postgres migration installs a
+/// trigger that rejects them at the database layer too.
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  /// Stable action name, e.g. `indexer.pause`, `indexer.resume`.
+  action    String
+  /// Who performed the action: operator name, process or `system`.
+  actor     String
+  /// Optional affected object, e.g. `indexer`, `maintenance`, `webhook-secrets`.
+  target    String?
+  /// Structured, non-secret details serialised as JSON.
+  details   String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([actor, createdAt])
+}
+
 /// Pre-aggregated daily voucher activity stats for GET /stats/daily.
 ///
 /// Maintained by the indexer in the same transaction as each voucher event,

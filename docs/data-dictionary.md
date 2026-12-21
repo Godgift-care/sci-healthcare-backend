@@ -122,6 +122,7 @@ writing history; only a price change reaches `ServicePriceChange`.
 | `label` | `String` | No | `service_upserted.label` | Human-readable name, can change without a price change |
 | `price` | `String` | No | `service_upserted.price` | `i128` as a decimal string, base units of the settlement token |
 | `active` | `Boolean` | No | `service_upserted` sets `true`, `service_removed` sets `false` | Soft delete: the row is kept so old vouchers still resolve a label |
+| `available` | `Boolean` | No | service availability event sets `true`/`false` | Whether the registry says the service can currently be delivered (`available` defaults to `true` for older rows) |
 | `upcomingPrice` | `String?` | Yes | `service_price_scheduled.price` | Price scheduled with notice, `i128` decimal string. Null when nothing is pending, and null once the schedule has taken effect — the contract swaps it into `price` on the next read and emits nothing, so `scheduledPriceOf()` in `src/lib/services.ts` decides which is current (#315) |
 | `upcomingFrom` | `DateTime?` | Yes | `service_price_scheduled.effective_at` | When `upcomingPrice` becomes the price. Null exactly when `upcomingPrice` is; a deployment whose registry predates scheduling never writes either |
 | `provider` | `Provider` | No | relation | Owning clinic |
@@ -412,6 +413,23 @@ retries and backs off independently.
 | `abandonedAt` | `DateTime?` | Yes | dispatcher, on a permanent 4xx or the final attempt | Never retried again once set |
 | `lastError` | `String?` | Yes | dispatcher, per attempt | `HTTP <status>` or the network error message |
 | `createdAt` | `DateTime` | No | database default `now()` | When it was enqueued |
+
+## `AuditLog`
+
+Append-only record of administrative and operational actions (#385). Every
+operator action — pausing or resuming the indexer, changing maintenance mode,
+rotating secrets and running a local reset — adds one timestamped row.
+Entries are never updated or deleted: the application client rejects those
+operations and the Postgres migration installs a trigger that rejects them too.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `Int` | No | database autoincrement | Primary key; ordering tie-breaker within one timestamp |
+| `action` | `String` | No | `recordAudit()` in `src/lib/audit.ts` | Stable action name such as `indexer.pause` or `maintenance.enabled` |
+| `actor` | `String` | No | `AUDIT_ACTOR`, the OS user or `system` | Who performed the action |
+| `target` | `String?` | Yes | caller | Affected object such as `indexer`, `maintenance` or `webhook-secrets` |
+| `details` | `String?` | Yes | caller, JSON-serialised | Structured, non-secret context for the action |
+| `createdAt` | `DateTime` | No | database default `now()` | When the action was recorded |
 
 ## `DailyStat`
 
