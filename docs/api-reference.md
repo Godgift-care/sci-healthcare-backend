@@ -91,6 +91,7 @@ to switch on — never `message`. English is unchanged from earlier releases.
 | `GET /deployments` | Current and historical contract ids with their ledger ranges, ordered by type then starting ledger |
 | `GET /stream` | Live voucher state transitions as the indexer commits them (server-sent events) |
 | `GET /feed.xml` | The latest settled vouchers and newly verified clinics as an Atom 1.0 feed, for feed readers; 20 entries at most, and no patient references |
+| `GET /webhooks/deliveries` | An integrator's own recent webhook deliveries, newest first: delivery status, attempts and timestamps. Requires a configured `x-api-key`; only endpoints owned by that integrator are returned. `limit` (1–100, default 20) and keyset `cursor` pagination, with a `Link: rel="next"` header |
 
 `GET /vouchers` **requires at least one filter**. An unfiltered dump of every voucher is not a useful endpoint and invites scraping. It accepts `sort=createdAt|expiresAt|amount` and `order=asc|desc` (defaults: `createdAt`, `desc`). Amounts are compared with `BigInt`, so `amount` sorting is numeric rather than lexicographic.
 

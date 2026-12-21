@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import type { Prisma } from '@prisma/client';
 
-import { prisma } from '../db.js';
+import { listPrisma as prisma } from '../db.js';
 import { compareBaseUnits, fromBaseUnits } from '../lib/amounts.js';
 import { env } from '../env.js';
 import { negotiateLanguage } from '../lib/i18n.js';

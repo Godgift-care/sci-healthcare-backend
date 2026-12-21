@@ -47,21 +47,29 @@ export function parseApiKeyHashes(value: string): ApiKeyHash[] {
   });
 }
 
+/** Both the matched hash and the integrator name, for authenticated routes. */
+export function apiKeyIdentityForHeader(
+  header: string | string[] | undefined,
+  configuredHashes: readonly ApiKeyHash[],
+): ApiKeyHash | null {
+  if (typeof header !== 'string' || header.length === 0 || header.length > 4096) return null;
+
+  const suppliedHash = createHash('sha256').update(header).digest();
+  let matched: ApiKeyHash | null = null;
+  for (const configured of configuredHashes) {
+    const expectedHash = Buffer.from(configured.hash, 'hex');
+    if (timingSafeEqual(suppliedHash, expectedHash) && matched === null) {
+      matched = configured;
+    }
+  }
+  return matched;
+}
+
 export function apiKeyIdForHeader(
   header: string | string[] | undefined,
   configuredHashes: readonly ApiKeyHash[],
 ): string | null {
-  if (typeof header !== 'string' || header.length === 0 || header.length > 4096) return null;
-
-  const suppliedHash = createHash('sha256').update(header).digest();
-  let matchedHash: string | null = null;
-  for (const configured of configuredHashes) {
-    const expectedHash = Buffer.from(configured.hash, 'hex');
-    if (timingSafeEqual(suppliedHash, expectedHash) && matchedHash === null) {
-      matchedHash = configured.hash;
-    }
-  }
-  return matchedHash;
+  return apiKeyIdentityForHeader(header, configuredHashes)?.hash ?? null;
 }
 
 export function createApiKeyCredential(name: string): { key: string; hash: string } {

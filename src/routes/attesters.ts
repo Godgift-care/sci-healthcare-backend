@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
+import { listPrisma as prisma } from '../db.js';
 
 const listQuery = z.object({
   // `?all=true` includes removed attesters; the default is only those who

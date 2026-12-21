@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { prisma } from '../../db.js';
+import { listPrisma as prisma } from '../../db.js';
 
 export function registerVoucherEvents(app: FastifyInstance): void {
   /**

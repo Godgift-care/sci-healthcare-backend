@@ -6,8 +6,7 @@ import { disconnect, prisma, waitForDatabase } from '../db.js';
 import { env, INDEXED_CONTRACTS } from '../env.js';
 import { server } from '../stellar/client.js';
 import { decodeEvent } from '../stellar/events.js';
-import { recordFailure } from '../stellar/failed.js';
-import { Indexer } from '../stellar/indexer.js';
+import { Indexer, type EventBatchItem } from '../stellar/indexer.js';
 import { collectEvents } from '../stellar/paging.js';
 import { createServer } from '../stellar/rpc-pool.js';
 
@@ -77,17 +76,19 @@ async function main(): Promise<void> {
           : INDEXED_CONTRACTS,
     });
 
+    const batch: EventBatchItem[] = [];
     for (const raw of events) {
       if (raw.ledger > to) break;
       const decoded = decodeEvent(raw as never);
       if (!decoded) continue;
-      try {
-        await indexer.applyEvent(decoded);
-        totalApplied += 1;
-      } catch (err) {
-        await recordFailure(prisma, raw as never, decoded, err);
-        log.warn({ err, event: decoded.name, ledger: decoded.ledger }, 'backfill: event skipped');
-      }
+      batch.push({ raw, decoded });
+    }
+
+    // Apply a page at a time (#412): one transaction with savepoints per event,
+    // and PostgreSQL COPY for large ContractEvent log batches.
+    const BATCH_SIZE = 500;
+    for (let i = 0; i < batch.length; i += BATCH_SIZE) {
+      totalApplied += await indexer.applyEvents(batch.slice(i, i + BATCH_SIZE));
     }
 
     if (totalApplied > 0 && totalApplied % 500 < events.length) {
