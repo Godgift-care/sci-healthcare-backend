@@ -5,6 +5,7 @@ import pino from 'pino';
 
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
+import { auditStartupStateSafely } from './lib/ops-audit.js';
 import { WebhookDispatcher } from './lib/webhooks.js';
 import { Indexer } from './stellar/indexer.js';
 import { startTracingIfConfigured } from './tracing.js';
@@ -27,6 +28,7 @@ export async function start(opts: WorkerOptions = {}): Promise<Indexer> {
   startTracingIfConfigured();
 
   const log: FastifyBaseLogger = opts.logger ?? pino({ level: env.LOG_LEVEL });
+  await auditStartupStateSafely(log);
   const indexer = new Indexer(log);
 
   const webhooks = new WebhookDispatcher(log);
