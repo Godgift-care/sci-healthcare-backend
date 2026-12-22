@@ -1,4 +1,5 @@
 import { disconnect, prisma } from '../db.js';
+import { recordAdminAction } from '../lib/admin-audit.js';
 import { recordIndexerPaused } from '../lib/metrics.js';
 
 async function main(): Promise<void> {
@@ -6,6 +7,13 @@ async function main(): Promise<void> {
   if (!state)
     throw new Error('IndexerState does not exist; start the indexer once before pausing it');
   await prisma.indexerState.update({ where: { id: 1 }, data: { paused: true } });
+  await recordAdminAction(prisma, {
+    action: 'pause',
+    actor: process.env.USER ?? null,
+    target: 'indexer',
+    details: { pausedAtLedger: state.lastLedger },
+    ledger: state.lastLedger,
+  });
   recordIndexerPaused(true);
   console.log(`Indexer paused at ledger ${state.lastLedger}`);
 }

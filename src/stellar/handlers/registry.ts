@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 
 import { contractName } from '../../env.js';
+import { recordEventAdminAction } from '../../lib/admin-audit.js';
 import { metadataUriOf, METADATA_URI_MAX_LENGTH } from '../../lib/provider-metadata.js';
 import { scheduledPriceOf } from '../../lib/services.js';
 import {
@@ -177,6 +178,10 @@ export async function onProviderStatus(db: Db, e: DecodedEvent): Promise<void> {
   // `db` is the cycle's (or applyEvent's) transaction, so the status update
   // and its history row commit together.
   await db.provider.updateMany({ where: { address }, data: { status, statusReason: reasonCode } });
+  await recordEventAdminAction(db, e, 'provider_status_change', {
+    target: address,
+    details: { status, reasonCode },
+  });
   await db.providerStatusChange.upsert({
     where: { id: e.id },
     create: {
@@ -314,6 +319,10 @@ export async function onAttesterAdded(db: Db, e: DecodedEvent): Promise<void> {
     create: { address, active: true, addedAt: e.ledgerClosedAt },
     update: { active: true, removedAt: null },
   });
+  await recordEventAdminAction(db, e, 'parameter_change', {
+    target: address,
+    details: { parameter: 'attester', change: 'added' },
+  });
 }
 
 export async function onAttesterRemoved(db: Db, e: DecodedEvent): Promise<void> {
@@ -325,9 +334,15 @@ export async function onAttesterRemoved(db: Db, e: DecodedEvent): Promise<void> 
     create: { address, active: false, addedAt: e.ledgerClosedAt, removedAt: e.ledgerClosedAt },
     update: { active: false, removedAt: e.ledgerClosedAt },
   });
+  await recordEventAdminAction(db, e, 'parameter_change', {
+    target: address,
+    details: { parameter: 'attester', change: 'removed' },
+  });
 }
 
 export async function onAdminProposed(db: Db, e: DecodedEvent): Promise<void> {
+  const admin = asAddress(e.fields.admin);
+  const pendingAdmin = asAddress(e.fields.pending_admin);
   await db.governanceEvent.upsert({
     where: { id: e.id },
     create: {
@@ -335,16 +350,27 @@ export async function onAdminProposed(db: Db, e: DecodedEvent): Promise<void> {
       contractId: e.contractId,
       contract: contractName(e.contractId),
       kind: 'Proposed',
-      admin: asAddress(e.fields.admin),
-      pendingAdmin: asAddress(e.fields.pending_admin),
+      admin,
+      pendingAdmin,
       ledger: e.ledger,
       occurredAt: e.ledgerClosedAt,
     },
     update: {},
   });
+  await recordEventAdminAction(db, e, 'parameter_change', {
+    actor: admin,
+    target: e.contractId,
+    details: {
+      parameter: 'admin',
+      change: 'proposed',
+      contract: contractName(e.contractId),
+      pendingAdmin,
+    },
+  });
 }
 
 export async function onAdminChanged(db: Db, e: DecodedEvent): Promise<void> {
+  const admin = asAddress(e.fields.new_admin);
   await db.governanceEvent.upsert({
     where: { id: e.id },
     create: {
@@ -352,11 +378,16 @@ export async function onAdminChanged(db: Db, e: DecodedEvent): Promise<void> {
       contractId: e.contractId,
       contract: contractName(e.contractId),
       kind: 'Changed',
-      admin: asAddress(e.fields.new_admin),
+      admin,
       pendingAdmin: null,
       ledger: e.ledger,
       occurredAt: e.ledgerClosedAt,
     },
     update: {},
+  });
+  await recordEventAdminAction(db, e, 'parameter_change', {
+    actor: admin,
+    target: e.contractId,
+    details: { parameter: 'admin', change: 'accepted', contract: contractName(e.contractId) },
   });
 }

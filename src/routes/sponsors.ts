@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { prisma } from '../db.js';
+import { fromBaseUnits } from '../lib/amounts.js';
 import { cursorParam, decodeCursor, encodeCursor, limitParam } from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
 import { applyFields, parseFields } from '../lib/fields.js';
@@ -120,6 +121,95 @@ export function sponsorRoutes(app: FastifyInstance): void {
       const nextCursor = hasNext && last ? encodeCursor(last.firstSeenAt, last.address) : undefined;
 
       return { total, limit, offset, nextCursor, sponsors: project(page) };
+    },
+  );
+
+  app.get(
+    '/sponsors/:address/impact',
+    {
+      schema: {
+        tags: ['sponsors'],
+        summary: 'Impact report for one sponsor',
+        description:
+          'Total amount matched across all vouchers, how many distinct beneficiaries were reached, ' +
+          'and how the matches split by the clinic country. Beneficiaries are counted by their ' +
+          'opaque reference on the matched voucher, so the same patient never counts twice. ' +
+          '404 `sponsor_not_found` for an address the desk has never seen.',
+      },
+    },
+    async (req) => {
+      const { address } = req.params as { address: string };
+      const sponsor = await prisma.sponsor.findUnique({
+        where: { address },
+        select: { address: true },
+      });
+      if (!sponsor) throw new ApiError(404, 'sponsor_not_found', 'Sponsor not found');
+
+      const matches = await prisma.sponsorMatch.findMany({
+        where: { sponsorAddress: address },
+        select: {
+          matchedVoucherId: true,
+          originalVoucherId: true,
+          providerAddress: true,
+          amount: true,
+        },
+        orderBy: [{ matchedAt: 'asc' }, { matchedVoucherId: 'asc' }],
+      });
+
+      const providerAddresses = [...new Set(matches.map((m) => m.providerAddress))];
+      const voucherIds = [
+        ...new Set(matches.flatMap((m) => [m.matchedVoucherId, m.originalVoucherId])),
+      ];
+      const [providers, vouchers] = await Promise.all([
+        providerAddresses.length
+          ? prisma.provider.findMany({
+              where: { address: { in: providerAddresses } },
+              select: { address: true, country: true },
+            })
+          : Promise.resolve([]),
+        voucherIds.length
+          ? prisma.voucher.findMany({
+              where: { id: { in: voucherIds } },
+              select: { id: true, beneficiaryRef: true },
+            })
+          : Promise.resolve([]),
+      ]);
+      const countryByProvider = new Map(providers.map((p) => [p.address, p.country]));
+      const beneficiaryByVoucher = new Map(vouchers.map((v) => [v.id, v.beneficiaryRef]));
+
+      let totalMatched = 0n;
+      const beneficiaries = new Set<string>();
+      const byCountry = new Map<string, { matchCount: number; amount: bigint }>();
+
+      for (const match of matches) {
+        totalMatched += BigInt(match.amount);
+        const beneficiary =
+          beneficiaryByVoucher.get(match.matchedVoucherId) ??
+          beneficiaryByVoucher.get(match.originalVoucherId);
+        if (beneficiary) beneficiaries.add(beneficiary);
+
+        const country = countryByProvider.get(match.providerAddress) ?? '??';
+        const bucket = byCountry.get(country) ?? { matchCount: 0, amount: 0n };
+        bucket.matchCount += 1;
+        bucket.amount += BigInt(match.amount);
+        byCountry.set(country, bucket);
+      }
+
+      return {
+        address,
+        totalMatched: totalMatched.toString(),
+        totalMatchedDisplay: fromBaseUnits(totalMatched.toString()),
+        matchCount: matches.length,
+        beneficiariesReached: beneficiaries.size,
+        geographicDistribution: [...byCountry.entries()]
+          .map(([country, bucket]) => ({
+            country,
+            matchCount: bucket.matchCount,
+            totalMatched: bucket.amount.toString(),
+            totalMatchedDisplay: fromBaseUnits(bucket.amount.toString()),
+          }))
+          .sort((a, b) => b.matchCount - a.matchCount || a.country.localeCompare(b.country)),
+      };
     },
   );
 

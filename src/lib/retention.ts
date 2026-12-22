@@ -6,6 +6,7 @@ import { env } from '../env.js';
 export type PurgeResult = {
   deletedWebhooks: number;
   deletedFailedEvents: number;
+  deletedDeadLetters: number;
   cutoff: Date;
 };
 
@@ -31,7 +32,7 @@ export async function purgeExpiredOperationalData(opts: PurgeOptions = {}): Prom
   const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
   const client = opts.client ?? defaultPrisma;
 
-  const [webhooks, failedEvents] = await Promise.all([
+  const [webhooks, failedEvents, deadLetters] = await Promise.all([
     client.webhookDelivery.deleteMany({
       where: {
         deliveredAt: {
@@ -48,11 +49,20 @@ export async function purgeExpiredOperationalData(opts: PurgeOptions = {}): Prom
         },
       },
     }),
+    client.deadLetterEvent.deleteMany({
+      where: {
+        resolvedAt: {
+          not: null,
+          lt: cutoff,
+        },
+      },
+    }),
   ]);
 
   return {
     deletedWebhooks: webhooks.count,
     deletedFailedEvents: failedEvents.count,
+    deletedDeadLetters: deadLetters.count,
     cutoff,
   };
 }

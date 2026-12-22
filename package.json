@@ -59,7 +59,13 @@
     "failed:list": "node dist/scripts/failed-list.js",
     "failed:show": "node dist/scripts/failed-show.js",
     "failed:list:dev": "tsx src/scripts/failed-list.ts",
-    "failed:show:dev": "tsx src/scripts/failed-show.ts"
+    "failed:show:dev": "tsx src/scripts/failed-show.ts",
+    "dead-letter:list": "node dist/scripts/dead-letter-list.js",
+    "dead-letter:show": "node dist/scripts/dead-letter-show.js",
+    "dead-letter:replay": "node dist/scripts/dead-letter-replay.js",
+    "dead-letter:list:dev": "tsx src/scripts/dead-letter-list.ts",
+    "dead-letter:show:dev": "tsx src/scripts/dead-letter-show.ts",
+    "dead-letter:replay:dev": "tsx src/scripts/dead-letter-replay.ts"
   },
   "dependencies": {
     "@fastify/compress": "9.2.2",

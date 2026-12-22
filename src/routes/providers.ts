@@ -26,6 +26,7 @@ import {
   storedMetadataStatus,
 } from '../lib/provider-metadata.js';
 import { MAX_RADIUS_KM, parseNear, rankByDistance } from '../lib/geo.js';
+import { periodStart, utcDateString, type Granularity } from '../lib/daily-stats.js';
 import { serialiseProviderDetail, openVoucherCounts } from '../lib/providers.js';
 import { formatServicePrice, type ScheduledPriceRow } from '../lib/services.js';
 
@@ -334,6 +335,32 @@ function nameContains(q: string): { contains: string; mode?: string } {
   const filter: { contains: string; mode?: string } = { contains: q };
   if (isPostgres) filter.mode = 'insensitive';
   return filter;
+}
+
+const ANALYTICS_GRANULARITIES = {
+  day: 'day',
+  daily: 'day',
+  week: 'week',
+  weekly: 'week',
+  month: 'month',
+  monthly: 'month',
+} as const;
+
+const analyticsQuery = z.object({
+  days: z.coerce.number().int().min(1).max(365).default(30),
+  granularity: z
+    .enum(['day', 'week', 'month', 'daily', 'weekly', 'monthly'])
+    .default('day')
+    .transform((value): Granularity => ANALYTICS_GRANULARITIES[value]),
+  fill: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+});
+
+function averageRating(sum: number, count: number): number | null {
+  if (count === 0) return null;
+  return Math.round((sum / count) * 100) / 100;
 }
 
 export function providerRoutes(app: FastifyInstance): void {
@@ -727,6 +754,182 @@ export function providerRoutes(app: FastifyInstance): void {
         settledValueDisplay: fromBaseUnits(settledValue),
         medianClaimSeconds: median(claimSeconds),
         medianAttestationSeconds: median(attestationSeconds),
+      };
+    },
+  );
+
+  /**
+   * Time-series view of a clinic's activity (#434): vouchers served, settled
+   * value and ratings bucketed by UTC day, ISO week (Monday start) or month.
+   *
+   * Vouchers are bucketed on `createdAt`; ratings on `ratedAt`. Amounts and
+   * counts are summed exactly with BigInt, and empty buckets are zeroed unless
+   * `fill=false`. The default window is the last 30 UTC days.
+   */
+  app.get(
+    '/providers/:address/analytics',
+    {
+      schema: {
+        tags: ['providers'],
+        summary: 'Provider analytics by day, week or month',
+        description:
+          'Daily, weekly or monthly aggregates of vouchers served, voucher and settled amounts, ' +
+          'and ratings for one clinic. `granularity=day` (default), `week` or `month`; `days` ' +
+          'sets the window (1-365, default 30); `fill=false` returns only periods with activity. ' +
+          'Empty periods are zeroed with `ratings.average` null.',
+      },
+    },
+    async (req) => {
+      const { address } = req.params as { address: string };
+      const parsed = analyticsQuery.safeParse(req.query);
+      if (!parsed.success) {
+        throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
+      }
+      const { days, granularity, fill } = parsed.data;
+
+      const provider = await prisma.provider.findUnique({
+        where: { address },
+        select: { address: true, name: true },
+      });
+      if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
+
+      const MS_PER_DAY = 24 * 60 * 60 * 1000;
+      const now = new Date();
+      const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const fromMs = todayUtcMs - (days - 1) * MS_PER_DAY;
+      const toExclusiveMs = todayUtcMs + MS_PER_DAY;
+      const fromDate = new Date(fromMs);
+      const toExclusive = new Date(toExclusiveMs);
+
+      const [vouchers, ratings] = await Promise.all([
+        prisma.voucher.findMany({
+          where: {
+            providerAddress: address,
+            createdAt: { gte: fromDate, lt: toExclusive },
+          },
+          select: { createdAt: true, amount: true, status: true },
+        }),
+        prisma.providerRating.findMany({
+          where: {
+            providerAddress: address,
+            ratedAt: { gte: fromDate, lt: toExclusive },
+          },
+          select: { ratedAt: true, rating: true },
+        }),
+      ]);
+
+      type Bucket = {
+        vouchersServed: number;
+        amount: bigint;
+        settledVouchers: number;
+        settledAmount: bigint;
+        ratingCount: number;
+        ratingSum: number;
+      };
+      const buckets = new Map<string, Bucket>();
+      const bucketFor = (key: string): Bucket => {
+        let bucket = buckets.get(key);
+        if (!bucket) {
+          bucket = {
+            vouchersServed: 0,
+            amount: 0n,
+            settledVouchers: 0,
+            settledAmount: 0n,
+            ratingCount: 0,
+            ratingSum: 0,
+          };
+          buckets.set(key, bucket);
+        }
+        return bucket;
+      };
+
+      const totals = {
+        vouchersServed: 0,
+        amount: 0n,
+        settledVouchers: 0,
+        settledAmount: 0n,
+        ratingCount: 0,
+        ratingSum: 0,
+      };
+
+      for (const voucher of vouchers) {
+        const key = periodStart(utcDateString(voucher.createdAt), granularity);
+        const bucket = bucketFor(key);
+        const amount = BigInt(voucher.amount);
+        bucket.vouchersServed += 1;
+        bucket.amount += amount;
+        totals.vouchersServed += 1;
+        totals.amount += amount;
+        if (voucher.status === 'Settled') {
+          bucket.settledVouchers += 1;
+          bucket.settledAmount += amount;
+          totals.settledVouchers += 1;
+          totals.settledAmount += amount;
+        }
+      }
+
+      for (const rating of ratings) {
+        const key = periodStart(utcDateString(rating.ratedAt), granularity);
+        const bucket = bucketFor(key);
+        bucket.ratingCount += 1;
+        bucket.ratingSum += rating.rating;
+        totals.ratingCount += 1;
+        totals.ratingSum += rating.rating;
+      }
+
+      const series: Array<Record<string, unknown>> = [];
+      let seenKey = '';
+      for (let instant = fromMs; instant <= todayUtcMs; instant += MS_PER_DAY) {
+        const date = new Date(instant).toISOString().slice(0, 10);
+        const key = periodStart(date, granularity);
+        if (key === seenKey) continue;
+        seenKey = key;
+        const bucket = buckets.get(key);
+        if (!bucket && !fill) continue;
+        const b = bucket ?? {
+          vouchersServed: 0,
+          amount: 0n,
+          settledVouchers: 0,
+          settledAmount: 0n,
+          ratingCount: 0,
+          ratingSum: 0,
+        };
+        series.push({
+          date: key,
+          vouchersServed: b.vouchersServed,
+          amount: b.amount.toString(),
+          amountDisplay: fromBaseUnits(b.amount.toString()),
+          settledVouchers: b.settledVouchers,
+          settledAmount: b.settledAmount.toString(),
+          settledAmountDisplay: fromBaseUnits(b.settledAmount.toString()),
+          ratings: {
+            count: b.ratingCount,
+            average: averageRating(b.ratingSum, b.ratingCount),
+          },
+        });
+      }
+
+      return {
+        address: provider.address,
+        name: provider.name,
+        days,
+        granularity,
+        fill,
+        from: fromDate.toISOString(),
+        to: new Date(todayUtcMs).toISOString(),
+        totals: {
+          vouchersServed: totals.vouchersServed,
+          amount: totals.amount.toString(),
+          amountDisplay: fromBaseUnits(totals.amount.toString()),
+          settledVouchers: totals.settledVouchers,
+          settledAmount: totals.settledAmount.toString(),
+          settledAmountDisplay: fromBaseUnits(totals.settledAmount.toString()),
+          ratings: {
+            count: totals.ratingCount,
+            average: averageRating(totals.ratingSum, totals.ratingCount),
+          },
+        },
+        series,
       };
     },
   );

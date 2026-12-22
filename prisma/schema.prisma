@@ -567,6 +567,75 @@ model WebhookDelivery {
   @@index([deliveredAt, abandonedAt, nextAttemptAt])
 }
 
+/// One rating left for a provider.
+///
+/// Kept as a separate append-friendly table so `GET /providers/:address/analytics`
+/// can aggregate ratings into the same day/week/month buckets as voucher
+/// activity without touching the voucher projection. `rating` is a whole
+/// number from 1 to 5; `ratedAt` is the UTC instant the rating applies to.
+model ProviderRating {
+  id              String   @id // caller-supplied id, unique per rating
+  providerAddress String
+  voucherId       String?
+  rating          Int
+  comment         String?
+  ratedAt         DateTime
+
+  @@index([providerAddress, ratedAt])
+}
+
+/// Append-only audit trail of admin actions (#436).
+///
+/// Indexer-observed admin events (dispute resolutions, admin changes,
+/// attester and provider-status changes) are written in the same transaction
+/// as the projection, keyed by the on-chain event id so replay is harmless.
+/// Operator actions such as pausing the indexer write their own row with a
+/// generated id. The route serves the rows newest-first, paginated.
+model AdminAuditLog {
+  id         String   @id
+  /// Machine-readable action name, e.g. parameter_change, dispute_resolution,
+  /// pause, resume, admin_change or provider_status_change.
+  action     String
+  /// Admin or operator responsible, when known.
+  actor      String?
+  /// What the action touched: a contract id, voucher id, provider address or
+  /// the indexer itself.
+  target     String?
+  /// JSON object with the action-specific details.
+  details    String
+  ledger     Int?
+  txHash     String?
+  occurredAt DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([occurredAt, id])
+  @@index([action])
+}
+
+/// Events that still failed after repeated retries (#439).
+///
+/// An event stays in `FailedEvent` while its attempts are below the retry
+/// threshold. Once a retry pushes it past that threshold it is moved here,
+/// with the raw event and the latest error, and marked resolved in the
+/// failed-event table so the retry loop no longer retries it. Operators can
+/// inspect rows with `npm run dead-letter:list` / `dead-letter:show` and
+/// replay them with `npm run dead-letter:replay`.
+model DeadLetterEvent {
+  id             String    @id // on-chain event id
+  name           String
+  ledger         Int
+  raw            String
+  error          String
+  attempts       Int       @default(1)
+  firstSeen      DateTime
+  lastSeen       DateTime
+  deadLetteredAt DateTime
+  resolvedAt     DateTime?
+
+  @@index([ledger])
+  @@index([resolvedAt])
+}
+
 /// Pre-aggregated daily voucher activity stats for GET /stats/daily.
 ///
 /// Maintained by the indexer in the same transaction as each voucher event,
