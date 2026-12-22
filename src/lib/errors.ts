@@ -134,6 +134,19 @@ export function errorEnvelope(
 
   const statusCode = typeof fastifyError.statusCode === 'number' ? fastifyError.statusCode : 500;
 
+  if (statusCode === 413) {
+    return {
+      statusCode,
+      body: {
+        error: 'payload_too_large',
+        message: errorMessage(
+          'payload_too_large',
+          language,
+          fastifyError.message || 'Request body is too large',
+        ),
+      },
+    };
+  }
   if (statusCode === 429) {
     return {
       statusCode,
