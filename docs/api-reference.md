@@ -60,6 +60,7 @@ to switch on — never `message`. English is unchanged from earlier releases.
 | `GET /ready` | Readiness; 503 once the indexer trails by more than `READY_MAX_LAG_LEDGERS`, a failed event is dead-lettered, or a webhook delivery is stuck in the outbox |
 | `GET /version` | Build version and commit, network, RPC endpoints, contract ids, indexer start ledger and process start time |
 | `GET /stats` | Protocol counters for the dashboard |
+| `GET /stats/aggregate` | System-wide KPIs for programme dashboards: total vouchers, total value, active providers and settlement rate |
 | `GET /stats/daily?days=30` | Funded / settled / refunded counts and value per UTC day, ISO week or month (`days` 1–365; `granularity=day|week|month`, `fill=false` for sparse) |
 | `GET /stats/funnel` | Voucher counts and median hours between funded, claimed, attested and settled stages; optionally filter by `country` or clinic address |
 | `GET /providers` | Clinics filterable by `status`, `country`, `q` and `serviceCode`, and sortable by `name`, `registered` or `country`; each carries the clinic's cached off-chain `metadata` (`null` until fetched). `near=lat,lng` with `radiusKm` instead returns clinics within that radius of the point, nearest first, each with `distanceKm` (paged by `limit`/`offset`) |

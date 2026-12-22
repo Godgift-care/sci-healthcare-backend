@@ -139,9 +139,7 @@
         "commit": null,
         "network": "testnet",
         "rpcUrl": "http://127.0.0.1:8100/soroban/rpc",
-        "rpcUrls": [
-          "http://127.0.0.1:8100/soroban/rpc"
-        ],
+        "rpcUrls": ["http://127.0.0.1:8100/soroban/rpc"],
         "contracts": {
           "registry": "CREGISTRYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
           "voucher": "CVOUCHERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -285,9 +283,7 @@
             },
             "rpc": "error: fetch failed",
             "rpcUrl": "http://localhost:8000/soroban/rpc",
-            "rpcUrls": [
-              "http://localhost:8000/soroban/rpc"
-            ],
+            "rpcUrls": ["http://localhost:8000/soroban/rpc"],
             "network": "testnet",
             "contracts": {
               "registry": "CREGISTRYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -654,9 +650,7 @@
               "code": "too_small",
               "minimum": 1,
               "inclusive": true,
-              "path": [
-                "days"
-              ],
+              "path": ["days"],
               "message": "Too small: expected number to be >=1"
             }
           ]
@@ -727,9 +721,7 @@
           {
             "serviceCode": 505,
             "label": "Physiotherapy session",
-            "labels": [
-              "Physiotherapy session"
-            ],
+            "labels": ["Physiotherapy session"],
             "count": 379,
             "value": "34065000000",
             "valueDisplay": "3406.5000000"
@@ -737,9 +729,7 @@
           {
             "serviceCode": 303,
             "label": "Antenatal visit",
-            "labels": [
-              "Antenatal visit"
-            ],
+            "labels": ["Antenatal visit"],
             "count": 343,
             "value": "33950000000",
             "valueDisplay": "3395.0000000"
@@ -747,9 +737,7 @@
           {
             "serviceCode": 101,
             "label": "Outpatient consult",
-            "labels": [
-              "Outpatient consult"
-            ],
+            "labels": ["Outpatient consult"],
             "count": 371,
             "value": "21585000000",
             "valueDisplay": "2158.5000000"
@@ -757,9 +745,7 @@
           {
             "serviceCode": 201,
             "label": "Routine bloodwork",
-            "labels": [
-              "Routine bloodwork"
-            ],
+            "labels": ["Routine bloodwork"],
             "count": 351,
             "value": "16600000000",
             "valueDisplay": "1660.0000000"
@@ -767,9 +753,7 @@
           {
             "serviceCode": 404,
             "label": "Paediatric vaccination",
-            "labels": [
-              "Paediatric vaccination"
-            ],
+            "labels": ["Paediatric vaccination"],
             "count": 347,
             "value": "13520000000",
             "valueDisplay": "1352.0000000"
@@ -777,9 +761,7 @@
           {
             "serviceCode": 102,
             "label": "Follow-up consult",
-            "labels": [
-              "Follow-up consult"
-            ],
+            "labels": ["Follow-up consult"],
             "count": 339,
             "value": "9975000000",
             "valueDisplay": "997.5000000"
@@ -787,9 +769,7 @@
           {
             "serviceCode": 202,
             "label": "Malaria rapid test",
-            "labels": [
-              "Malaria rapid test"
-            ],
+            "labels": ["Malaria rapid test"],
             "count": 373,
             "value": "7690000000",
             "valueDisplay": "769.0000000"
@@ -923,9 +903,7 @@
               "code": "too_small",
               "minimum": 1,
               "inclusive": true,
-              "path": [
-                "limit"
-              ],
+              "path": ["limit"],
               "message": "Too small: expected number to be >=1"
             }
           ]
@@ -1142,13 +1120,8 @@
           "details": [
             {
               "code": "invalid_value",
-              "values": [
-                "price",
-                "code"
-              ],
-              "path": [
-                "sort"
-              ],
+              "values": ["price", "code"],
+              "path": ["sort"],
               "message": "Invalid option: expected one of \"price\"|\"code\""
             }
           ]
@@ -1545,9 +1518,7 @@
         "services": [
           {
             "code": 101,
-            "labels": [
-              "Outpatient consult"
-            ],
+            "labels": ["Outpatient consult"],
             "clinicCount": 6,
             "minPrice": "30600000",
             "maxPrice": "36600000",
@@ -1558,9 +1529,7 @@
           },
           {
             "code": 102,
-            "labels": [
-              "Follow-up consult"
-            ],
+            "labels": ["Follow-up consult"],
             "clinicCount": 7,
             "minPrice": "14100000",
             "maxPrice": "17550000",
@@ -1571,9 +1540,7 @@
           },
           {
             "code": 201,
-            "labels": [
-              "Routine bloodwork"
-            ],
+            "labels": ["Routine bloodwork"],
             "clinicCount": 7,
             "minPrice": "23250000",
             "maxPrice": "29750000",
@@ -1584,9 +1551,7 @@
           },
           {
             "code": 202,
-            "labels": [
-              "Malaria rapid test"
-            ],
+            "labels": ["Malaria rapid test"],
             "clinicCount": 4,
             "minPrice": "9200000",
             "maxPrice": "11700000",
@@ -1597,9 +1562,7 @@
           },
           {
             "code": 303,
-            "labels": [
-              "Antenatal visit"
-            ],
+            "labels": ["Antenatal visit"],
             "clinicCount": 6,
             "minPrice": "48000000",
             "maxPrice": "57000000",
@@ -1610,9 +1573,7 @@
           },
           {
             "code": 404,
-            "labels": [
-              "Paediatric vaccination"
-            ],
+            "labels": ["Paediatric vaccination"],
             "clinicCount": 6,
             "minPrice": "19000000",
             "maxPrice": "24400000",
@@ -1623,9 +1584,7 @@
           },
           {
             "code": 505,
-            "labels": [
-              "Physiotherapy session"
-            ],
+            "labels": ["Physiotherapy session"],
             "clinicCount": 7,
             "minPrice": "45000000",
             "maxPrice": "52650000",
@@ -1649,9 +1608,7 @@
               "code": "too_small",
               "minimum": 1,
               "inclusive": true,
-              "path": [
-                "q"
-              ],
+              "path": ["q"],
               "message": "Too small: expected string to have >=1 characters"
             }
           ]
@@ -1918,9 +1875,7 @@
               "code": "too_small",
               "minimum": 1,
               "inclusive": true,
-              "path": [
-                "limit"
-              ],
+              "path": ["limit"],
               "message": "Too small: expected number to be >=1"
             }
           ]
@@ -2196,14 +2151,8 @@
           "details": [
             {
               "code": "invalid_value",
-              "values": [
-                "receipt",
-                "provider"
-              ],
-              "path": [
-                "include",
-                0
-              ],
+              "values": ["receipt", "provider"],
+              "path": ["include", 0],
               "message": "Invalid option: expected one of \"receipt\"|\"provider\""
             }
           ]
@@ -2391,10 +2340,7 @@
           "details": [
             {
               "code": "custom",
-              "path": [
-                "beneficiaryRef",
-                "provider"
-              ],
+              "path": ["beneficiaryRef", "provider"],
               "message": "Provide exactly one of: beneficiaryRef, provider"
             }
           ]
@@ -2470,10 +2416,7 @@
           "details": [
             {
               "code": "custom",
-              "path": [
-                "beneficiaryRef",
-                "provider"
-              ],
+              "path": ["beneficiaryRef", "provider"],
               "message": "Provide exactly one of: beneficiaryRef, provider"
             }
           ]
@@ -2661,9 +2604,7 @@
             {
               "expected": "string",
               "code": "invalid_type",
-              "path": [
-                "beneficiaryRef"
-              ],
+              "path": ["beneficiaryRef"],
               "message": "Invalid input: expected string, received undefined"
             }
           ]
@@ -3124,9 +3065,7 @@
               "code": "too_small",
               "minimum": 1,
               "inclusive": true,
-              "path": [
-                "limit"
-              ],
+              "path": ["limit"],
               "message": "Too small: expected number to be >=1"
             }
           ]
@@ -3348,10 +3287,7 @@
           "details": [
             {
               "code": "custom",
-              "path": [
-                "voucher",
-                "provider"
-              ],
+              "path": ["voucher", "provider"],
               "message": "Provide exactly one of: voucher, provider"
             }
           ]
@@ -3588,9 +3524,7 @@
           "details": [
             {
               "code": "custom",
-              "path": [
-                "address"
-              ],
+              "path": ["address"],
               "message": "must be a valid Stellar account address"
             }
           ]

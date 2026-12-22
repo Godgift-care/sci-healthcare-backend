@@ -186,7 +186,9 @@ type AggregateStatsResponse = {
 
 const aggregateStatsResponse = z.object({
   totalVouchers: z.number().int().nonnegative(),
-  totalValue: z.string().describe('Sum of every voucher amount, as an exact base-unit i128 decimal string.'),
+  totalValue: z
+    .string()
+    .describe('Sum of every voucher amount, as an exact base-unit i128 decimal string.'),
   activeProviders: z.number().int().nonnegative(),
   settlementRate: z
     .string()

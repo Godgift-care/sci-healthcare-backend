@@ -387,7 +387,9 @@ async function runRegressionCheck(base, baselineConfig) {
 
   const evaluation = evaluateRegression(resultsByRoute, baselineConfig);
   console.log('\n== Regression Summary Table ==');
-  console.log('| Route | Metric | Runs (ms) | Median (ms) | Baseline (ms) | Threshold (ms) | Status |');
+  console.log(
+    '| Route | Metric | Runs (ms) | Median (ms) | Baseline (ms) | Threshold (ms) | Status |',
+  );
   console.log('| --- | --- | --- | --- | --- | --- | --- |');
   for (const d of evaluation.details) {
     const status = d.regressed ? 'REGRESSED' : 'PASS';

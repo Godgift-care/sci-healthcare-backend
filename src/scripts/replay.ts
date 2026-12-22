@@ -25,10 +25,10 @@ import { createServer } from '../stellar/rpc-pool.js';
  */
 export type ReplayOptions = {
   from: number;
-  to?: number;
-  dryRun?: boolean;
-  log?: FastifyBaseLogger;
-  indexer?: Indexer;
+  to?: number | undefined;
+  dryRun?: boolean | undefined;
+  log?: FastifyBaseLogger | undefined;
+  indexer?: Indexer | undefined;
 };
 
 export type ReplayResult = {
@@ -47,7 +47,7 @@ const contractIds = (): readonly string[] =>
     : INDEXED_CONTRACTS;
 
 export async function replayRange(opts: ReplayOptions): Promise<ReplayResult> {
-  const log = opts.log ?? pino({ level: env.LOG_LEVEL });
+  const log: FastifyBaseLogger = opts.log ?? pino({ level: env.LOG_LEVEL });
   const dryRun = opts.dryRun ?? false;
 
   await waitForDatabase();
