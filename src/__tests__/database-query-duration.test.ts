@@ -20,14 +20,17 @@ describe('database query duration metrics (#218)', () => {
     expect(result[0]?.beneficiaryRef).toBe(sensitive);
     expect(warning).not.toHaveBeenCalled();
     const metric = await databaseQueryDuration.get();
+    // prom-client's `.get()` does not expose the metric's configured label
+    // names, so assert them from the labels the recorded samples carry. A
+    // histogram's bucket samples carry the structural `le` label, which is not
+    // a query value; the dimensional labels are what must stay model/operation.
+    const labelKeys = new Set(metric.values.flatMap((v) => Object.keys(v.labels)));
+    labelKeys.delete('le');
+    expect([...labelKeys].sort()).toEqual(['model', 'operation']);
+    expect(JSON.stringify(metric.values)).not.toContain(sensitive);
     expect(
       metric.values.some((v) => v.labels.model === 'Voucher' && v.labels.operation === 'findMany'),
     ).toBe(true);
-    expect(JSON.stringify(metric.values)).not.toContain(sensitive);
-    const foundLabelKeys = new Set(
-      metric.values.flatMap((v) => (v.labels ? Object.keys(v.labels) : [])),
-    );
-    expect(foundLabelKeys).toEqual(new Set(['model', 'operation']));
   });
 
   it('warns for a deliberately slow query without logging arguments or beneficiary references', async () => {

@@ -1,41 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { signWebhook } from './webhook-signature.js';
-
-export { signWebhook } from './webhook-signature.js';
 
 import type { Prisma } from '@prisma/client';
-import type { FastifyBaseLogger } from 'fastify';
-
-// Tracing and metrics hooks used by the webhook delivery path.
-// They are intentionally local and no-op until the project wires real OTel/metric
-// exporters; when those exist, replace these with the real imports/utilities.
-type MetricLabels = { endpoint: string };
-type MetricValue = number;
-
-function _metric(_name: string): {
-  set: (labels: MetricLabels, value: MetricValue) => void;
-} {
-  return {
-    set: () => {},
-  };
-}
-
-const webhookCircuitState = _metric('webhook_circuit_state');
-const webhookCircuitConsecutiveFailures = _metric('webhook_circuit_consecutive_failures');
-
-function isTracingEnabled(): boolean {
-  return false;
-}
-
-function withSpan<T>(name: string, fn: (span: Span) => Promise<T>): Promise<T> {
-  return fn(undefined as unknown as Span);
-}
-
-function traceparentHeader(_span: Span): string | undefined {
-  return undefined;
-}
-
 import type { Span } from '@opentelemetry/api';
+import type { FastifyBaseLogger } from 'fastify';
 
 import { prisma } from '../db.js';
 import {
@@ -45,8 +12,21 @@ import {
   WEBHOOK_SECRETS,
   type WebhookEndpoint,
 } from '../env.js';
-import { webhookDeliveriesAbandoned, webhookDeliveriesPending } from './metrics.js';
+import {
+  webhookCircuitConsecutiveFailures,
+  webhookCircuitState,
+  webhookDeliveriesAbandoned,
+  webhookDeliveriesPending,
+  webhookDeliveriesTotal,
+  webhookDeliveryDuration,
+} from './metrics.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
+import { signWebhook } from './webhook-signature.js';
+import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
+
+// Re-exported so callers and tests can reach the signer through the webhooks
+// barrel, the way they did before it moved into its own module.
+export { signWebhook };
 
 /**
  * Signed webhook notifications for voucher, clinic and service events.
@@ -190,7 +170,7 @@ export function webhookPayload(event: WebhookEvent): Record<string, unknown> {
  * The outbox row for one endpoint. Columns mirror the payload for triage;
  * the stored `payload` stays the source of truth for what is sent.
  */
-function _deliveryRow(url: string, event: WebhookEvent): Prisma.WebhookDeliveryCreateManyInput {
+function deliveryRow(url: string, event: WebhookEvent): Prisma.WebhookDeliveryCreateManyInput {
   const common = {
     id: randomUUID(),
     url,
@@ -232,7 +212,7 @@ export function webhookSignatureHeader(body: string, secrets: readonly string[])
  */
 export function endpointWantsEvent(
   endpoint: Pick<WebhookEndpoint, 'events' | 'provider'>,
-  event: Pick<WebhookEvent, 'event' | 'provider'>,
+  event: Pick<VoucherWebhookEvent, 'event' | 'provider'>,
 ): boolean {
   if (endpoint.events !== null && !endpoint.events.includes(event.event)) return false;
   if (endpoint.provider !== null && endpoint.provider !== (event.provider ?? null)) return false;
@@ -256,20 +236,10 @@ export async function enqueueWebhook(
   // one clinic's `voucher_settled` does not get a row it will never be sent.
   const targets = endpoints.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
-  const payload = JSON.stringify(webhookPayload(event));
+  // `deliveryRow` builds the per-kind columns (voucherId/status for a voucher
+  // event, provider/serviceCode for a service event, and so on).
   await tx.webhookDelivery.createMany({
-    data: targets.map((endpoint) => ({
-      id: randomUUID(),
-      url: endpoint.url,
-      event: event.event,
-      ...(event instanceof Object && 'voucherId' in event ? { voucherId: event.voucherId } : {}),
-      ...(event instanceof Object && 'voucherId' in event ? { status: event.status } : {}),
-      status: event instanceof Object && 'status' in event ? event.status : null,
-      txHash: event.txHash ?? null,
-      ledger: event.ledger,
-      payload,
-      nextAttemptAt: new Date(),
-    })),
+    data: targets.map((endpoint) => deliveryRow(endpoint.url, event)),
   });
 }
 
@@ -702,6 +672,8 @@ export class WebhookDispatcher {
     const headers: Record<string, string> = {
       'content-type': 'application/json',
       [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
+      [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
+      [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
     };
     const send = (): Promise<Response> =>
       this.fetchImpl(row.url, {
@@ -726,14 +698,14 @@ export class WebhookDispatcher {
     const attempts = row.attempts + 1;
     let error: string | null = null;
     let retryable = true;
-    const _startedAt = performance.now();
+    const startedAt = performance.now();
     // Hash the configured endpoint's numeric index, never its URL or credentials.
-    const _endpointIndex = this.endpoints.findIndex((e) => e.url === row.url);
-    const _endpoint =
-      _endpointIndex < 0
+    const endpointIndex = this.endpoints.findIndex((candidate) => candidate.url === row.url);
+    const endpoint =
+      endpointIndex < 0
         ? 'unknown'
-        : createHash('sha256').update(String(_endpointIndex)).digest('hex').slice(0, 8);
-    const _outcome: 'success' | 'http_error' | 'network_error' = 'network_error';
+        : createHash('sha256').update(String(endpointIndex)).digest('hex').slice(0, 8);
+    let outcome: 'success' | 'http_error' | 'network_error' = 'network_error';
 
     // Check the destination first: an endpoint that resolves to a private or
     // loopback address is a misconfiguration, not a transient failure, so it
@@ -747,16 +719,8 @@ export class WebhookDispatcher {
         throw new Error(error);
       }
 
-      const res = await this.fetchImpl(row.url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
-          [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
-          [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
-        },
-        body: row.payload,
-      });
+      const res = await this.post(row, attempts);
+      outcome = res.ok ? 'success' : 'http_error';
 
       if (res.ok) {
         this.circuit.recordSuccess(row.url);
@@ -791,6 +755,15 @@ export class WebhookDispatcher {
         error = (err as Error).message;
         retryable = true;
       }
+    } finally {
+      // One observation per attempt, labelled by the hashed endpoint and the
+      // outcome, so delivery latency and failure rate are visible per endpoint
+      // without the URL or its credentials ever reaching telemetry (#359).
+      webhookDeliveryDuration.observe(
+        { endpoint, outcome },
+        Math.max(0, (performance.now() - startedAt) / 1000),
+      );
+      webhookDeliveriesTotal.inc({ endpoint, outcome });
     }
 
     const abandoned = !retryable || attempts >= this.maxAttempts;

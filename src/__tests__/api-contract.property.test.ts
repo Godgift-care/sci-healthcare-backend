@@ -9,6 +9,13 @@ const PROPERTY_FUNDER = 'GBBWALOPPNFWQUPJR3PQU6VL5JHXOJXJAN7KAAKYOSLT5RUTFXJ3BB6
 const PROPERTY_PROVIDER = 'GBLQ2O5YHO55OU7NI47B6AV3QJDDZHCJX3XXQ2QAUVSZ4OKDC2ZSRP7K';
 const PROPERTY_REF = 'a'.repeat(64);
 const BASE_TIME = Date.UTC(2026, 0, 1, 12, 0, 0);
+// The suite shares one SQLite database, so small voucher ids collide with the
+// rows other files create (`amount-numeric.test.ts` uses id `1`). Mint this
+// file's ids in a private high band — above every small id, below the 9e12
+// seed space the schema reserves — so `createMany` never hits another file's
+// row. The funder-scoped cleanup above still removes only this file's rows.
+const PROPERTY_ID_BASE = 8_800_000_000_001;
+const propertyVoucherId = (index: number): string => String(PROPERTY_ID_BASE + index);
 
 let app: FastifyInstance;
 
@@ -57,7 +64,7 @@ describe('cursor pagination properties (#146)', () => {
           await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
           await prisma.voucher.createMany({
             data: timestampBuckets.map((bucket, index) => {
-              const id = String(index + 1);
+              const id = propertyVoucherId(index);
               return {
                 id,
                 seq: BigInt(id),
@@ -75,7 +82,7 @@ describe('cursor pagination properties (#146)', () => {
 
           const expected = timestampBuckets
             .map((bucket, index) => ({
-              id: String(index + 1),
+              id: propertyVoucherId(index),
               createdAt: BASE_TIME - bucket * 1000,
             }))
             .sort((a, b) => b.createdAt - a.createdAt || Number(BigInt(b.id) - BigInt(a.id)))

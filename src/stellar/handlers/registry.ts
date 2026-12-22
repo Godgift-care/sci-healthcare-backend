@@ -8,8 +8,6 @@ import {
   PROVIDER_REGISTERED_EVENT,
   PROVIDER_STATUS_CHANGED_EVENT,
   SERVICE_PRICE_CHANGED_EVENT,
-  type ProviderWebhookEvent,
-  type ServicePriceWebhookEvent,
 } from '../../lib/webhooks.js';
 import {
   asAddress,
@@ -55,8 +53,6 @@ export async function onProviderRegistered(
   const address = asAddress(d.provider);
   // Look up deployment ID from the contract ID in the event
   const deploymentId = await lookupDeploymentId(e.contractId, db);
-  const _txHash = e.txHash;
-  const _ledger = e.ledger;
 
   const provider = await db.provider.upsert({
     where: { address },
@@ -78,14 +74,13 @@ export async function onProviderRegistered(
   // status is read back from the row rather than assumed: a re-registration
   // keeps whatever status the clinic already had. Queued in the same
   // transaction as the projection, like every other delivery.
-  const providerRegisteredEvent: ProviderWebhookEvent = {
+  await enqueueWebhook(db, {
     event: PROVIDER_REGISTERED_EVENT,
     provider: address,
     status: provider.status,
     txHash: e.txHash,
     ledger: e.ledger,
-  };
-  await enqueueWebhook(db, providerRegisteredEvent);
+  });
 
   // A re-registration that repoints the URI must invalidate the cached
   // document: serving the old clinic's hours under the new URI would be
@@ -199,14 +194,13 @@ export async function onProviderStatus(db: Db, e: DecodedEvent): Promise<void> {
   // about, so it is a delivery of its own. An event that reports the status
   // the row already has is a replay (or a no-op) and is not announced again.
   if (existing?.status !== status) {
-    const providerStatusChangedEvent: ProviderWebhookEvent = {
+    await enqueueWebhook(db, {
       event: PROVIDER_STATUS_CHANGED_EVENT,
       provider: address,
       status,
       txHash: e.txHash,
       ledger: e.ledger,
-    };
-    await enqueueWebhook(db, providerStatusChangedEvent);
+    });
   }
 }
 
@@ -266,15 +260,14 @@ export async function onServiceUpserted(db: Db, e: DecodedEvent): Promise<void> 
     });
     // #266: a partner can refresh its cached price list without polling.
     // A first listing counts as a change from no price at all.
-    const servicePriceChangedEvent: ServicePriceWebhookEvent = {
+    await enqueueWebhook(db, {
       event: SERVICE_PRICE_CHANGED_EVENT,
       provider: providerAddress,
       serviceCode: code,
       price,
       txHash: e.txHash,
       ledger: e.ledger,
-    };
-    await enqueueWebhook(db, servicePriceChangedEvent);
+    });
   }
 }
 
