@@ -91,6 +91,9 @@ to switch on — never `message`. English is unchanged from earlier releases.
 | `GET /deployments` | Current and historical contract ids with their ledger ranges, ordered by type then starting ledger |
 | `GET /stream` | Live voucher state transitions as the indexer commits them (server-sent events) |
 | `GET /feed.xml` | The latest settled vouchers and newly verified clinics as an Atom 1.0 feed, for feed readers; 20 entries at most, and no patient references |
+| `POST /batch` | Run up to 20 independent GET read requests in one call; each sub-request is validated and rate-limited independently |
+
+`POST /batch` runs several independent read requests server-side and returns their responses together, in request order. The body is `{ "requests": [{ "path": "/v1/vouchers/1" }, { "path": "/v1/providers/G..." }] }` (`url` is accepted as an alias for `path`, and a bare path string is also accepted). The batch is capped at 20 sub-requests: an empty, malformed or oversized batch is a top-level `400 invalid_query`. Each sub-request enters the same route pipeline as a direct `GET` — its own validation, error envelope, caching and rate limit — so the response is `{ "results": [{ "status": 200, "body": { ... } }, { "status": 404, "body": { "error": "voucher_not_found", "message": "Voucher not found" } }] }`: one missing resource, validation error or `429 rate_limited` stays in its own entry and never fails the other requests. Only JSON read routes are allowed (with or without the `/v1` prefix); streaming and operational paths (`/stream`, CSV exports, `/feed.xml`, `/metrics`, `/openapi.json`, `/docs`, `/schemas/...`) are rejected per item with `400 invalid_query`. The caller's IP, `x-api-key` and `Accept-Language` are forwarded so each sub-request is rate-limited against its own route budget and answers errors in the same language.
 
 `GET /vouchers` **requires at least one filter**. An unfiltered dump of every voucher is not a useful endpoint and invites scraping. It accepts `sort=createdAt|expiresAt|amount` and `order=asc|desc` (defaults: `createdAt`, `desc`). Amounts are compared with `BigInt`, so `amount` sorting is numeric rather than lexicographic.
 
@@ -175,7 +178,9 @@ on-chain registry and are XML-escaped on the way out.
 List routes (`/vouchers`, `/vouchers/due`, `/providers`, `/receipts`) and
 `/feed.xml` — which scans the same read model — are limited to 30 requests
 per minute per client; other routes default to 120, while `/health` and `/ready`
-are exempt so a struggling service can always be probed. JSON above 1 KB is
+are exempt so a struggling service can always be probed. Each entry of a
+`POST /batch` call counts against the routed sub-request's own budget, exactly
+like a direct call to that route. JSON above 1 KB is
 gzip-compressed when the client accepts it, and every response carries the
 standard `@fastify/helmet` security headers (no CSP — this API serves JSON, not
 HTML).

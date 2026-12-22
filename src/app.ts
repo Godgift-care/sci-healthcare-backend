@@ -35,8 +35,11 @@ import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-a
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
+import { openapiDocsTransform } from './lib/openapi.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
 import { attesterRoutes } from './routes/attesters.js';
+import { batchRoutes } from './routes/batch.js';
 import { feedRoutes } from './routes/feed.js';
 import { governanceRoutes } from './routes/governance.js';
 import { healthRoutes } from './routes/health.js';
@@ -182,6 +185,7 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
   await scope.register(attesterRoutes);
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
+  await scope.register(batchRoutes);
 }
 
 /**
@@ -283,7 +287,9 @@ export async function buildApp(
 
   await app.register(cors, {
     origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
-    methods: ['GET'],
+    // `POST /batch` is a read operation that takes a JSON body, so browser
+    // clients need the preflight to allow POST as well as GET.
+    methods: ['GET', 'POST'],
     // `Link` carries the RFC 8288 `rel="next"` page on list routes (#248), so
     // browser clients must be able to read it.
     exposedHeaders: ['Link', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset'],
@@ -293,6 +299,7 @@ export async function buildApp(
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(rateLimit, {
     ...DEFAULT_RATE_LIMIT,
+    enableDraftSpec: true,
     keyGenerator: (req) => (req.apiKeyId ? `api-key:${req.apiKeyId}` : req.ip),
   });
 

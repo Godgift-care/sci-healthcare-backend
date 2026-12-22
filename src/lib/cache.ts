@@ -76,6 +76,7 @@ const NO_STORE_ROUTES = new Set([
   '/ready',
   '/metrics',
   '/openapi.json',
+  '/batch',
   '/stream',
   '/docs',
   '/docs/',
