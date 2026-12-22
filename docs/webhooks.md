@@ -168,10 +168,10 @@ exit 2. The production script runs the compiled `dist/` entry point; use
 When tracing is configured (`OTEL_EXPORTER_OTLP_ENDPOINT` set), every delivery
 attempt is a `webhook.deliver` span with the `webhook.event`,
 `webhook.endpoint` (origin and path, query string removed) and
-`webhook.attempt` attributes, and the request carries a W3C `traceparent`
-header so a receiver can join the delivery to the indexer cycle or request
-that produced it (#268). The payload is never copied into a span attribute,
-and with tracing off no span is exported and no `traceparent` header is sent.
+`webhook.attempt` attributes, and the request carries W3C `traceparent` (and
+`tracestate` when present) headers so a receiver can join the delivery to the
+same trace (#268, #451). The payload is never copied into a span attribute,
+and with tracing off no span is exported and no trace-context header is sent.
 
 ## What a receiver must assume
 

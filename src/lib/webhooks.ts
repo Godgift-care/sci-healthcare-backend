@@ -22,7 +22,7 @@ import {
 } from './metrics.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
 import { signWebhook } from './webhook-signature.js';
-import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
+import { isTracingEnabled, traceContextHeaders, withSpan } from '../tracing.js';
 
 // Re-exported so callers and tests can reach the signer through the webhooks
 // barrel, the way they did before it moved into its own module.
@@ -664,9 +664,9 @@ export class WebhookDispatcher {
    * The span carries the event, attempt and endpoint without its query
    * string, and never the payload: a voucher event is not patient data, but
    * the rule about not copying stored bodies into telemetry is easier to keep
-   * than to re-argue per field. A W3C `traceparent` is sent only when the span
-   * has a real context, so a receiver can join the delivery to the request or
-   * indexer cycle that caused it.
+   * than to re-argue per field. W3C `traceparent` (and `tracestate` when one
+   * is present) is sent only when the span has a real context, so a receiver
+   * can join the delivery to the request or indexer cycle that caused it.
    */
   private async post(row: OutboxRow, attempts: number): Promise<Response> {
     const headers: Record<string, string> = {
@@ -688,8 +688,7 @@ export class WebhookDispatcher {
       span.setAttribute('webhook.event', row.event);
       span.setAttribute('webhook.endpoint', endpointLabel(row.url));
       span.setAttribute('webhook.attempt', attempts);
-      const traceparent = traceparentHeader(span);
-      if (traceparent !== undefined) headers.traceparent = traceparent;
+      Object.assign(headers, traceContextHeaders(span));
       return send();
     });
   }
