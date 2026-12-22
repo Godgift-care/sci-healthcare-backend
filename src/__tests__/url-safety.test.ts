@@ -35,6 +35,16 @@ describe('isPrivateAddress', () => {
     '::ffff:127.0.0.1',
     '::ffff:169.254.169.254',
     '::ffff:10.0.0.1',
+    '192.0.0.1',
+    '192.0.2.1',
+    '198.18.0.1',
+    '198.19.255.255',
+    '198.51.100.1',
+    '203.0.113.1',
+    '100.127.255.255',
+    '::127.0.0.1',
+    'fe80::1%eth0',
+    '::1%lo',
   ])('refuses %s', (address) => {
     expect(isPrivateAddress(address)).toBe(true);
   });
@@ -46,6 +56,7 @@ describe('isPrivateAddress', () => {
     '172.32.0.1',
     '2606:4700:4700::1111',
     '::ffff:8.8.8.8',
+    '2001:db8::1%eth0',
   ])('allows %s', (address) => {
     expect(isPrivateAddress(address)).toBe(false);
   });
@@ -159,7 +170,7 @@ describe('provider metadata redirects are checked hop by hop (#264)', () => {
         }),
       ) as unknown as typeof fetch;
 
-    const metadata = await fetchProviderMetadata('https://clinic.example/meta.json', {
+    const { metadata } = await fetchProviderMetadata('https://clinic.example/meta.json', {
       fetchImpl,
       allowPrivate: false,
       resolveHost: publicResolve,
