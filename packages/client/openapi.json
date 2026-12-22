@@ -1380,6 +1380,433 @@
         }
       }
     },
+    "/v1/providers/{address}/availability": {
+      "get": {
+        "summary": "A clinic's service hours and next available slots",
+        "tags": [
+          "providers"
+        ],
+        "description": "Returns the clinic's normalised weekly service hours in UTC and its next available appointment slots. Query: `from` (ISO 8601 instant, default now), `days` (1-30, default 7), `limit` (1-100, default 10) and `slotMinutes` (5-240, default 30). Slots are emitted only while the clinic is accepting vouchers.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "address",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The clinic's normalised weekly service hours in UTC (from the cached off-chain metadata) and its next bookable appointment slots. Query: `from` (ISO 8601 instant, default now), `days` (1-30, default 7), `limit` (1-100, default 10) and `slotMinutes` (5-240, default 30). Slots are emitted only when the clinic is accepting vouchers: it must be Active, have at least one active and available service, and be below its capacity cap.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "providerAddress": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string",
+                      "enum": [
+                        "UTC"
+                      ]
+                    },
+                    "acceptingVouchers": {
+                      "type": "boolean",
+                      "description": "True when the clinic is Active, has at least one active and available service, and is below its voucher capacity (capacity 0 or null means unlimited)."
+                    },
+                    "serviceHours": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "sun": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "mon": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "tue": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "wed": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "thu": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "fri": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "sat": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "sun",
+                            "mon",
+                            "tue",
+                            "wed",
+                            "thu",
+                            "fri",
+                            "sat"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Normalised weekly hours in UTC; null when no parseable hours were published."
+                    },
+                    "nextAvailableSlots": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "type": "string"
+                          },
+                          "end": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "start",
+                          "end"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "services": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "providerAddress",
+                    "name",
+                    "status",
+                    "timezone",
+                    "acceptingVouchers",
+                    "serviceHours",
+                    "nextAvailableSlots",
+                    "services"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "providerAddress": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+                  "name": "Kumasi Community Clinic",
+                  "status": "Active",
+                  "timezone": "UTC",
+                  "acceptingVouchers": true,
+                  "serviceHours": {
+                    "sun": [],
+                    "mon": [
+                      {
+                        "open": "08:00",
+                        "close": "17:00"
+                      }
+                    ],
+                    "tue": [
+                      {
+                        "open": "08:00",
+                        "close": "17:00"
+                      }
+                    ],
+                    "wed": [
+                      {
+                        "open": "08:00",
+                        "close": "17:00"
+                      }
+                    ],
+                    "thu": [
+                      {
+                        "open": "08:00",
+                        "close": "17:00"
+                      }
+                    ],
+                    "fri": [
+                      {
+                        "open": "08:00",
+                        "close": "17:00"
+                      }
+                    ],
+                    "sat": [
+                      {
+                        "open": "09:00",
+                        "close": "13:00"
+                      }
+                    ]
+                  },
+                  "nextAvailableSlots": [
+                    {
+                      "start": "2026-12-21T08:00:00.000Z",
+                      "end": "2026-12-21T08:30:00.000Z"
+                    },
+                    {
+                      "start": "2026-12-21T08:30:00.000Z",
+                      "end": "2026-12-21T09:00:00.000Z"
+                    }
+                  ],
+                  "services": [
+                    {
+                      "code": 101,
+                      "label": "Outpatient consult"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters",
+                  "details": [
+                    {
+                      "code": "too_small",
+                      "minimum": 1,
+                      "origin": "number",
+                      "path": [
+                        "days"
+                      ],
+                      "message": "Too small: expected number to be >=1"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` for a query outside its range: an unparseable `from`, `days` outside 1-30, `limit` outside 1-100 or `slotMinutes` outside 5-240."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found` for an address the registry event never carried."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/providers/{address}/services": {
       "get": {
         "summary": "A clinic's services and price list",
@@ -3614,6 +4041,119 @@
         }
       }
     },
+    "/v1/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contract events emitted by one Stellar transaction, in ledger then id order — the on-chain record behind whatever that transaction changed. `txHash` is echoed lower-cased, `total` counts the events, and a hash with no events (unknown, or not yet indexed) answers `200` with an empty `events` array rather than a miss.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                  "details": [
+                    {
+                      "keyword": "invalid_format",
+                      "instancePath": "/hash",
+                      "schemaPath": "#/hash/invalid_format",
+                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                      "params": {
+                        "origin": "string",
+                        "format": "regex",
+                        "pattern": "/^[0-9a-fA-F]{64}$/"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: bad_request` — the `hash` path segment is not 64 hexadecimal digits, so the request never reached the read model. `details` carries the schema violation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/receipts": {
       "get": {
         "responses": {
@@ -5172,6 +5712,276 @@
         }
       }
     },
+    "/v1/admin/indexer/pause": {
+      "post": {
+        "summary": "Pause the indexer",
+        "tags": [
+          "admin"
+        ],
+        "description": "Pauses the durable indexer cursor without a redeploy. Requires `X-Admin-Timestamp` and `X-Admin-Signature` headers; the signature is the hex HMAC-SHA256 of `<timestamp>.<raw request body>`. The optional JSON body may carry a short `reason` (1-500 characters) for the audit log.",
+        "responses": {
+          "200": {
+            "description": "The indexer is now paused at its current ledger. Admin calls must carry `X-Admin-Timestamp` (Unix seconds) and `X-Admin-Signature` (hex HMAC-SHA256 of `<timestamp>.<raw request body>`). The optional body may include a short `reason`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "lastLedger": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "paused",
+                    "lastLedger"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "paused": true,
+                  "lastLedger": 4465530
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "Request body must be valid JSON"
+                }
+              }
+            },
+            "description": "`error: bad_request` when the signed body is not valid JSON or contains a field outside the optional `reason` string (1-500 characters)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "admin_signature_invalid",
+                  "message": "Admin request signature is invalid or was signed with an unknown key"
+                }
+              }
+            },
+            "description": "`admin_signature_required` when either signature header is missing, or `admin_signature_invalid` when the body, timestamp or signing key does not verify (including timestamps more than five minutes from server time)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "indexer_not_initialized",
+                  "message": "IndexerState does not exist; start the indexer once before changing its pause state"
+                }
+              }
+            },
+            "description": "`error: indexer_not_initialized` when no IndexerState row exists yet; start the indexer once before changing its pause state."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "`error: admin_disabled` when `ADMIN_SIGNING_SECRET` is not configured, or `database_unavailable` when the read model cannot be reached (with `Retry-After`).",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/indexer/resume": {
+      "post": {
+        "summary": "Resume the indexer",
+        "tags": [
+          "admin"
+        ],
+        "description": "Resumes a paused indexer from its saved cursor. Requires the same signed headers as `POST /admin/indexer/pause`.",
+        "responses": {
+          "200": {
+            "description": "The indexer is running again from its saved cursor. Requires the same `X-Admin-Timestamp` and `X-Admin-Signature` headers as `POST /admin/indexer/pause`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "lastLedger": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "paused",
+                    "lastLedger"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "paused": false,
+                  "lastLedger": 4465530
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "Request body must be valid JSON"
+                }
+              }
+            },
+            "description": "`error: bad_request` when the signed body is not valid JSON or contains a field outside the optional `reason` string (1-500 characters)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "admin_signature_invalid",
+                  "message": "Admin request signature is invalid or was signed with an unknown key"
+                }
+              }
+            },
+            "description": "`admin_signature_required` when either signature header is missing, or `admin_signature_invalid` when the body, timestamp or signing key does not verify."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "indexer_not_initialized",
+                  "message": "IndexerState does not exist; start the indexer once before changing its pause state"
+                }
+              }
+            },
+            "description": "`error: indexer_not_initialized` when no IndexerState row exists yet; start the indexer once before changing its pause state."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "`error: admin_disabled` when `ADMIN_SIGNING_SECRET` is not configured, or `database_unavailable` when the read model cannot be reached (with `Retry-After`).",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Liveness check",
@@ -6437,6 +7247,433 @@
                 }
               }
             }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found` for an address the registry event never carried."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/providers/{address}/availability": {
+      "get": {
+        "summary": "A clinic's service hours and next available slots",
+        "tags": [
+          "providers"
+        ],
+        "description": "Returns the clinic's normalised weekly service hours in UTC and its next available appointment slots. Query: `from` (ISO 8601 instant, default now), `days` (1-30, default 7), `limit` (1-100, default 10) and `slotMinutes` (5-240, default 30). Slots are emitted only while the clinic is accepting vouchers.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "address",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The clinic's normalised weekly service hours in UTC (from the cached off-chain metadata) and its next bookable appointment slots. Query: `from` (ISO 8601 instant, default now), `days` (1-30, default 7), `limit` (1-100, default 10) and `slotMinutes` (5-240, default 30). Slots are emitted only when the clinic is accepting vouchers: it must be Active, have at least one active and available service, and be below its capacity cap.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "providerAddress": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string",
+                      "enum": [
+                        "UTC"
+                      ]
+                    },
+                    "acceptingVouchers": {
+                      "type": "boolean",
+                      "description": "True when the clinic is Active, has at least one active and available service, and is below its voucher capacity (capacity 0 or null means unlimited)."
+                    },
+                    "serviceHours": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "sun": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "mon": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "tue": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "wed": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "thu": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "fri": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "sat": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string"
+                                  },
+                                  "close": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "close"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "sun",
+                            "mon",
+                            "tue",
+                            "wed",
+                            "thu",
+                            "fri",
+                            "sat"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Normalised weekly hours in UTC; null when no parseable hours were published."
+                    },
+                    "nextAvailableSlots": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "type": "string"
+                          },
+                          "end": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "start",
+                          "end"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "services": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "providerAddress",
+                    "name",
+                    "status",
+                    "timezone",
+                    "acceptingVouchers",
+                    "serviceHours",
+                    "nextAvailableSlots",
+                    "services"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "providerAddress": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+                  "name": "Kumasi Community Clinic",
+                  "status": "Active",
+                  "timezone": "UTC",
+                  "acceptingVouchers": true,
+                  "serviceHours": {
+                    "sun": [],
+                    "mon": [
+                      {
+                        "open": "08:00",
+                        "close": "17:00"
+                      }
+                    ],
+                    "tue": [
+                      {
+                        "open": "08:00",
+                        "close": "17:00"
+                      }
+                    ],
+                    "wed": [
+                      {
+                        "open": "08:00",
+                        "close": "17:00"
+                      }
+                    ],
+                    "thu": [
+                      {
+                        "open": "08:00",
+                        "close": "17:00"
+                      }
+                    ],
+                    "fri": [
+                      {
+                        "open": "08:00",
+                        "close": "17:00"
+                      }
+                    ],
+                    "sat": [
+                      {
+                        "open": "09:00",
+                        "close": "13:00"
+                      }
+                    ]
+                  },
+                  "nextAvailableSlots": [
+                    {
+                      "start": "2026-12-21T08:00:00.000Z",
+                      "end": "2026-12-21T08:30:00.000Z"
+                    },
+                    {
+                      "start": "2026-12-21T08:30:00.000Z",
+                      "end": "2026-12-21T09:00:00.000Z"
+                    }
+                  ],
+                  "services": [
+                    {
+                      "code": 101,
+                      "label": "Outpatient consult"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters",
+                  "details": [
+                    {
+                      "code": "too_small",
+                      "minimum": 1,
+                      "origin": "number",
+                      "path": [
+                        "days"
+                      ],
+                      "message": "Too small: expected number to be >=1"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` for a query outside its range: an unparseable `from`, `days` outside 1-30, `limit` outside 1-100 or `slotMinutes` outside 5-240."
           },
           "404": {
             "content": {
@@ -8756,6 +9993,119 @@
         }
       }
     },
+    "/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contract events emitted by one Stellar transaction, in ledger then id order — the on-chain record behind whatever that transaction changed. `txHash` is echoed lower-cased, `total` counts the events, and a hash with no events (unknown, or not yet indexed) answers `200` with an empty `events` array rather than a miss.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                  "details": [
+                    {
+                      "keyword": "invalid_format",
+                      "instancePath": "/hash",
+                      "schemaPath": "#/hash/invalid_format",
+                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                      "params": {
+                        "origin": "string",
+                        "format": "regex",
+                        "pattern": "/^[0-9a-fA-F]{64}$/"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: bad_request` — the `hash` path segment is not 64 hexadecimal digits, so the request never reached the read model. `details` carries the schema violation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
     "/receipts": {
       "get": {
         "responses": {
@@ -10310,6 +11660,276 @@
               }
             },
             "description": "`error: stream_full` when the process already holds `SSE_MAX_CONNECTIONS` streams (64 by default). The number in the message is that configured limit. Reconnect shortly, or read the current state from the JSON routes."
+          }
+        }
+      }
+    },
+    "/admin/indexer/pause": {
+      "post": {
+        "summary": "Pause the indexer",
+        "tags": [
+          "admin"
+        ],
+        "description": "Pauses the durable indexer cursor without a redeploy. Requires `X-Admin-Timestamp` and `X-Admin-Signature` headers; the signature is the hex HMAC-SHA256 of `<timestamp>.<raw request body>`. The optional JSON body may carry a short `reason` (1-500 characters) for the audit log.",
+        "responses": {
+          "200": {
+            "description": "The indexer is now paused at its current ledger. Admin calls must carry `X-Admin-Timestamp` (Unix seconds) and `X-Admin-Signature` (hex HMAC-SHA256 of `<timestamp>.<raw request body>`). The optional body may include a short `reason`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "lastLedger": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "paused",
+                    "lastLedger"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "paused": true,
+                  "lastLedger": 4465530
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "Request body must be valid JSON"
+                }
+              }
+            },
+            "description": "`error: bad_request` when the signed body is not valid JSON or contains a field outside the optional `reason` string (1-500 characters)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "admin_signature_invalid",
+                  "message": "Admin request signature is invalid or was signed with an unknown key"
+                }
+              }
+            },
+            "description": "`admin_signature_required` when either signature header is missing, or `admin_signature_invalid` when the body, timestamp or signing key does not verify (including timestamps more than five minutes from server time)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "indexer_not_initialized",
+                  "message": "IndexerState does not exist; start the indexer once before changing its pause state"
+                }
+              }
+            },
+            "description": "`error: indexer_not_initialized` when no IndexerState row exists yet; start the indexer once before changing its pause state."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "`error: admin_disabled` when `ADMIN_SIGNING_SECRET` is not configured, or `database_unavailable` when the read model cannot be reached (with `Retry-After`).",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/indexer/resume": {
+      "post": {
+        "summary": "Resume the indexer",
+        "tags": [
+          "admin"
+        ],
+        "description": "Resumes a paused indexer from its saved cursor. Requires the same signed headers as `POST /admin/indexer/pause`.",
+        "responses": {
+          "200": {
+            "description": "The indexer is running again from its saved cursor. Requires the same `X-Admin-Timestamp` and `X-Admin-Signature` headers as `POST /admin/indexer/pause`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "lastLedger": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "paused",
+                    "lastLedger"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "paused": false,
+                  "lastLedger": 4465530
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "Request body must be valid JSON"
+                }
+              }
+            },
+            "description": "`error: bad_request` when the signed body is not valid JSON or contains a field outside the optional `reason` string (1-500 characters)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "admin_signature_invalid",
+                  "message": "Admin request signature is invalid or was signed with an unknown key"
+                }
+              }
+            },
+            "description": "`admin_signature_required` when either signature header is missing, or `admin_signature_invalid` when the body, timestamp or signing key does not verify."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "indexer_not_initialized",
+                  "message": "IndexerState does not exist; start the indexer once before changing its pause state"
+                }
+              }
+            },
+            "description": "`error: indexer_not_initialized` when no IndexerState row exists yet; start the indexer once before changing its pause state."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "`error: admin_disabled` when `ADMIN_SIGNING_SECRET` is not configured, or `database_unavailable` when the read model cannot be reached (with `Retry-After`).",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
           }
         }
       }

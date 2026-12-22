@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { parseAdminSecrets } from './lib/admin-signature.js';
 import { parseApiKeyHashes } from './lib/api-keys.js';
 
 /**
@@ -65,6 +66,12 @@ const envShape = z.object({
    */
   READY_WEBHOOK_MAX_AGE_MS: z.coerce.number().int().positive().default(900_000),
   API_KEY_HASHES: z.string().default(''),
+  /**
+   * HMAC-SHA256 key(s) for signed admin endpoints (#475), comma-separated for
+   * rotation. Blank disables the admin surface. Every key must be at least 16
+   * characters when set.
+   */
+  ADMIN_SIGNING_SECRET: z.string().default(''),
   RATE_LIMIT_KEYED_MAX: z.coerce.number().int().positive().default(1200),
 
   DATABASE_URL: z.string().min(1),
@@ -414,6 +421,15 @@ export const schema = corsSchema.superRefine((value, ctx) => {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['WEBHOOK_ENDPOINTS'],
+      message: (err as Error).message,
+    });
+  }
+  try {
+    parseAdminSecrets(value.ADMIN_SIGNING_SECRET);
+  } catch (err) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['ADMIN_SIGNING_SECRET'],
       message: (err as Error).message,
     });
   }

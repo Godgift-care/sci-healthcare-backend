@@ -397,6 +397,45 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
   unknown filter value is `400 invalid_query`. The response is cacheable like the
   other read routes, and the unversioned route is an alias.
 
+- **`GET /v1/providers/:address/availability`**: A clinic's weekly service hours and next bookable appointment slots (#487).
+  ```bash
+  curl "http://localhost:8080/v1/providers/GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK/availability?from=2026-12-21T10:15:00Z&days=7&limit=10&slotMinutes=30"
+  ```
+  ```json
+  {
+    "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+    "name": "Ikeja General Clinic",
+    "status": "Active",
+    "timezone": "UTC",
+    "acceptingVouchers": true,
+    "serviceHours": {
+      "sun": [],
+      "mon": [{ "open": "08:00", "close": "17:00" }],
+      "tue": [{ "open": "08:00", "close": "17:00" }],
+      "wed": [{ "open": "08:00", "close": "17:00" }],
+      "thu": [{ "open": "08:00", "close": "17:00" }],
+      "fri": [{ "open": "08:00", "close": "17:00" }],
+      "sat": [{ "open": "09:00", "close": "13:00" }]
+    },
+    "nextAvailableSlots": [
+      { "start": "2026-12-21T10:30:00.000Z", "end": "2026-12-21T11:00:00.000Z" }
+    ],
+    "services": [{ "code": 101, "label": "Outpatient consult" }]
+  }
+  ```
+  Hours come from `metadata.hours` (either the summary string form or the
+  per-day object form) and are interpreted in UTC because the metadata schema
+  has no timezone; `serviceHours` is `null` when no parseable hours were
+  published. Query parameters: `from` (ISO 8601 instant, default now), `days`
+  (1–30, default 7), `limit` (1–100, default 10) and `slotMinutes` (5–240,
+  default 30). Slots are zero-length-free windows that end no later than closing
+  time. `acceptingVouchers` is false and no slots are emitted when the clinic is
+  not Active, is at its voucher capacity (`capacity` greater than zero and
+  `openVouchers` at or above it), or has no active and available service.
+  Unknown providers are `404 provider_not_found`; invalid query values are
+  `400 invalid_query`. The response is cacheable and the unversioned route is
+  an alias.
+
 - **`GET /v1/providers` filters and ordering.** `serviceCode=101` lists only
   clinics with that service active, so a paused or delisted code is not an
   offering; it combines with `status`, `country` and `q`. `sort=name`,
@@ -661,6 +700,42 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
     </entry>
   </feed>
   ```
+
+### 9. Signed Admin API
+
+Admin operations are POST-only and require an HMAC-SHA256 signature over the
+request body (#475). Send two headers on every call:
+
+- `X-Admin-Timestamp`: Unix time in seconds; requests more than five minutes
+  from server time are rejected.
+- `X-Admin-Signature`: lowercase hex HMAC-SHA256 of
+  `<timestamp>.<raw request body>`. A `sha256=` prefix is accepted.
+
+`ADMIN_SIGNING_SECRET` holds one key or comma-separated rotation keys (each at
+least 16 characters). When it is blank the admin API answers `503
+admin_disabled`.
+
+```sh
+BODY='{"reason":"database maintenance"}'
+TS=$(date +%s)
+SIG=$(printf '%s' "${TS}.${BODY}" | openssl dgst -sha256 -hmac "$ADMIN_SIGNING_SECRET" -hex | awk '{print $NF}')
+curl -X POST "http://localhost:8080/v1/admin/indexer/pause" \
+  -H 'content-type: application/json' \
+  -H "x-admin-timestamp: $TS" \
+  -H "x-admin-signature: $SIG" \
+  -d "$BODY"
+```
+
+- **`POST /v1/admin/indexer/pause`**: Pause the durable indexer cursor. The
+  optional JSON body may carry `reason` (1–500 characters). Answers
+  `{ "paused": true, "lastLedger": 4465530 }`.
+- **`POST /v1/admin/indexer/resume`**: Resume a paused indexer from its saved
+  cursor. Same headers and body; answers `{ "paused": false, "lastLedger": ... }`.
+
+Missing headers answer `401 admin_signature_required`; a wrong, stale or
+tampered signature answers `401 admin_signature_invalid`; invalid JSON/body
+answers `400 bad_request`; a missing `IndexerState` row answers `409
+indexer_not_initialized`. Admin responses carry `Cache-Control: no-store`.
 
 Amounts are `i128` on chain and are returned as **decimal strings**. Parsing one into a JavaScript number loses precision above 2^53 — use `BigInt`.
 

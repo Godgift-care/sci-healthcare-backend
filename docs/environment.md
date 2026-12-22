@@ -15,6 +15,7 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `READY_MAX_LAG_LEDGERS` | No | `120` | `120` | Indexer lag in ledgers at which `/ready` reports degraded (503) |
 | `READY_WEBHOOK_MAX_AGE_MS` | No | `900000` | `900000` | Age at which a pending webhook delivery makes `/ready` report a backlog and answer 503 |
 | `API_KEY_HASHES` | No |  | `clinic-a:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08` | Comma-separated `name:sha256hex` pairs. A request whose `X-API-Key` hashes to one of them is recognised and billed against `RATE_LIMIT_KEYED_MAX` instead of the public caps. Empty (the default) means no API keys are configured |
+| `ADMIN_SIGNING_SECRET` | No |  | `a-long-random-string` | Comma-separated HMAC-SHA256 keys (newest first, each at least 16 characters) for the signed admin endpoints (`POST /v1/admin/...`). Clients sign `<timestamp>.<raw body>` and send `X-Admin-Signature` and `X-Admin-Timestamp`. Empty (the default) disables the admin endpoints |
 | `RATE_LIMIT_KEYED_MAX` | No | `1200` | `1200` | Requests per minute allowed for a recognised API key, replacing the per-route public caps for that caller |
 | `DATABASE_URL` | Yes | — | `file:./dev.db` | Database connection string. SQLite paths resolve **relative to `prisma/`**; production uses a Postgres URL |
 | `DATABASE_CONNECT_TIMEOUT_MS` | No | `60000` | `60000` | Maximum startup wait for the first database connection, using bounded exponential backoff |
@@ -62,6 +63,10 @@ redeploying:
 npm run indexer:pause
 npm run indexer:resume
 ```
+
+The same actions are available as signed HTTP calls at
+`POST /v1/admin/indexer/pause` and `/resume` when `ADMIN_SIGNING_SECRET` is set
+(see `docs/api-reference.md`).
 
 Pausing preserves the cursor and applies no events. `/ready` returns `503`
 with `checks.indexer: "paused"` until indexing resumes. A read-model snapshot

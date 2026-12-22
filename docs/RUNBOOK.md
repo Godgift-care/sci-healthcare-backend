@@ -523,6 +523,20 @@ Disabling webhooks (`WEBHOOK_URLS` empty) makes `/ready` report
 want only if you have decided those notifications are not being delivered at
 all. Pending rows from before are then never drained.
 
+## Rolling back a migration
+
+Every migration directory has a matching `down.sql` beside `migration.sql`.
+`./scripts/check-migration-rollbacks.sh` applies every migration to a
+throwaway Postgres database, rolls them back one at a time, and checks that
+both the schema and fixture data return to their previous state. CI runs it in
+the migrations job on every pull request.
+
+To roll back the latest migration by hand on Postgres, run its `down.sql` in a
+transaction with the app stopped, then delete its row from
+`"_prisma_migrations"`. Do not edit migration history in place while a
+deployment is still running. The amount-column rollback below is the detailed
+procedure for one specific migration.
+
 ## Rolling back the NUMERIC amount columns (#273)
 
 Migration `20261119000001_amount_numeric_to_decimal` converted every i128
