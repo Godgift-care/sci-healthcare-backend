@@ -549,3 +549,91 @@ describe('graceful shutdown', () => {
     await cycle;
   });
 });
+
+describe('structured indexer health logs (#492)', () => {
+  function healthCalls(log: ReturnType<typeof fakeLog>) {
+    return log.info.mock.calls.filter(([, msg]) => msg === 'indexer health');
+  }
+
+  it('emits the first completed cycle with processed rate, queue depth and cursor', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    stubEvents([rawEvent('initialized', 101)], 101);
+    const log = fakeLog();
+    const indexer = new Indexer(log, { healthIntervalMs: 1_000 });
+
+    await indexer.tick();
+
+    const calls = healthCalls(log);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![0]).toMatchObject({
+      event: 'indexer_health',
+      processedRate: 1,
+      processed: 1,
+      queueDepth: 899,
+      lagLedgers: 899,
+      errorCount: 0,
+      intervalMs: 1_000,
+      cursorLedger: 101,
+      latestLedger: 1000,
+      failureStreak: 0,
+    });
+  });
+
+  it('emits only after the interval and reports the elapsed window', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    stubEvents([], 101);
+    const log = fakeLog();
+    const indexer = new Indexer(log, { healthIntervalMs: 1_000 });
+
+    await indexer.tick();
+    expect(healthCalls(log)).toHaveLength(1);
+
+    await indexer.tick();
+    expect(healthCalls(log)).toHaveLength(1);
+
+    now.mockReturnValue(102_000);
+    stubEvents([rawEvent('initialized', 102)], 102);
+    await indexer.tick();
+
+    const calls = healthCalls(log);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]![0]).toMatchObject({
+      processedRate: 0.5,
+      processed: 1,
+      intervalMs: 2_000,
+      cursorLedger: 102,
+    });
+  });
+
+  it('reports zero queue depth when the indexer is caught up', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    await prisma.indexerState.update({ where: { id: 1 }, data: { lastLedger: 1000 } });
+    const log = fakeLog();
+    const indexer = new Indexer(log, { healthIntervalMs: 1_000 });
+
+    await indexer.tick();
+
+    expect(healthCalls(log)[0]![0]).toMatchObject({
+      queueDepth: 0,
+      cursorLedger: 1000,
+      latestLedger: 1000,
+    });
+    expect(collectEvents).not.toHaveBeenCalled();
+  });
+
+  it('counts skipped events and failed cycles as errors', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    stubEvents([rawEvent('provider_status_changed', 101, { status: 1 })], 101);
+    const skippedLog = fakeLog();
+    await new Indexer(skippedLog, { healthIntervalMs: 1_000 }).tick();
+    expect(healthCalls(skippedLog)[0]![0]).toMatchObject({ errorCount: 1 });
+
+    vi.mocked(collectEvents).mockRejectedValue(new Error('rpc down'));
+    const failedLog = fakeLog();
+    await new Indexer(failedLog, { healthIntervalMs: 1_000 }).tick();
+    expect(healthCalls(failedLog)[0]![0]).toMatchObject({
+      errorCount: 1,
+      failureStreak: 1,
+    });
+  });
+});

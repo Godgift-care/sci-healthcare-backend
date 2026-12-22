@@ -130,7 +130,7 @@ export async function replayRange(opts: ReplayOptions): Promise<ReplayResult> {
   return result;
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       from: { type: 'string' },
@@ -160,8 +160,8 @@ async function main(): Promise<void> {
 
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(entry).href) {
-  main().catch((err) => {
-    console.error(err);
+  main().catch(() => {
+    console.error('Replay failed.');
     process.exit(1);
   });
 }

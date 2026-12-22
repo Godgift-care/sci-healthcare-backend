@@ -16,7 +16,15 @@ export default defineConfig({
       // show which handlers and routes the suite misses (issue #65).
       all: true,
       include: ['src/**/*.ts'],
-      exclude: ['src/__tests__/**'],
+      exclude: [
+        'src/__tests__/**',
+        // Process entrypoints and one-shot maintenance CLIs run `main()` on
+        // import and are exercised by integration/smoke runs, not unit tests.
+        'src/index.ts',
+        'src/api.ts',
+        'src/worker.ts',
+        'src/scripts/**',
+      ],
       reporter: ['text'],
       // Thresholds are today's measured values (issue #65): 88.52/88.48/
       // 90.30/88.52 for statements/branches/functions/lines across the
