@@ -1,7 +1,14 @@
 import type { FastifyBaseLogger } from 'fastify';
 
 import { prisma } from '../db.js';
-import { contractName, env, getAllDeployments, INDEXED_CONTRACTS } from '../env.js';
+import {
+  contractName,
+  env,
+  getAllDeployments,
+  INDEXED_CONTRACTS,
+  type DeploymentEntry,
+} from '../env.js';
+import { recordDeploymentDetected } from '../lib/operational-events.js';
 import { refreshDueProviderMetadata } from '../lib/provider-metadata.js';
 import { hasStreamListeners, publishVoucherSignals, type VoucherSignal } from '../lib/event-bus.js';
 import {
@@ -298,22 +305,53 @@ export class Indexer {
   /**
    * Populate the Deployment table from DEPLOYMENTS config + current contracts.
    * This is idempotent: existing rows are left alone, new ones are added.
+   *
+   * A row that did not exist is a deployment this process has not seen
+   * before, which is exactly what #407 asks the indexer to announce. The
+   * announcement is made after the insert, so the metric cannot count a
+   * deployment the read model does not have. A peer that inserted the same
+   * row first (two instances booting together) wins the insert and this one
+   * stays silent, so a deploy is announced once, not once per replica.
    */
   private async initializeDeployments(): Promise<void> {
     const deployments = getAllDeployments();
+    const seen = new Set<string>();
     for (const dep of deployments) {
-      await prisma.deployment.upsert({
-        where: { contractId: dep.contractId },
-        create: {
-          type: dep.type,
-          contractId: dep.contractId,
-          fromLedger: dep.fromLedger,
-          toLedger: dep.toLedger ?? null,
-        },
-        update: {}, // Don't overwrite existing rows
-      });
+      // getAllDeployments() lists the historical entries and the current
+      // three, which can name the same id; counting it twice would make one
+      // deployment look like two.
+      if (seen.has(dep.contractId)) continue;
+      seen.add(dep.contractId);
+
+      try {
+        await prisma.deployment.create({
+          data: {
+            type: dep.type,
+            contractId: dep.contractId,
+            fromLedger: dep.fromLedger,
+            toLedger: dep.toLedger ?? null,
+          },
+        });
+      } catch (err) {
+        // P2002: the row exists, so this deployment was already recorded (by
+        // a previous boot or by the other replica). Nothing new to announce.
+        if ((err as { code?: unknown }).code === 'P2002') continue;
+        throw err;
+      }
+      this.noteDeploymentDetected(dep);
     }
     this.log.info({ count: deployments.length }, 'deployment tracking initialized');
+  }
+
+  /** Records the metric, the operational event and the log line for #407. */
+  private noteDeploymentDetected(dep: DeploymentEntry): void {
+    const family = contractName(dep.contractId);
+    const event = recordDeploymentDetected({
+      contractId: dep.contractId,
+      contract: family === 'unknown' ? 'other' : family,
+      fromLedger: dep.fromLedger,
+    });
+    this.log.info({ ...event, toLedger: dep.toLedger ?? null }, 'new contract deployment detected');
   }
 
   /**

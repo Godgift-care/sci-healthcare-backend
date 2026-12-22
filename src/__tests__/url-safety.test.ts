@@ -159,13 +159,13 @@ describe('provider metadata redirects are checked hop by hop (#264)', () => {
         }),
       ) as unknown as typeof fetch;
 
-    const metadata = await fetchProviderMetadata('https://clinic.example/meta.json', {
+    const fetched = await fetchProviderMetadata('https://clinic.example/meta.json', {
       fetchImpl,
       allowPrivate: false,
       resolveHost: publicResolve,
     });
 
-    expect(metadata).toEqual({ name: 'Redirected Clinic' });
+    expect(fetched.metadata).toEqual({ name: 'Redirected Clinic' });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 

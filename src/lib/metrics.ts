@@ -119,7 +119,10 @@ export function recordIndexerPaused(paused: boolean): void {
 const KNOWN_EVENT_NAMES = new Set([...Object.keys(TOPIC_FIELDS), 'initialized', 'minter_changed']);
 const KNOWN_CONTRACTS = new Set(['registry', 'voucher', 'receipt', 'faucet', 'sponsor']);
 
-export function eventMetricLabels(contract: string, name: string): { contract: string; name: string } {
+export function eventMetricLabels(
+  contract: string,
+  name: string,
+): { contract: string; name: string } {
   return {
     contract: KNOWN_CONTRACTS.has(contract) ? contract : 'other',
     name: KNOWN_EVENT_NAMES.has(name) ? name : 'other',
@@ -137,6 +140,21 @@ export const eventsSkipped = new Counter({
   name: 'events_skipped_total',
   help: 'Contract events that failed to project and were recorded as failed',
   labelNames: ['contract', 'name'],
+  registers: [registry],
+});
+
+/**
+ * New contract deployments the indexer has detected (#407).
+ *
+ * A redeployment is the moment every dashboard's contract id becomes stale,
+ * so it is a counter rather than a log line nobody watches: `increase(...)`
+ * over a deploy window is the alert, and the `contract` label is the bounded
+ * family, never the id (which would make one series per deployment).
+ */
+export const deploymentsDetected = new Counter({
+  name: 'deployments_detected_total',
+  help: 'New contract deployments detected while tracking deployments',
+  labelNames: ['contract'],
   registers: [registry],
 });
 

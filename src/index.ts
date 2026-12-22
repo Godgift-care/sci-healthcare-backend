@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
+import { drainHttpServer } from './lib/http-drain.js';
 import { WebhookDispatcher } from './lib/webhooks.js';
 import { Indexer } from './stellar/indexer.js';
 import { startTracingIfConfigured } from './tracing.js';
@@ -31,9 +32,10 @@ async function main(): Promise<void> {
   let shuttingDown = false;
 
   /**
-   * Stops the process in a defined order: new indexer cycles stop, the cycle
-   * already in flight commits and saves its cursor (bounded by
-   * `SHUTDOWN_TIMEOUT_MS`), then the HTTP server drains and the database
+   * Stops the process in a defined order: the HTTP server stops accepting new
+   * connections and drains the requests already in flight (#413), while new
+   * indexer cycles stop and the cycle already in flight commits and saves its
+   * cursor (each bounded by `SHUTDOWN_TIMEOUT_MS`), then the database
    * connection closes.
    *
    * The hard timer is the backstop for the whole sequence, a few seconds past
@@ -60,9 +62,16 @@ async function main(): Promise<void> {
     hardExit.unref();
 
     try {
+      // Started first, so new traffic is refused immediately and the requests
+      // already accepted can finish while the indexer commits its cycle. The
+      // two waits overlap instead of adding up.
+      const draining = drainHttpServer(app, {
+        graceMs: env.SHUTDOWN_TIMEOUT_MS,
+        log: app.log,
+      });
       await webhooks.stop();
       await indexer.stop();
-      await app.close();
+      app.log.info(await draining, 'http drain finished');
       await disconnect();
       clearTimeout(hardExit);
       app.log.info({ signal }, 'shutdown complete');

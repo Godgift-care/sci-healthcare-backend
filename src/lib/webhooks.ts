@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 
 import type { Prisma } from '@prisma/client';
 import type { Span } from '@opentelemetry/api';
@@ -12,7 +12,15 @@ import {
   WEBHOOK_SECRETS,
   type WebhookEndpoint,
 } from '../env.js';
-import { webhookDeliveriesAbandoned, webhookDeliveriesPending } from './metrics.js';
+import {
+  webhookCircuitConsecutiveFailures,
+  webhookCircuitState,
+  webhookDeliveriesAbandoned,
+  webhookDeliveriesPending,
+  webhookDeliveriesTotal,
+  webhookDeliveryDuration,
+} from './metrics.js';
+import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
 
 /**
@@ -192,6 +200,11 @@ export function webhookSignatureHeader(body: string, secrets: readonly string[])
   return secrets.map((secret) => signWebhook(body, secret)).join(', ');
 }
 
+/** Hex HMAC-SHA256 of `body` under `secret`. */
+export function signWebhook(body: string, secret: string): string {
+  return createHmac('sha256', secret).update(body).digest('hex');
+}
+
 /**
  * Whether one endpoint asked for this event.
  *
@@ -216,26 +229,17 @@ export function endpointWantsEvent(
  */
 export async function enqueueWebhook(
   tx: Prisma.TransactionClient,
-  event: VoucherWebhookEvent,
+  event: WebhookEvent,
   endpoints: readonly WebhookEndpoint[] = WEBHOOK_ENDPOINTS,
 ): Promise<void> {
   // A filtered-out event produces no row at all: an endpoint that asked for
   // one clinic's `voucher_settled` does not get a row it will never be sent.
   const targets = endpoints.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
-  const payload = JSON.stringify(webhookPayload(event));
+  // One row per endpoint. The columns mirror the payload for triage, so the
+  // voucher, clinic and service variants each fill the ones they have.
   await tx.webhookDelivery.createMany({
-    data: targets.map((endpoint) => ({
-      id: randomUUID(),
-      url: endpoint.url,
-      event: event.event,
-      voucherId: event.voucherId,
-      status: event.status,
-      txHash: event.txHash ?? null,
-      ledger: event.ledger,
-      payload,
-      nextAttemptAt: new Date(),
-    })),
+    data: targets.map((endpoint) => deliveryRow(endpoint.url, event)),
   });
 }
 
@@ -667,7 +671,12 @@ export class WebhookDispatcher {
   private async post(row: OutboxRow, attempts: number): Promise<Response> {
     const headers: Record<string, string> = {
       'content-type': 'application/json',
-      [WEBHOOK_SIGNATURE_HEADER]: signWebhook(row.payload, this.secret),
+      // One digest per configured key, so a receiver can verify with the key
+      // it holds while keys rotate (#262).
+      [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
+      // Stable across retries, so a receiver can drop a duplicate (#261).
+      [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
+      [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
     };
     const send = (): Promise<Response> =>
       this.fetchImpl(row.url, {
@@ -694,7 +703,7 @@ export class WebhookDispatcher {
     let retryable = true;
     const startedAt = performance.now();
     // Hash the configured endpoint's numeric index, never its URL or credentials.
-    const endpointIndex = this.urls.indexOf(row.url);
+    const endpointIndex = this.endpoints.findIndex((endpoint) => endpoint.url === row.url);
     const endpoint =
       endpointIndex < 0
         ? 'unknown'
@@ -713,19 +722,16 @@ export class WebhookDispatcher {
         throw new Error(error);
       }
 
-      const res = await this.fetchImpl(row.url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
-          [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
-          [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
-        },
-        body: row.payload,
-      });
+      const res = await this.post(row, attempts);
 
       if (res.ok) {
+        outcome = 'success';
         this.circuit.recordSuccess(row.url);
+        webhookDeliveriesTotal.inc({ endpoint, outcome });
+        webhookDeliveryDuration.observe(
+          { endpoint, outcome },
+          (performance.now() - startedAt) / 1000,
+        );
         await prisma.webhookDelivery.update({
           where: { id: row.id },
           data: { attempts, deliveredAt: this.now(), lastError: null },
@@ -744,6 +750,7 @@ export class WebhookDispatcher {
       }
 
       error = `HTTP ${res.status}`;
+      outcome = 'http_error';
       // 4xx other than 408/429 will not get better by retrying.
       retryable = res.status >= 500 || res.status === 408 || res.status === 429;
       // A permanent 4xx still proves the endpoint is reachable, so it must
@@ -757,6 +764,16 @@ export class WebhookDispatcher {
         error = (err as Error).message;
         retryable = true;
       }
+    }
+
+    // Counted for every attempt that reached the endpoint, successful or not.
+    // The label is the hashed endpoint, never its URL or credentials.
+    if (outcome !== 'success') {
+      webhookDeliveriesTotal.inc({ endpoint, outcome });
+      webhookDeliveryDuration.observe(
+        { endpoint, outcome },
+        (performance.now() - startedAt) / 1000,
+      );
     }
 
     const abandoned = !retryable || attempts >= this.maxAttempts;
