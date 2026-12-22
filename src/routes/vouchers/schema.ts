@@ -141,6 +141,45 @@ export const csvQuery = z.object({
   status: statusList.optional(),
 });
 
+/**
+ * `GET /vouchers/export` (#433): the same streamed CSV as `/vouchers.csv`,
+ * reached by the path programme managers were promised, with every list
+ * filter except paging/sorting/`fields`/`include`. `format` is explicit so
+ * the route can grow a JSON export later without the path changing meaning;
+ * only `csv` exists today and anything else is a 400 on this route rather
+ * than a silently ignored parameter. Refined like `listQuery` so a reversed
+ * range or amount band is refused instead of exporting an empty file that
+ * looks like a programme with no vouchers.
+ */
+export const exportQuery = z
+  .object({
+    format: z.enum(['csv']).default('csv'),
+    funder: accountAddress.optional(),
+    provider: accountAddress.optional(),
+    beneficiaryRef: z.string().max(64).refine(isValidRef, 'must be 64 hex characters').optional(),
+    status: statusList.optional(),
+    createdFrom: z.string().max(64).datetime({ offset: true }).optional(),
+    createdTo: z.string().max(64).datetime({ offset: true }).optional(),
+    minAmount: z
+      .string()
+      .max(64)
+      .regex(BASE_UNITS, 'must be base units as an integer string')
+      .optional(),
+    maxAmount: z
+      .string()
+      .max(64)
+      .regex(BASE_UNITS, 'must be base units as an integer string')
+      .optional(),
+  })
+  .refine(
+    (q) => !q.createdFrom || !q.createdTo || Date.parse(q.createdFrom) <= Date.parse(q.createdTo),
+    { message: 'must not be later than createdTo', path: ['createdFrom'] },
+  )
+  .refine((q) => !q.minAmount || !q.maxAmount || BigInt(q.minAmount) <= BigInt(q.maxAmount), {
+    message: 'must not exceed maxAmount',
+    path: ['minAmount'],
+  });
+
 export const detailQuery = z.object({
   include: includeParam,
 });

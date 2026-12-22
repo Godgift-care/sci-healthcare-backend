@@ -34,6 +34,7 @@ describe('the voucher routes after the split (#311)', () => {
     expect(Object.keys(swagger.paths).filter((path) => path.startsWith('/vouchers'))).toEqual([
       '/vouchers',
       '/vouchers.csv',
+      '/vouchers/export',
       '/vouchers/due',
       '/vouchers/{id}',
       '/vouchers/{id}/events',
