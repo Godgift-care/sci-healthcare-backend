@@ -3104,6 +3104,127 @@
         }
       }
     },
+    "/v1/vouchers/bulk": {
+      "post": {
+        "summary": "Look up many vouchers by id in one request",
+        "description": "Accepts a JSON body `{ \"ids\": string[] }` with 1 to 100 voucher ids. Returns the matching vouchers in request order, plus the ids the read model does not have. Each item has the same shape as a voucher in GET /vouchers. Duplicate ids are answered once.",
+        "responses": {
+          "200": {
+            "description": "The vouchers the read model has for the requested ids, in request order, with the ids it does not have listed separately — one request instead of one per voucher. Each item has the same shape as a voucher in GET /vouchers.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "requested": 2,
+                  "found": 1,
+                  "missing": [
+                    "9100000009999"
+                  ],
+                  "vouchers": [
+                    {
+                      "id": "9100000000003",
+                      "funder": "GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP",
+                      "beneficiaryRef": "7f3c1e5a9d2b4c6081a3f5e7d9c1b3a5f7e9d1c3b5a7f9e1d3c5b7a9f1e3d5c7",
+                      "provider": {
+                        "address": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+                        "name": "Kumasi Community Clinic",
+                        "country": "GH"
+                      },
+                      "serviceCode": 101,
+                      "serviceLabel": "Outpatient consult",
+                      "amount": "15000000",
+                      "amountDisplay": "1.5000000",
+                      "status": "Funded",
+                      "createdAt": "2026-11-17T14:26:16.389Z",
+                      "expiresAt": "2026-11-19T04:26:16.389Z",
+                      "claimedAt": null,
+                      "attestedAt": null,
+                      "attestedBy": null,
+                      "disputeDeadline": null,
+                      "disputeReason": null,
+                      "disputeResolvedAt": null,
+                      "disputeResolvedBy": null,
+                      "disputeOutcome": null,
+                      "settledNet": null,
+                      "settledFee": null,
+                      "refundableAt": "2026-11-19T04:26:16.389Z",
+                      "isSettleable": false,
+                      "isRefundable": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid request body",
+                  "details": [
+                    {
+                      "code": "too_big",
+                      "path": [
+                        "ids"
+                      ],
+                      "message": "must contain at most 100 ids"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` for a body that is not `{\"ids\": string[]}`, or a list that is empty or longer than 100 ids."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/vouchers.csv": {
       "get": {
         "responses": {
@@ -3610,6 +3731,66 @@
                 "example": 5
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every contract event the indexer projected for that transaction, in ledger order, with the decoded fields. An unknown hash is an empty list rather than a 404: a transaction that emitted nothing this backend indexes and one it never saw look the same from here.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "7f3c1e5a9d2b4c6081a3f5e7d9c1b3a5f7e9d1c3b5a7f9e1d3c5b7a9f1e3d5c7",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "4465600-1-0",
+                      "contract": "voucher",
+                      "name": "voucher_created",
+                      "ledger": 4465600,
+                      "txHash": "7f3c1e5a9d2b4c6081a3f5e7d9c1b3a5f7e9d1c3b5a7f9e1d3c5b7a9f1e3d5c7",
+                      "closedAt": "2026-11-17T14:26:16.389Z",
+                      "data": {
+                        "voucher_id": "9100000000003",
+                        "funder": "GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP",
+                        "provider": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+                        "amount": "15000000",
+                        "service_code": 101,
+                        "expires_at": "2026-11-19T04:26:16.389Z"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "`error: invalid_query` for a hash that is not 64 hexadecimal digits."
           }
         }
       }
@@ -8246,6 +8427,127 @@
         }
       }
     },
+    "/vouchers/bulk": {
+      "post": {
+        "summary": "Look up many vouchers by id in one request",
+        "description": "Accepts a JSON body `{ \"ids\": string[] }` with 1 to 100 voucher ids. Returns the matching vouchers in request order, plus the ids the read model does not have. Each item has the same shape as a voucher in GET /vouchers. Duplicate ids are answered once.",
+        "responses": {
+          "200": {
+            "description": "The vouchers the read model has for the requested ids, in request order, with the ids it does not have listed separately — one request instead of one per voucher. Each item has the same shape as a voucher in GET /vouchers.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "requested": 2,
+                  "found": 1,
+                  "missing": [
+                    "9100000009999"
+                  ],
+                  "vouchers": [
+                    {
+                      "id": "9100000000003",
+                      "funder": "GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP",
+                      "beneficiaryRef": "7f3c1e5a9d2b4c6081a3f5e7d9c1b3a5f7e9d1c3b5a7f9e1d3c5b7a9f1e3d5c7",
+                      "provider": {
+                        "address": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+                        "name": "Kumasi Community Clinic",
+                        "country": "GH"
+                      },
+                      "serviceCode": 101,
+                      "serviceLabel": "Outpatient consult",
+                      "amount": "15000000",
+                      "amountDisplay": "1.5000000",
+                      "status": "Funded",
+                      "createdAt": "2026-11-17T14:26:16.389Z",
+                      "expiresAt": "2026-11-19T04:26:16.389Z",
+                      "claimedAt": null,
+                      "attestedAt": null,
+                      "attestedBy": null,
+                      "disputeDeadline": null,
+                      "disputeReason": null,
+                      "disputeResolvedAt": null,
+                      "disputeResolvedBy": null,
+                      "disputeOutcome": null,
+                      "settledNet": null,
+                      "settledFee": null,
+                      "refundableAt": "2026-11-19T04:26:16.389Z",
+                      "isSettleable": false,
+                      "isRefundable": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid request body",
+                  "details": [
+                    {
+                      "code": "too_big",
+                      "path": [
+                        "ids"
+                      ],
+                      "message": "must contain at most 100 ids"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` for a body that is not `{\"ids\": string[]}`, or a list that is empty or longer than 100 ids."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
     "/vouchers.csv": {
       "get": {
         "responses": {
@@ -8752,6 +9054,66 @@
                 "example": 5
               }
             }
+          }
+        }
+      }
+    },
+    "/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every contract event the indexer projected for that transaction, in ledger order, with the decoded fields. An unknown hash is an empty list rather than a 404: a transaction that emitted nothing this backend indexes and one it never saw look the same from here.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "7f3c1e5a9d2b4c6081a3f5e7d9c1b3a5f7e9d1c3b5a7f9e1d3c5b7a9f1e3d5c7",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "4465600-1-0",
+                      "contract": "voucher",
+                      "name": "voucher_created",
+                      "ledger": 4465600,
+                      "txHash": "7f3c1e5a9d2b4c6081a3f5e7d9c1b3a5f7e9d1c3b5a7f9e1d3c5b7a9f1e3d5c7",
+                      "closedAt": "2026-11-17T14:26:16.389Z",
+                      "data": {
+                        "voucher_id": "9100000000003",
+                        "funder": "GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP",
+                        "provider": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+                        "amount": "15000000",
+                        "service_code": 101,
+                        "expires_at": "2026-11-19T04:26:16.389Z"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "`error: invalid_query` for a hash that is not 64 hexadecimal digits."
           }
         }
       }

@@ -20,6 +20,9 @@ function rateLimit(publicMax: number) {
   return {
     max: (request: FastifyRequest) => maxRequestsForRequest(request, publicMax),
     timeWindow: '1 minute',
+    // The IETF `RateLimit-*` headers (#249), which the CORS config exposes so
+    // a browser client can read its remaining budget.
+    enableDraftSpec: true,
   };
 }
 
