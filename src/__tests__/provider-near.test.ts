@@ -83,6 +83,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  await prisma.voucher.deleteMany();
   await prisma.service.deleteMany();
   await prisma.provider.deleteMany();
   await seed();

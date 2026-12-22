@@ -14,8 +14,11 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `MAINTENANCE_MODE` | No | `false` | `true` | When `true`, every data route answers 503 with `Retry-After`; `/health` stays 200 (used during database restore) |
 | `READY_MAX_LAG_LEDGERS` | No | `120` | `120` | Indexer lag in ledgers at which `/ready` reports degraded (503) |
 | `READY_WEBHOOK_MAX_AGE_MS` | No | `900000` | `900000` | Age at which a pending webhook delivery makes `/ready` report a backlog and answer 503 |
+| `API_KEY_HASHES` | No |  | `clinic-a:<sha256>,clinic-a:<sha256>` | Comma-separated `integrator-name:sha256hex` pairs for optional rate-limit keys; at most two hashes per integrator |
+| `RATE_LIMIT_KEYED_MAX` | No | `1200` | `1200` | Requests per minute allowed to each recognized API key |
 | `DATABASE_URL` | Yes | — | `file:./dev.db` | Database connection string. SQLite paths resolve **relative to `prisma/`**; production uses a Postgres URL |
 | `DATABASE_CONNECT_TIMEOUT_MS` | No | `60000` | `60000` | Maximum startup wait for the first database connection, using bounded exponential backoff |
+| `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | Queries slower than this many milliseconds are logged as warnings |
 | `DATABASE_POOL_SIZE` | No | — | `5` | Maximum Postgres connection pool size; applied via `connection_limit` parameter on Postgres URLs, ignored on SQLite |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | No | — | `10000` | Maximum Postgres query execution time in milliseconds; applied via `statement_timeout` parameter on Postgres URLs, ignored on SQLite |
 | `IPFS_GATEWAY_URL` | No | `https://ipfs.io/ipfs` | `https://gateway.pinata.cloud/ipfs` | Base URL of the gateway used to resolve `ipfs://<cid>` provider metadata pointers. The CID and path are appended to it; only http(s) gateways are accepted |
@@ -46,6 +49,7 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `WEBHOOK_SECRET` | No |  | `a-long-random-string` | HMAC-SHA256 key for the `X-SCI-Signature` header; blank by default, required (min 16 characters) when an endpoint is set. Single-key form of `WEBHOOK_SECRETS` |
 | `WEBHOOK_SECRETS` | No |  | `new-key,old-key` | Comma-separated HMAC-SHA256 keys, newest first; every key signs each delivery so receivers can rotate without a synchronised cutover |
 | `WEBHOOK_ALLOW_PRIVATE` | No | `false` | `true` | Allow webhook and provider-metadata destinations in loopback/private/link-local/unique-local ranges; local development only |
+| `STATS_MIN_CELL` | No | `5` | `5` | Minimum voucher count per reporting cell for public aggregate routes (`GET /countries`, `/stats/funnel`); cells below it are suppressed. `0` disables suppression |
 
 Set `INDEXER_START_LEDGER` to the deployment ledger. Leaving it at `0` starts at the current tip and silently skips all prior history. Soroban RPC also only retains a rolling window of ledgers (about 7 days on testnet) — an indexer that falls further behind than the window cannot catch up, and `/ready` will say so rather than pretend otherwise.
 
