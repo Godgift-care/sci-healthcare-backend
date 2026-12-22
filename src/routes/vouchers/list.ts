@@ -1,20 +1,101 @@
 import type { Prisma } from '@prisma/client';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import { prisma } from '../../db.js';
 import { voucherSeq } from '../../lib/voucher-seq.js';
-import { decodeCursor, encodeCursor, nextPageLink } from '../../lib/cursor.js';
+import {
+  decodeCursor,
+  decodeSortCursor,
+  encodeCursor,
+  encodeSortCursor,
+  nextPageLink,
+} from '../../lib/cursor.js';
 import { ApiError } from '../../lib/errors.js';
 import { applyFields, parseFields } from '../../lib/fields.js';
 import { isRefundable, isSettleable } from '../../lib/lifecycle.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../../lib/rate-limits.js';
 import { serviceLabels } from '../../lib/services.js';
 import { matchesByOriginalVoucherId } from '../../lib/sponsors.js';
-import { amountBound, idOrder, pageByWhere, parseWithin, voucherSelect } from './query.js';
+import {
+  amountBound,
+  idOrder,
+  pageByWhere,
+  parseWithin,
+  updatedKeyset,
+  updatedOrder,
+  voucherSelect,
+} from './query.js';
 import { serialise, serialisePage } from './serialiser.js';
 import type { Row } from './serialiser.js';
 import type { Include } from './schema.js';
-import { dueQuery, listQuery, VOUCHER_FIELDS } from './schema.js';
+import { dueQuery, listQuery, VOUCHER_FIELDS, voucherOrder } from './schema.js';
+
+/**
+ * One page of `GET /vouchers?sort=updated` (#234), the incremental-sync walk.
+ *
+ * The cursor is a sort cursor carrying `(updatedAt, id)` and the direction it
+ * was issued for; a cursor from the default `createdAt` walk, or from the
+ * other direction, is a 400 rather than a page that silently skips rows.
+ * With a cursor, `offset` does not apply: the keyset already says where the
+ * page starts.
+ */
+async function pageByUpdated(
+  url: string,
+  reply: FastifyReply,
+  where: Prisma.VoucherWhereInput,
+  order: 'asc' | 'desc',
+  options: {
+    cursor: string | undefined;
+    limit: number;
+    offset: number;
+    fieldSet: string[] | null;
+    includes: ReadonlySet<Include>;
+    count: boolean;
+  },
+) {
+  const { cursor, limit, offset, fieldSet, includes, count } = options;
+  let pageWhere = where;
+  if (cursor) {
+    const decoded = decodeSortCursor(cursor);
+    const at = decoded ? new Date(decoded.value) : null;
+    if (!decoded || !at || Number.isNaN(at.getTime())) {
+      throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
+    }
+    if (decoded.sort !== 'updated' || decoded.order !== order) {
+      throw new ApiError(400, 'invalid_cursor', 'Cursor belongs to another sort order');
+    }
+    pageWhere = { AND: [where, updatedKeyset(order, at, decoded.id)] };
+  }
+
+  const [rows, total] = await Promise.all([
+    prisma.voucher.findMany({
+      where: pageWhere,
+      select: voucherSelect(fieldSet, 'updated'),
+      orderBy: updatedOrder(order),
+      take: limit + 1,
+      skip: cursor ? 0 : offset,
+    }) as unknown as Promise<Row[]>,
+    // #247: over the same filters as the page, without the cursor predicate.
+    count ? prisma.voucher.count({ where }) : Promise.resolve(undefined),
+  ]);
+
+  const hasNext = rows.length > limit;
+  const page = hasNext ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+  const nextCursor =
+    // `voucherSelect(fieldSet, 'updated')` always reads the keyset column.
+    hasNext && last ? encodeSortCursor(last.updatedAt!, last.id, 'updated', order) : null;
+  const link = nextPageLink(url, nextCursor);
+  if (link) reply.header('link', link);
+  const vouchers = await serialisePage(page, includes, fieldSet);
+  return {
+    ...(total === undefined ? {} : { total }),
+    limit,
+    ...(cursor ? {} : { offset }),
+    nextCursor,
+    vouchers: fieldSet ? vouchers.map((v) => applyFields(v, fieldSet)) : vouchers,
+  };
+}
 
 export function registerVoucherList(app: FastifyInstance): void {
   app.get(
@@ -30,7 +111,14 @@ export function registerVoucherList(app: FastifyInstance): void {
           'GET /receipts/{voucherId} serves (null before settlement); ' +
           '`provider` embeds the full clinic record GET /providers/{address} ' +
           'serves in place of the address/name/country summary. Both are read ' +
-          'for the whole page in a fixed number of queries, never one per row.',
+          'for the whole page in a fixed number of queries, never one per row. ' +
+          'Filters (at least one is required): `funder`, `provider`, `beneficiaryRef`, ' +
+          '`status`, `createdFrom`/`createdTo`, `minAmount`/`maxAmount`, `attester` ' +
+          '(a Stellar account address), `disputeOutcome` (`Funder` or `Provider`), ' +
+          '`disputeReason` (the integer reason code) and `updatedSince` (ISO 8601, ' +
+          'inclusive). `sort=createdAt|expiresAt|amount|updated`; `updated` pages ' +
+          'by `(updatedAt, id)`, oldest change first unless `order=desc`, and its ' +
+          '`nextCursor` is bound to that sort and order.',
       },
       config: { rateLimit: LIST_ROUTE_RATE_LIMIT },
     },
@@ -48,8 +136,11 @@ export function registerVoucherList(app: FastifyInstance): void {
         createdTo,
         minAmount,
         maxAmount,
+        attester,
+        disputeOutcome,
+        disputeReason,
+        updatedSince,
         sort,
-        order,
         cursor,
         limit,
         offset,
@@ -57,6 +148,7 @@ export function registerVoucherList(app: FastifyInstance): void {
         include,
         count,
       } = parsed.data;
+      const order = voucherOrder(sort, parsed.data.order);
 
       const includes = new Set<Include>(include ?? []);
       const fieldSet = parseFields(fields, VOUCHER_FIELDS, 'GET /vouchers');
@@ -71,12 +163,16 @@ export function registerVoucherList(app: FastifyInstance): void {
         !createdFrom &&
         !createdTo &&
         !minAmount &&
-        !maxAmount
+        !maxAmount &&
+        !attester &&
+        !disputeOutcome &&
+        disputeReason === undefined &&
+        !updatedSince
       ) {
         throw new ApiError(
           400,
           'filter_required',
-          'Provide at least one of: funder, provider, beneficiaryRef, status, createdFrom, createdTo, minAmount, maxAmount',
+          'Provide at least one of: funder, provider, beneficiaryRef, status, createdFrom, createdTo, minAmount, maxAmount, attester, disputeOutcome, disputeReason, updatedSince',
         );
       }
 
@@ -101,7 +197,24 @@ export function registerVoucherList(app: FastifyInstance): void {
               },
             }
           : {}),
+        ...(attester ? { attestedBy: attester } : {}),
+        ...(disputeOutcome ? { disputeOutcome } : {}),
+        ...(disputeReason === undefined ? {} : { disputeReason }),
+        // Inclusive, so a mirror that asks again with the newest `updatedAt`
+        // it holds cannot miss a row written later in that same millisecond.
+        ...(updatedSince ? { updatedAt: { gte: new Date(updatedSince) } } : {}),
       };
+
+      if (sort === 'updated') {
+        return pageByUpdated(req.url, reply, where, order, {
+          cursor,
+          limit,
+          offset,
+          fieldSet,
+          includes,
+          count,
+        });
+      }
 
       if (cursor) {
         const decoded = decodeCursor(cursor);

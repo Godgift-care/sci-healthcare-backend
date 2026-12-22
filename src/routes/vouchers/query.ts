@@ -4,7 +4,7 @@ import { prisma } from '../../db.js';
 import { AMOUNT_KEY_WIDTH, amountKey } from '../../lib/amounts.js';
 import { columnSelect, includesField } from '../../lib/fields.js';
 import type { Row } from './serialiser.js';
-import { MATCH_FIELDS, VOUCHER_FIELDS } from './schema.js';
+import { MATCH_FIELDS, VOUCHER_FIELDS, type VoucherSort } from './schema.js';
 
 /**
  * The columns a voucher page is read from (#321).
@@ -59,9 +59,12 @@ const VOUCHER_DERIVED: Record<string, readonly string[]> = {
  * against the unprojected row, and the amount and timing columns would take
  * the route down with a 500 first.
  */
-export function voucherSelect(fieldSet: readonly string[] | null) {
+export function voucherSelect(fieldSet: readonly string[] | null, sort?: VoucherSort) {
   return {
     ...columnSelect(fieldSet, VOUCHER_FIELDS, VOUCHER_ALWAYS, VOUCHER_DERIVED),
+    // The keyset of `sort=updated` (#234), read even when the response leaves
+    // `updatedAt` out, because the next cursor is built from it.
+    ...(sort === 'updated' ? { updatedAt: true } : {}),
     ...(includesField(fieldSet, 'provider')
       ? { provider: { select: { name: true, country: true } } }
       : {}),
@@ -83,6 +86,32 @@ export function idOrder(order: 'asc' | 'desc'): Prisma.VoucherOrderByWithRelatio
 }
 
 /**
+ * The order of `sort=updated` (#234): last write, then the primary key.
+ *
+ * Many rows share one `updatedAt` — a replayed ledger page writes dozens in
+ * the same millisecond — so the timestamp alone would let a page boundary
+ * fall inside a tie and skip or repeat rows. `id` is unique, so the pair is a
+ * total order, and the keyset predicate in `updatedKeyset()` compares exactly
+ * those two columns. The string id is enough here: this order is about
+ * finding every change once, not about reading voucher 9 before voucher 10.
+ */
+export function updatedOrder(order: 'asc' | 'desc'): Prisma.VoucherOrderByWithRelationInput[] {
+  return [{ updatedAt: order }, { id: order }];
+}
+
+/** The rows strictly after `(updatedAt, id)` in `updatedOrder(order)`. */
+export function updatedKeyset(
+  order: 'asc' | 'desc',
+  updatedAt: Date,
+  id: string,
+): Prisma.VoucherWhereInput {
+  const after = order === 'asc' ? 'gt' : 'lt';
+  return {
+    OR: [{ updatedAt: { [after]: updatedAt } }, { updatedAt, id: { [after]: id } }],
+  };
+}
+
+/**
  * A minAmount/maxAmount bound as an `amountKey`. A bound wider than any i128
  * is clamped to all nines, which is above every stored key: as a minimum it
  * matches nothing and as a maximum it matches everything, as it would
@@ -100,7 +129,7 @@ export function amountBound(base: string): string {
  */
 export async function pageByWhere(
   where: Prisma.VoucherWhereInput,
-  sort: 'createdAt' | 'expiresAt' | 'amount',
+  sort: VoucherSort,
   order: 'asc' | 'desc',
   limit: number,
   offset: number,
@@ -116,10 +145,11 @@ export async function pageByWhere(
   const [rows, total] = await Promise.all([
     prisma.voucher.findMany({
       where,
-      select: voucherSelect(fieldSet),
+      select: voucherSelect(fieldSet, sort),
       // Sorted by `seq`, the numeric voucher id, not `id`: string order
-      // would put voucher 10 before voucher 9 (#61).
-      orderBy: [primary, ...idOrder(order)],
+      // would put voucher 10 before voucher 9 (#61). `updated` is the
+      // exception: its keyset is `(updatedAt, id)`, see `updatedOrder()`.
+      orderBy: sort === 'updated' ? updatedOrder(order) : [primary, ...idOrder(order)],
       take: limit,
       skip: offset,
     }),

@@ -112,6 +112,145 @@ describe('cursor pagination properties (#146)', () => {
   }, 30_000);
 });
 
+describe('incremental sync cursor properties (#234)', () => {
+  const SYNC_PREFIX = 'GSYNCPROP';
+
+  afterEach(async () => {
+    await prisma.provider.deleteMany({ where: { address: { startsWith: SYNC_PREFIX } } });
+  });
+
+  it('pages every voucher exactly once by updatedAt when many rows share one', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        // Few buckets for many rows: most pages straddle a tie.
+        fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 1, maxLength: 16 }),
+        fc.integer({ min: 1, max: 5 }),
+        fc.constantFrom('asc' as const, 'desc' as const),
+        fc.integer({ min: 0, max: 3 }),
+        async (buckets, limit, order, sinceBucket) => {
+          await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
+          await prisma.voucher.createMany({
+            data: buckets.map((bucket, index) => ({
+              id: `sync-${String(index).padStart(2, '0')}`,
+              funder: PROPERTY_FUNDER,
+              beneficiaryRef: PROPERTY_REF,
+              providerAddress: PROPERTY_PROVIDER,
+              serviceCode: 1,
+              amount: '1',
+              status: 'Funded',
+              createdAt: new Date(BASE_TIME),
+              expiresAt: new Date(BASE_TIME + 86_400_000),
+              updatedAt: new Date(BASE_TIME + bucket * 1000),
+            })),
+          });
+
+          const expected = buckets
+            .map((bucket, index) => ({ id: `sync-${String(index).padStart(2, '0')}`, bucket }))
+            .filter((row) => row.bucket >= sinceBucket)
+            .sort((a, b) => a.bucket - b.bucket || a.id.localeCompare(b.id))
+            .map((row) => row.id);
+          if (order === 'desc') expected.reverse();
+
+          const seen: string[] = [];
+          let cursor: string | null | undefined;
+          let page = 0;
+          do {
+            const params = new URLSearchParams({
+              funder: PROPERTY_FUNDER,
+              sort: 'updated',
+              order,
+              limit: String(limit),
+              updatedSince: new Date(BASE_TIME + sinceBucket * 1000).toISOString(),
+            });
+            if (cursor) params.set('cursor', cursor);
+            const response = await app.inject({
+              method: 'GET',
+              url: `/vouchers?${params}`,
+              headers: { 'x-forwarded-for': `10.2.${page}.1` },
+            });
+            expect(response.statusCode).toBe(200);
+            const body = response.json() as {
+              nextCursor?: string | null;
+              vouchers: { id: string }[];
+            };
+            seen.push(...body.vouchers.map((voucher) => voucher.id));
+            cursor = body.nextCursor;
+            page += 1;
+            expect(page).toBeLessThanOrEqual(buckets.length + 1);
+          } while (cursor);
+
+          expect(seen).toEqual(expected);
+          expect(new Set(seen).size).toBe(seen.length);
+        },
+      ),
+      { numRuns: 30 },
+    );
+  }, 30_000);
+
+  it('pages every clinic exactly once by updatedAt when many rows share one', async () => {
+    let request = 0;
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.integer({ min: 0, max: 2 }), { minLength: 1, maxLength: 8 }),
+        fc.integer({ min: 1, max: 3 }),
+        fc.constantFrom('asc' as const, 'desc' as const),
+        async (buckets, limit, order) => {
+          await prisma.provider.deleteMany({ where: { address: { startsWith: SYNC_PREFIX } } });
+          const rows = buckets.map((bucket, index) => ({
+            address: `${SYNC_PREFIX}${String(index).padStart(4, '0')}`,
+            bucket,
+          }));
+          await prisma.provider.createMany({
+            data: rows.map((row) => ({
+              address: row.address,
+              name: `Syncprop ${row.address}`,
+              country: 'NG',
+              status: 'Active',
+              registeredAt: new Date(BASE_TIME),
+              updatedAt: new Date(BASE_TIME + row.bucket * 1000),
+            })),
+          });
+          const expected = [...rows]
+            .sort((a, b) => a.bucket - b.bucket || a.address.localeCompare(b.address))
+            .map((row) => row.address);
+          if (order === 'desc') expected.reverse();
+
+          const seen: string[] = [];
+          let cursor: string | null | undefined;
+          let page = 0;
+          do {
+            const params = new URLSearchParams({
+              q: 'Syncprop',
+              sort: 'updated',
+              order,
+              limit: String(limit),
+            });
+            if (cursor) params.set('cursor', cursor);
+            request += 1;
+            const response = await app.inject({
+              method: 'GET',
+              url: `/providers?${params}`,
+              headers: { 'x-forwarded-for': `10.3.${(request >>> 8) & 255}.${request & 255}` },
+            });
+            expect(response.statusCode).toBe(200);
+            const body = response.json() as {
+              nextCursor?: string | null;
+              providers: { address: string }[];
+            };
+            seen.push(...body.providers.map((provider) => provider.address));
+            cursor = body.nextCursor;
+            page += 1;
+            expect(page).toBeLessThanOrEqual(rows.length + 1);
+          } while (cursor);
+
+          expect(seen).toEqual(expected);
+        },
+      ),
+      { numRuns: 12 },
+    );
+  }, 30_000);
+});
+
 describe('provider cursor pagination properties (#237)', () => {
   const SORT_PREFIX = 'GSORTPROP';
 

@@ -30,7 +30,7 @@ import { serialiseProviderDetail, openVoucherCounts } from '../lib/providers.js'
 import { formatServicePrice, type ScheduledPriceRow } from '../lib/services.js';
 
 /** The orderings `GET /providers` can page through (#237). */
-const PROVIDER_SORTS = ['name', 'registered', 'country'] as const;
+const PROVIDER_SORTS = ['name', 'registered', 'country', 'updated'] as const;
 type ProviderSort = (typeof PROVIDER_SORTS)[number];
 type SortDirection = 'asc' | 'desc';
 
@@ -41,6 +41,8 @@ const listQuery = z.object({
   // A clinic is listed only when it has this service active: a code the
   // clinic paused or removed is not an offering (#238).
   serviceCode: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
+  // Incremental sync (#234): only clinics written at or after this instant.
+  updatedSince: z.string().max(64).datetime({ offset: true }).optional(),
   sort: z.enum(PROVIDER_SORTS).default('registered'),
   order: z.enum(['asc', 'desc']).optional(),
   cursor: cursorParam,
@@ -77,6 +79,8 @@ const PROVIDER_FIELDS = [
   'capacity',
   'openVouchers',
   'services',
+  // When the indexer last wrote this clinic: the watermark for `updatedSince` (#234).
+  'updatedAt',
 ] as const;
 
 /** Every voucher status, in the order the contract moves through them. */
@@ -92,7 +96,8 @@ const VOUCHER_STATUSES = [
 /**
  * The directory columns every page needs, whatever was asked for (#321):
  * `registeredAt` and `address` are the keyset cursor, and the row cannot be
- * paged or keyed without them.
+ * paged or keyed without them. `sort=updated` adds `updatedAt`, its keyset
+ * (#234), in `providerSelect()`.
  */
 const PROVIDER_ALWAYS = ['address', 'registeredAt'] as const;
 
@@ -117,9 +122,11 @@ const PROVIDER_DERIVED: Record<string, readonly string[]> = {
  * column this cuts out of a request that does not want it, which is the whole
  * reason a clinic list asking for hours and a phone number asked for them.
  */
-function providerSelect(fieldSet: readonly string[] | null) {
+function providerSelect(fieldSet: readonly string[] | null, sort?: ProviderSort) {
   return {
     ...columnSelect(fieldSet, PROVIDER_FIELDS, PROVIDER_ALWAYS, PROVIDER_DERIVED),
+    // The keyset of `sort=updated` (#234), whatever the fieldset carries.
+    ...(sort === 'updated' ? { updatedAt: true } : {}),
     ...(includesField(fieldSet, 'services')
       ? {
           services: {
@@ -155,6 +162,8 @@ type DirectoryRow = {
   status: string;
   statusReason?: number | null;
   registeredAt: Date;
+  /** Absent on a page whose fieldset left it out, unless `sort=updated` (#234). */
+  updatedAt?: Date;
   metadata: string | null;
   /** Absent on a page whose fieldset left the metadata status out (#271). */
   metadataStatus?: string | null;
@@ -191,6 +200,9 @@ function formatProvider(p: DirectoryRow, openVouchers: number, now: Date) {
       label: s.label,
       ...formatServicePrice(s, now),
     })),
+    // #234: the last write to the clinic row, so a mirror knows which
+    // `updatedSince` to ask with next.
+    updatedAt: p.updatedAt,
   };
 }
 
@@ -278,9 +290,19 @@ const clinicServicesQuery = z.object({
   order: z.enum(CLINIC_SERVICE_FILTERS.order).default('asc'),
 });
 
-/** The default direction matches the route's historical newest-first order. */
+/**
+ * The default direction matches the route's historical newest-first order;
+ * `updated` is a sync walk and reads oldest change first (#234).
+ */
 function directionOf(sort: ProviderSort, order: SortDirection | undefined): SortDirection {
   return order ?? (sort === 'registered' ? 'desc' : 'asc');
+}
+
+/** The timestamp column behind a date sort, or null for a text sort. */
+function dateColumnOf(sort: ProviderSort): 'registeredAt' | 'updatedAt' | null {
+  if (sort === 'registered') return 'registeredAt';
+  if (sort === 'updated') return 'updatedAt';
+  return null;
 }
 
 /** The keyset order for a provider page, always unique on `address`. */
@@ -291,12 +313,16 @@ function providerOrderBy(
   const direction = order;
   if (sort === 'name') return [{ name: direction }, { address: direction }];
   if (sort === 'country') return [{ country: direction }, { address: direction }];
+  if (sort === 'updated') return [{ updatedAt: direction }, { address: direction }];
   return [{ registeredAt: direction }, { address: direction }];
 }
 
 /** The column value a cursor stores for this ordering. */
 function sortKeyOf(row: DirectoryRow, sort: ProviderSort): string | Date {
-  return sort === 'registered' ? row.registeredAt : row[sort];
+  if (sort === 'registered') return row.registeredAt;
+  // `providerSelect(fieldSet, 'updated')` always reads the keyset column.
+  if (sort === 'updated') return row.updatedAt!;
+  return sort === 'name' ? row.name : row.country;
 }
 
 /**
@@ -311,8 +337,9 @@ function providerKeyset(
   address: string,
 ): Prisma.ProviderWhereInput {
   const comparison = order === 'asc' ? 'gt' : 'lt';
-  const equality = sort === 'registered' ? new Date(value) : value;
-  const column = sort === 'registered' ? 'registeredAt' : sort;
+  const dateColumn = dateColumnOf(sort);
+  const equality = dateColumn ? new Date(value) : value;
+  const column = dateColumn ?? sort;
   return {
     OR: [
       { [column]: { [comparison]: equality } },
@@ -343,9 +370,11 @@ export function providerRoutes(app: FastifyInstance): void {
       schema: {
         summary: 'List clinics, optionally filtered by service and sortable',
         description:
-          'Filters: `status`, `country`, `q` (name contains, case-insensitive) and ' +
-          '`serviceCode` (clinics with that service active). Sorts by `sort=name`, ' +
-          '`registered` (default) or `country`, with `order=asc` or `desc` ' +
+          'Filters: `status`, `country`, `q` (name contains, case-insensitive), ' +
+          '`serviceCode` (clinics with that service active) and `updatedSince` ' +
+          '(ISO 8601, inclusive: clinics written at or after it). Sorts by `sort=name`, ' +
+          '`registered` (default), `country` or `updated` (last write, for ' +
+          'incremental sync), with `order=asc` or `desc` ' +
           '(default: `desc` for `registered`, `asc` otherwise). The sort and ' +
           'order are encoded in `nextCursor`; a cursor from another ordering is ' +
           '`400 invalid_cursor`.',
@@ -362,6 +391,7 @@ export function providerRoutes(app: FastifyInstance): void {
         country,
         q,
         serviceCode,
+        updatedSince,
         sort,
         cursor,
         limit,
@@ -379,6 +409,9 @@ export function providerRoutes(app: FastifyInstance): void {
         ...(serviceCode === undefined
           ? {}
           : { services: { some: { code: serviceCode, active: true } } }),
+        // Inclusive, like the voucher filter: asking again with the newest
+        // `updatedAt` held cannot miss a write in that same millisecond (#234).
+        ...(updatedSince ? { updatedAt: { gte: new Date(updatedSince) } } : {}),
       } satisfies Prisma.ProviderWhereInput;
 
       const fieldSet = parseFields(fields, PROVIDER_FIELDS, 'GET /providers');
@@ -457,14 +490,14 @@ export function providerRoutes(app: FastifyInstance): void {
         }
         const value = sortCursor?.value ?? legacyCursor!.createdAt;
         const address = sortCursor?.id ?? legacyCursor!.id;
-        if (sort === 'registered' && Number.isNaN(new Date(value).getTime())) {
+        if (dateColumnOf(sort) && Number.isNaN(new Date(value).getTime())) {
           throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
         }
 
         const where = { ...filter, ...providerKeyset(sort, order, value, address) };
         const rows = (await prisma.provider.findMany({
           where,
-          select: providerSelect(fieldSet),
+          select: providerSelect(fieldSet, sort),
           orderBy: providerOrderBy(sort, order),
           take: limit + 1,
         })) as unknown as DirectoryRow[];
@@ -490,7 +523,7 @@ export function providerRoutes(app: FastifyInstance): void {
       const [rows, total] = await Promise.all([
         prisma.provider.findMany({
           where: filter,
-          select: providerSelect(fieldSet),
+          select: providerSelect(fieldSet, sort),
           orderBy: providerOrderBy(sort, order),
           take: limit + 1,
           skip: offset,

@@ -56,6 +56,8 @@ export type ProviderDetail = {
   status: string;
   statusReason: number | null;
   registeredAt: Date;
+  /** When the indexer last wrote the clinic: the `updatedSince` watermark (#234). */
+  updatedAt: Date;
   metadata: ProviderMetadata | null;
   /**
    * The metadata fetch state (#271): `pending` after a pointer is announced,
@@ -117,6 +119,7 @@ export function serialiseProviderDetail(
     status: string;
     statusReason: number | null;
     registeredAt: Date;
+    updatedAt: Date;
     metadata: string | null;
     metadataUri: string | null;
     metadataStatus: string | null;
@@ -151,6 +154,7 @@ export function serialiseProviderDetail(
         ...formatServicePrice(s, now),
         active: s.active,
       })),
+    updatedAt: p.updatedAt,
   };
 }
 

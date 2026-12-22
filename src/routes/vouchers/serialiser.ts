@@ -31,6 +31,8 @@ export type Row = {
   disputeOutcome: string | null;
   settledNet: string | null;
   settledFee: string | null;
+  /** Absent on a page whose fieldset left it out, unless `sort=updated` (#234). */
+  updatedAt?: Date;
   providerAddress: string;
   /** Absent on a page whose fieldset left `provider` out (#321). */
   provider?: { name: string; country: string };
@@ -83,6 +85,9 @@ export function serialise(v: Row, labels: Map<string, string>, match: VoucherMat
     disputeOutcome: v.disputeOutcome,
     settledNet: v.settledNet,
     settledFee: v.settledFee,
+    // The last write to this row, so a mirror knows which `updatedSince` to
+    // ask with next (#234).
+    updatedAt: v.updatedAt,
     // Convenience flags so the UI does not re-derive the state machine.
     refundableAt: refundable,
     isSettleable: isSettleable(v),
