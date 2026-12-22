@@ -31,6 +31,43 @@ The service remains read-only and must not add patient-identifying data during
 a version transition. Amounts remain base-unit decimal strings: changing them
 to JavaScript numbers is a breaking precision loss, not a formatting change.
 
+## Optional fields and absent values
+
+Every JSON response follows one rule, so a client never has to guess what a
+missing key means:
+
+- **A field that belongs to the response shape is always present.** When there
+  is no value — not yet set, not applicable to this record, or unknown — its
+  value is `null`. A key is never omitted because its value is absent. An
+  unsettled voucher carries `claimedAt: null`, and a receipt whose clinic is
+  not in the registry carries `provider.name: null`; the keys remain in the
+  JSON.
+- **A field is omitted only when the request or the response variant says it
+  does not exist.** `?fields=` returns only the named top-level keys.
+  `?include=receipt` and `?include=provider` add the embedded object only when
+  requested. `total` is present only with `?count=true` on `/vouchers`,
+  `/providers`, `/receipts` and `/services`. `/providers?near=...&radiusKm=...`
+  adds `distanceKm` and has no cursor, so `nextCursor` is omitted there.
+  `beneficiaryRef` is omitted from the clinic view of `/receipts` and from
+  single-receipt responses, because it is not part of that response shape.
+  Fields that describe one pagination mode, such as `offset` and `totalSpend`
+  on `/receipts`, are omitted on cursor pages. The error envelope's `details`
+  key appears only when there are structured details to attach.
+- **`nextCursor` is always present on the keyed list routes.** On `/vouchers`,
+  `/providers`, `/receipts` and `/sponsors` it is a string when another page
+  exists and `null` on the last page, in both offset and cursor modes.
+
+Null is used for an absent value rather than omitting the key because adding
+`nextCursor: null` to a last offset page is a backward-compatible response
+addition, while removing a key a client already reads is a breaking change
+under the versioning rules above. It also lets a client tell "no next page"
+(`nextCursor: null`) from "this ordering has no cursor" (key absent).
+`src/__tests__/optional-fields.test.ts` enforces both halves of the rule
+across the routes.
+
+Webhook delivery payloads are a separate documented contract; see
+[webhooks.md](webhooks.md).
+
 ## Changelog and OpenAPI contract
 
 Every externally visible change belongs under `Unreleased` in

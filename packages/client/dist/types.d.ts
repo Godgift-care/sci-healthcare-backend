@@ -497,12 +497,14 @@ export type ListProvidersParams = {
  * `total` and `offset` describe the offset page the route takes by default;
  * a `cursor` page carries `limit` and `nextCursor` alone, which is why those
  * two are optional and why `src/__tests__/client-contract.test.ts` records the
- * difference rather than pretending it away.
+ * difference rather than pretending it away. `nextCursor` itself is always
+ * present (see `docs/api-policy.md`): a string when another page exists, or
+ * `null` on the last page in either pagination mode.
  */
 export type ProvidersResponse = {
     total?: number;
     providers: Provider[];
-    nextCursor?: string | null;
+    nextCursor: string | null;
     limit?: number;
     offset?: number;
 };
@@ -526,7 +528,8 @@ export type ListVouchersParams = {
 export type VouchersResponse = {
     total?: number;
     vouchers: Voucher[];
-    nextCursor?: string | null;
+    /** Always present: a string when another page exists, `null` on the last page. */
+    nextCursor: string | null;
     limit?: number;
     offset?: number;
 };
@@ -559,7 +562,8 @@ export type ReceiptsResponse = {
     totalSpend?: string;
     totalSpendDisplay?: string;
     receipts: Receipt[];
-    nextCursor?: string | null;
+    /** Always present: a string when another page exists, `null` on the last page. */
+    nextCursor: string | null;
     limit?: number;
     offset?: number;
 };

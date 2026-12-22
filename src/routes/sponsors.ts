@@ -117,7 +117,9 @@ export function sponsorRoutes(app: FastifyInstance): void {
       const hasNext = sponsors.length > limit;
       const page = hasNext ? sponsors.slice(0, limit) : sponsors;
       const last = page[page.length - 1];
-      const nextCursor = hasNext && last ? encodeCursor(last.firstSeenAt, last.address) : undefined;
+      // Always present on the last offset page too: an absent value is null
+      // under the API field-presence policy, never an omitted key.
+      const nextCursor = hasNext && last ? encodeCursor(last.firstSeenAt, last.address) : null;
 
       return { total, limit, offset, nextCursor, sponsors: project(page) };
     },
