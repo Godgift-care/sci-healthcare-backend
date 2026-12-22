@@ -43,6 +43,8 @@ describe('isPrivateAddress', () => {
     '203.0.113.1',
     '100.127.255.255',
     '::127.0.0.1',
+    'fe80::1%eth0',
+    '::1%lo',
   ])('refuses %s', (address) => {
     expect(isPrivateAddress(address)).toBe(true);
   });
@@ -54,6 +56,7 @@ describe('isPrivateAddress', () => {
     '172.32.0.1',
     '2606:4700:4700::1111',
     '::ffff:8.8.8.8',
+    '2001:db8::1%eth0',
   ])('allows %s', (address) => {
     expect(isPrivateAddress(address)).toBe(false);
   });

@@ -345,6 +345,7 @@ describe('metadata helpers', () => {
     );
     expect(() => metadataFetchUrl('ipfs://QmCid', 'not a url')).toThrow('valid URL');
     expect(() => metadataFetchUrl('ipfs://QmCid', 'ftp://gw.example')).toThrow('http(s)');
+    expect(() => metadataFetchUrl('ipfs://ipfs', 'https://gw.example')).toThrow('CID');
   });
 
   it('maps unsolicited 304s, bad redirects and body-stream failures', async () => {
@@ -411,6 +412,36 @@ describe('metadata helpers', () => {
         fetchImpl: broken,
       }),
     ).rejects.toThrow('socket gone');
+  });
+
+  it('maps fetch rejection names to timeout or fetch_failed', async () => {
+    for (const [name, code] of [
+      ['TimeoutError', 'timeout'],
+      ['AbortError', 'timeout'],
+      ['TypeError', 'fetch_failed'],
+    ] as const) {
+      const failing = vi.fn(async () => {
+        throw new DOMException('failed', name);
+      }) as unknown as typeof fetch;
+      await expect(
+        fetchProviderMetadata('http://example.test/doc.json', {
+          allowPrivate: true,
+          fetchImpl: failing,
+        }),
+      ).rejects.toMatchObject({ code });
+    }
+  });
+
+  it('keeps the conditional ETag on a 304 without an ETag header', async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response(null, { status: 304 }),
+    ) as unknown as typeof fetch;
+    const result = await fetchProviderMetadata('http://example.test/doc.json', {
+      allowPrivate: true,
+      fetchImpl,
+      ifNoneMatch: '"v1"',
+    });
+    expect(result).toEqual({ metadata: null, etag: '"v1"', notModified: true });
   });
 });
 

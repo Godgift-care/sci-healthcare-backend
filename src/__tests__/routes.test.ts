@@ -4275,4 +4275,26 @@ describe('GET /stats/services', () => {
       expect(s).toHaveProperty('value');
     }
   });
+
+  it('rejects a limit outside 1 to 100', async () => {
+    for (const limit of ['0', '101', 'abc']) {
+      const { status, body } = await get(`/stats/services?limit=${limit}`);
+      expect(status).toBe(400);
+      expect(body.error).toBe('invalid_limit');
+    }
+  });
+});
+
+describe('GET /services/:code', () => {
+  it('rejects a malformed service code', async () => {
+    const { status, body } = await get('/services/abc');
+    expect(status).toBe(400);
+    expect(body.error).toBe('invalid_code');
+  });
+
+  it('404s an unknown service code', async () => {
+    const { status, body } = await get('/services/99999');
+    expect(status).toBe(404);
+    expect(body.error).toBe('service_not_found');
+  });
 });
