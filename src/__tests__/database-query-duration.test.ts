@@ -20,9 +20,17 @@ describe('database query duration metrics (#218)', () => {
     expect(result[0]?.beneficiaryRef).toBe(sensitive);
     expect(warning).not.toHaveBeenCalled();
     const metric = await databaseQueryDuration.get();
-    expect(metric.labelNames).toEqual(['model', 'operation']);
+    // prom-client's `.get()` does not expose the metric's configured label
+    // names, so assert them from the labels the recorded samples carry. A
+    // histogram's bucket samples carry the structural `le` label, which is not
+    // a query value; the dimensional labels are what must stay model/operation.
+    const labelKeys = new Set(metric.values.flatMap((v) => Object.keys(v.labels)));
+    labelKeys.delete('le');
+    expect([...labelKeys].sort()).toEqual(['model', 'operation']);
     expect(JSON.stringify(metric.values)).not.toContain(sensitive);
-    expect(metric.values.some((v) => v.labels.model === 'Voucher' && v.labels.operation === 'findMany')).toBe(true);
+    expect(
+      metric.values.some((v) => v.labels.model === 'Voucher' && v.labels.operation === 'findMany'),
+    ).toBe(true);
   });
 
   it('warns for a deliberately slow query without logging arguments or beneficiary references', async () => {
@@ -30,7 +38,14 @@ describe('database query duration metrics (#218)', () => {
     const warning = vi.fn();
     const clock = vi.fn().mockReturnValueOnce(0).mockReturnValueOnce(750);
     await expect(
-      observeDatabaseQuery('Voucher', 'findFirst', async () => ({ beneficiaryRef: sensitive }), 500, warning, clock),
+      observeDatabaseQuery(
+        'Voucher',
+        'findFirst',
+        async () => ({ beneficiaryRef: sensitive }),
+        500,
+        warning,
+        clock,
+      ),
     ).resolves.toEqual({ beneficiaryRef: sensitive });
     expect(warning).toHaveBeenCalledExactlyOnceWith({
       model: 'Voucher',
@@ -44,9 +59,16 @@ describe('database query duration metrics (#218)', () => {
     const warning = vi.fn();
     const clock = vi.fn().mockReturnValueOnce(0).mockReturnValueOnce(900);
     await expect(
-      observeDatabaseQuery('Voucher', 'findFirst', async () => {
-        throw new Error('beneficiaryRef=secret');
-      }, 500, warning, clock),
+      observeDatabaseQuery(
+        'Voucher',
+        'findFirst',
+        async () => {
+          throw new Error('beneficiaryRef=secret');
+        },
+        500,
+        warning,
+        clock,
+      ),
     ).rejects.toThrow('beneficiaryRef=secret');
     expect(warning).not.toHaveBeenCalled();
   });
