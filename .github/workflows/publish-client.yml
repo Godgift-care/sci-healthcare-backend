@@ -1,0 +1,58 @@
+name: Publish @sci-healthcare/client
+
+# A client-v* tag publishes the typed client package. Publishing uses npm
+# trusted publishing (OIDC): the workflow requests `id-token: write`, stores
+# no long-lived token secret, and npm attaches provenance from this GitHub run.
+# The package must have a trusted publisher configured for this repository and
+# workflow on npmjs.com before the first tag is pushed.
+
+on:
+  push:
+    tags:
+      - 'client-v*'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: build and publish to npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Trusted publishing needs npm 11.5.1 or newer; Node 22 bundles npm 10.
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.5.1
+
+      - name: Check the tag matches the package version
+        run: |
+          version="$(node -p "require('./packages/client/package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "client-v${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package version client-v${version}"
+            exit 1
+          fi
+
+      - name: Build the package
+        run: npm run client:build
+
+      - name: Check the packed contents
+        working-directory: packages/client
+        run: npm pack --dry-run
+
+      - name: Check package metadata and exports
+        run: npm run client:publint
+
+      - name: Publish with provenance
+        working-directory: packages/client
+        run: npm publish --provenance --access public

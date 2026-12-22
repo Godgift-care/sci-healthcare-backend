@@ -2271,6 +2271,44 @@ describe('GET /vouchers', () => {
     ).toBe(400);
     expect((await get('/vouchers?minAmount=20000000&maxAmount=10000000')).status).toBe(400);
   });
+
+  it('filters by service code alone and combines it with other filters (#231)', async () => {
+    const alone = await get('/vouchers?serviceCode=101&count=true');
+    expect(alone.status).toBe(200);
+    expect(alone.body.total).toBe(2);
+    expect(alone.body.vouchers.map((v: { id: string }) => v.id)).toEqual(['4', '1']);
+
+    const combined = await get(`/vouchers?provider=${CLINIC}&serviceCode=101&status=Attested`);
+    expect(combined.status).toBe(200);
+    expect(combined.body.vouchers.map((v: { id: string }) => v.id)).toEqual(['4']);
+
+    const zero = await get('/vouchers?serviceCode=0&count=true');
+    expect(zero.status).toBe(200);
+    expect(zero.body.total).toBe(0);
+  });
+
+  it('keeps the service code filter across cursor pages (#231)', async () => {
+    const first = await get(`/vouchers?funder=${FUNDER}&serviceCode=101&limit=1&count=true`);
+    expect(first.status).toBe(200);
+    expect(first.body.total).toBe(2);
+    expect(first.body.vouchers.map((v: { id: string }) => v.id)).toEqual(['4']);
+    expect(first.body.nextCursor).toBeTruthy();
+
+    const second = await get(
+      `/vouchers?funder=${FUNDER}&serviceCode=101&limit=1&cursor=${encodeURIComponent(first.body.nextCursor)}`,
+    );
+    expect(second.status).toBe(200);
+    expect(second.body.vouchers.map((v: { id: string }) => v.id)).toEqual(['1']);
+    expect(second.body.nextCursor).toBeNull();
+  });
+
+  it('rejects a non-numeric service code (#231)', async () => {
+    for (const value of ['abc', '1.5', '-1', '', '999999999999999999999']) {
+      const { status, body } = await get(`/vouchers?serviceCode=${encodeURIComponent(value)}`);
+      expect(status, value).toBe(400);
+      expect(body.error, value).toBe('invalid_query');
+    }
+  });
 });
 
 describe('GET /vouchers sort', () => {
@@ -2444,6 +2482,20 @@ describe('GET /vouchers.csv', () => {
 
     const byProvider = parseCsv((await getCsv(`/vouchers.csv?provider=${SECOND_CLINIC}`)).body);
     expect(byProvider).toHaveLength(1); // header only, nothing for this clinic
+
+    const byService = parseCsv(
+      (await getCsv('/vouchers.csv?funder=' + FUNDER + '&serviceCode=101')).body,
+    );
+    expect(
+      byService
+        .slice(1)
+        .map((r) => r[0])
+        .sort(),
+    ).toEqual(['1', '4']);
+
+    const invalid = await getCsv('/vouchers.csv?serviceCode=not-a-code');
+    expect(invalid.status).toBe(400);
+    expect(invalid.json()).toMatchObject({ error: 'invalid_query' });
   });
 
   it('escapes commas, quotes and line breaks in cells', async () => {

@@ -4,6 +4,19 @@
   "description": "Typed TypeScript client for the SCI Healthcare indexer and API",
   "license": "Apache-2.0",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Godgift-care/sci-healthcare-backend.git",
+    "directory": "packages/client"
+  },
+  "homepage": "https://github.com/Godgift-care/sci-healthcare-backend/tree/main/packages/client#readme",
+  "bugs": {
+    "url": "https://github.com/Godgift-care/sci-healthcare-backend/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "bin": {
     "sci": "./dist/cli.js"
   },
@@ -16,14 +29,16 @@
       "import": "./dist/index.js",
       "require": "./dist/cjs/index.js",
       "default": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "openapi.json",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "node scripts/build.mjs",
+    "prepack": "npm run build"
   }
 }

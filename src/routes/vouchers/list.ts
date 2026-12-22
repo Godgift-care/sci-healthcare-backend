@@ -26,7 +26,10 @@ export function registerVoucherList(app: FastifyInstance): void {
       schema: {
         summary: 'List vouchers, optionally embedding their receipt and clinic',
         description:
-          'Accepts ?include=receipt,provider. `receipt` embeds the same object ' +
+          'Filters: `funder`, `provider`, `beneficiaryRef`, `status`, ' +
+          '`serviceCode` (non-negative integer), `createdFrom`, `createdTo`, ' +
+          '`minAmount` and `maxAmount`; at least one is required. Accepts ' +
+          '?include=receipt,provider. `receipt` embeds the same object ' +
           'GET /receipts/{voucherId} serves (null before settlement); ' +
           '`provider` embeds the full clinic record GET /providers/{address} ' +
           'serves in place of the address/name/country summary. Both are read ' +
@@ -43,6 +46,7 @@ export function registerVoucherList(app: FastifyInstance): void {
         funder,
         provider,
         beneficiaryRef,
+        serviceCode,
         status,
         createdFrom,
         createdTo,
@@ -67,6 +71,7 @@ export function registerVoucherList(app: FastifyInstance): void {
         !funder &&
         !provider &&
         !beneficiaryRef &&
+        serviceCode === undefined &&
         !status &&
         !createdFrom &&
         !createdTo &&
@@ -76,7 +81,7 @@ export function registerVoucherList(app: FastifyInstance): void {
         throw new ApiError(
           400,
           'filter_required',
-          'Provide at least one of: funder, provider, beneficiaryRef, status, createdFrom, createdTo, minAmount, maxAmount',
+          'Provide at least one of: funder, provider, beneficiaryRef, serviceCode, status, createdFrom, createdTo, minAmount, maxAmount',
         );
       }
 
@@ -84,6 +89,7 @@ export function registerVoucherList(app: FastifyInstance): void {
         ...(funder ? { funder } : {}),
         ...(provider ? { providerAddress: provider } : {}),
         ...(beneficiaryRef ? { beneficiaryRef } : {}),
+        ...(serviceCode !== undefined ? { serviceCode } : {}),
         ...(status ? { status: { in: status } } : {}),
         ...(createdFrom || createdTo
           ? {
