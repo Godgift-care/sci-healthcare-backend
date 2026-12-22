@@ -22,7 +22,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
+  await prisma.voucher.deleteMany();
   await prisma.provider.upsert({
     where: { address: PROPERTY_PROVIDER },
     create: {
@@ -54,7 +54,7 @@ describe('cursor pagination properties (#146)', () => {
         fc.array(fc.integer({ min: 0, max: 4 }), { minLength: 1, maxLength: 16 }),
         fc.integer({ min: 1, max: 7 }),
         async (timestampBuckets, limit) => {
-          await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
+          await prisma.voucher.deleteMany();
           await prisma.voucher.createMany({
             data: timestampBuckets.map((bucket, index) => {
               const id = String(index + 1);

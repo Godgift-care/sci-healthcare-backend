@@ -16,7 +16,15 @@ export default defineConfig({
       // show which handlers and routes the suite misses (issue #65).
       all: true,
       include: ['src/**/*.ts'],
-      exclude: ['src/__tests__/**'],
+      // CLI entry points and operator scripts are exercised as spawned child
+      // processes by scripts.test.ts; in-process V8 coverage cannot see them.
+      exclude: [
+        'src/__tests__/**',
+        'src/index.ts',
+        'src/api.ts',
+        'src/worker.ts',
+        'src/scripts/**',
+      ],
       reporter: ['text'],
       // Thresholds are today's measured values (issue #65): 88.52/88.48/
       // 90.30/88.52 for statements/branches/functions/lines across the

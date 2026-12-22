@@ -7,7 +7,7 @@ import { prisma } from '../db.js';
 import { env } from '../env.js';
 import { registry } from '../lib/metrics.js';
 import { server } from '../stellar/client.js';
-import { retryFailed } from '../stellar/failed.js';
+import { listFailed, retryFailed, showFailed } from '../stellar/failed.js';
 import { Indexer } from '../stellar/indexer.js';
 import { collectEvents } from '../stellar/paging.js';
 
@@ -181,6 +181,18 @@ describe('failed events', () => {
     expect(row.attempts).toBe(2);
     expect(row.error).toBe('still broken');
   });
+
+  it('lists unresolved failures and shows one decoded failure', async () => {
+    stub([failing()]);
+    await new Indexer(fakeLog()).tick();
+
+    expect((await listFailed()).map((row) => row.id)).toEqual(['bad-1']);
+    expect((await showFailed('bad-1'))?.id).toBe('bad-1');
+    expect(await showFailed('missing')).toBeNull();
+
+    await prisma.failedEvent.update({ where: { id: 'bad-1' }, data: { resolvedAt: new Date() } });
+    expect(await showFailed('bad-1')).toBeNull();
+  });
 });
 
 describe('http', () => {
@@ -252,10 +264,10 @@ describe('http', () => {
     expect((await before('events_applied_total')).join('|')).not.toBe(applied0);
     expect((await before('events_skipped_total')).join('|')).not.toBe(skipped0);
     expect(await registry.getSingleMetricAsString('events_applied_total')).toContain(
-      'events_applied_total{name="provider_registered"}',
+      'events_applied_total{contract="registry",name="provider_registered"}',
     );
     expect(await registry.getSingleMetricAsString('events_skipped_total')).toContain(
-      'events_skipped_total{name="provider_status_changed"}',
+      'events_skipped_total{contract="registry",name="provider_status_changed"}',
     );
   });
 });
