@@ -45,9 +45,16 @@ describe('buildDatabaseUrl', () => {
     const parsed = new URL(result);
     expect(parsed.searchParams.get('connection_limit')).toBe('5');
     expect(parsed.searchParams.get('statement_timeout')).toBe('10000');
+    expect(parsed.searchParams.get('pgbouncer')).toBe('true');
     expect(parsed.protocol).toBe('postgresql:');
     expect(parsed.host).toBe('localhost:5432');
     expect(parsed.pathname).toBe('/sci_healthcare');
+  });
+
+  it('can opt out of PgBouncer compatibility for a direct connection', () => {
+    const raw = 'postgresql://sci:sci@localhost:5432/sci_healthcare';
+    const parsed = new URL(buildDatabaseUrl(raw, { pgbouncer: false }));
+    expect(parsed.searchParams.get('pgbouncer')).toBeNull();
   });
 
   it('preserves existing query parameters on a Postgres URL', () => {
@@ -89,9 +96,9 @@ describe('buildDatabaseUrl', () => {
     }
   });
 
-  it('returns raw URL unchanged when no options are provided', () => {
+  it('enables PgBouncer transaction-mode compatibility by default when no options are provided', () => {
     const raw = 'postgresql://sci:sci@localhost:5432/sci_healthcare';
-    expect(buildDatabaseUrl(raw)).toBe(raw);
-    expect(buildDatabaseUrl(raw, {})).toBe(raw);
+    expect(new URL(buildDatabaseUrl(raw)).searchParams.get('pgbouncer')).toBe('true');
+    expect(new URL(buildDatabaseUrl(raw, {})).searchParams.get('pgbouncer')).toBe('true');
   });
 });

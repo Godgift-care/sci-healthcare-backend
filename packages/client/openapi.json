@@ -3614,6 +3614,129 @@
         }
       }
     },
+    "/v1/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every indexed contract event for one 64-hex transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is 400 `invalid_query`.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "0000000000000000000-0000000000",
+                      "contract": "voucher",
+                      "name": "voucher_created",
+                      "ledger": 4465529,
+                      "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "closedAt": "2026-09-02T10:00:00.000Z",
+                      "data": {
+                        "voucher_id": "1",
+                        "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "The hash is not 64 hexadecimal characters (`error: invalid_query`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/receipts": {
       "get": {
         "responses": {
@@ -5168,6 +5291,738 @@
               }
             },
             "description": "`error: stream_full` when the process already holds `SSE_MAX_CONNECTIONS` streams (64 by default). The number in the message is that configured limit. Reconnect shortly, or read the current state from the JSON routes."
+          }
+        }
+      }
+    },
+    "/v1/webhooks/subscriptions": {
+      "get": {
+        "summary": "List webhook subscriptions",
+        "description": "Lists the webhook subscriptions configured for the management UI. A disabled subscription is returned too unless `active=false` or `active=true` filters it. Secrets are write-only: each row reports `hasSecret` rather than the key.",
+        "responses": {
+          "200": {
+            "description": "Webhook subscriptions configured for the management UI, newest first. Secrets are write-only; `hasSecret` says whether one is set.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "total": 1,
+                  "limit": 50,
+                  "offset": 0,
+                  "subscriptions": [
+                    {
+                      "id": "0b6f1e0a-2c4d-4e6f-8a90-123456789abc",
+                      "url": "https://clinic.example/hooks",
+                      "events": [
+                        "voucher_settled"
+                      ],
+                      "provider": null,
+                      "active": true,
+                      "hasSecret": true,
+                      "createdAt": "2026-12-22T10:00:00.000Z",
+                      "updatedAt": "2026-12-22T10:00:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters",
+                  "details": [
+                    {
+                      "origin": "number",
+                      "code": "too_small",
+                      "minimum": 1,
+                      "inclusive": true,
+                      "path": [
+                        "limit"
+                      ],
+                      "message": "Too small: expected number to be >=1"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` for a filter outside its range or an unknown `include`/`fields`, `filter_required` when the page would walk the whole read model, or `invalid_cursor` for a `cursor` this route did not issue."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a webhook subscription",
+        "description": "Creates a webhook subscription. The URL must be unique; a per-subscription `secret` signs deliveries to that URL, and omitting it uses the deployment `WEBHOOK_SECRETS` / `WEBHOOK_SECRET`. `events: null` (or omitted) receives all events.",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "0b6f1e0a-2c4d-4e6f-8a90-123456789abc",
+                  "url": "https://clinic.example/hooks",
+                  "events": [
+                    "voucher_settled"
+                  ],
+                  "provider": null,
+                  "active": true,
+                  "hasSecret": true,
+                  "createdAt": "2026-12-22T10:00:00.000Z",
+                  "updatedAt": "2026-12-22T10:00:00.000Z"
+                }
+              }
+            },
+            "description": "The newly created webhook subscription. The per-subscription secret is never returned; `hasSecret` reports whether one is set."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "Invalid webhook subscription"
+                }
+              }
+            },
+            "description": "Body validation failed (`error: bad_request`), for example a non-http(s) URL or a secret shorter than 16 characters."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_subscription_exists",
+                  "message": "A webhook subscription already exists for this URL"
+                }
+              }
+            },
+            "description": "A subscription already exists for this URL (`error: webhook_subscription_exists`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/subscriptions/{id}": {
+      "get": {
+        "summary": "Get one webhook subscription",
+        "description": "Returns one subscription by id, or 404 `webhook_subscription_not_found`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One webhook subscription by id. The secret is never included.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "0b6f1e0a-2c4d-4e6f-8a90-123456789abc",
+                  "url": "https://clinic.example/hooks",
+                  "events": [
+                    "voucher_settled"
+                  ],
+                  "provider": null,
+                  "active": true,
+                  "hasSecret": true,
+                  "createdAt": "2026-12-22T10:00:00.000Z",
+                  "updatedAt": "2026-12-22T10:00:00.000Z"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_subscription_not_found",
+                  "message": "Webhook subscription not found"
+                }
+              }
+            },
+            "description": "No subscription has this id (`error: webhook_subscription_not_found`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update a webhook subscription",
+        "description": "Partially updates a subscription. Omitted fields stay unchanged; send `null` for `secret`, `events` or `provider` to clear the field. A duplicate URL is 409.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The updated webhook subscription after a partial update. Omitted fields stay unchanged.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "0b6f1e0a-2c4d-4e6f-8a90-123456789abc",
+                  "url": "https://clinic.example/hooks",
+                  "events": [
+                    "voucher_settled"
+                  ],
+                  "provider": null,
+                  "active": false,
+                  "hasSecret": true,
+                  "createdAt": "2026-12-22T10:00:00.000Z",
+                  "updatedAt": "2026-12-22T11:00:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "Invalid webhook subscription update"
+                }
+              }
+            },
+            "description": "Body validation failed (`error: bad_request`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_subscription_not_found",
+                  "message": "Webhook subscription not found"
+                }
+              }
+            },
+            "description": "No subscription has this id (`error: webhook_subscription_not_found`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_subscription_exists",
+                  "message": "A webhook subscription already exists for this URL"
+                }
+              }
+            },
+            "description": "A subscription already exists for this URL (`error: webhook_subscription_exists`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a webhook subscription",
+        "description": "Deletes the subscription and returns the deleted row with `deleted: true`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The deleted webhook subscription, with `deleted: true`.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "0b6f1e0a-2c4d-4e6f-8a90-123456789abc",
+                  "url": "https://clinic.example/hooks",
+                  "events": [
+                    "voucher_settled"
+                  ],
+                  "provider": null,
+                  "active": true,
+                  "hasSecret": true,
+                  "createdAt": "2026-12-22T10:00:00.000Z",
+                  "updatedAt": "2026-12-22T10:00:00.000Z",
+                  "deleted": true
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_subscription_not_found",
+                  "message": "Webhook subscription not found"
+                }
+              }
+            },
+            "description": "No subscription has this id (`error: webhook_subscription_not_found`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/test": {
+      "post": {
+        "summary": "Send a sample webhook event",
+        "description": "Posts a signed sample event (`ping` by default) to the given URL using the same signature and delivery headers as a real delivery, so an integrator can verify signature handling before going live. Private and loopback destinations are refused unless WEBHOOK_ALLOW_PRIVATE=true. The response reports what the receiver answered.",
+        "responses": {
+          "200": {
+            "description": "Result of the test delivery: `ok`/`delivered` reflect a 2xx answer, `status` is the receiver HTTP status (or null on a network failure), and `deliveryId` is the `x-sci-delivery` header sent.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "ok": true,
+                  "delivered": true,
+                  "status": 204,
+                  "latencyMs": 42,
+                  "deliveryId": "9d1e5b02-4b4f-4f3e-9a7e-2f3c1a8b6d10",
+                  "event": "ping",
+                  "url": "https://clinic.example/hooks",
+                  "error": null
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_url",
+                  "message": "Webhook URL is not allowed: refusing 127.0.0.1"
+                }
+              }
+            },
+            "description": "The URL is invalid or resolves to a private/loopback destination (`error: bad_request` or `error: invalid_url`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
           }
         }
       }
@@ -8756,6 +9611,129 @@
         }
       }
     },
+    "/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every indexed contract event for one 64-hex transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is 400 `invalid_query`.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "0000000000000000000-0000000000",
+                      "contract": "voucher",
+                      "name": "voucher_created",
+                      "ledger": 4465529,
+                      "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "closedAt": "2026-09-02T10:00:00.000Z",
+                      "data": {
+                        "voucher_id": "1",
+                        "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "The hash is not 64 hexadecimal characters (`error: invalid_query`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/receipts": {
       "get": {
         "responses": {
@@ -10310,6 +11288,738 @@
               }
             },
             "description": "`error: stream_full` when the process already holds `SSE_MAX_CONNECTIONS` streams (64 by default). The number in the message is that configured limit. Reconnect shortly, or read the current state from the JSON routes."
+          }
+        }
+      }
+    },
+    "/webhooks/subscriptions": {
+      "get": {
+        "summary": "List webhook subscriptions",
+        "description": "Lists the webhook subscriptions configured for the management UI. A disabled subscription is returned too unless `active=false` or `active=true` filters it. Secrets are write-only: each row reports `hasSecret` rather than the key.",
+        "responses": {
+          "200": {
+            "description": "Webhook subscriptions configured for the management UI, newest first. Secrets are write-only; `hasSecret` says whether one is set.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "total": 1,
+                  "limit": 50,
+                  "offset": 0,
+                  "subscriptions": [
+                    {
+                      "id": "0b6f1e0a-2c4d-4e6f-8a90-123456789abc",
+                      "url": "https://clinic.example/hooks",
+                      "events": [
+                        "voucher_settled"
+                      ],
+                      "provider": null,
+                      "active": true,
+                      "hasSecret": true,
+                      "createdAt": "2026-12-22T10:00:00.000Z",
+                      "updatedAt": "2026-12-22T10:00:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters",
+                  "details": [
+                    {
+                      "origin": "number",
+                      "code": "too_small",
+                      "minimum": 1,
+                      "inclusive": true,
+                      "path": [
+                        "limit"
+                      ],
+                      "message": "Too small: expected number to be >=1"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` for a filter outside its range or an unknown `include`/`fields`, `filter_required` when the page would walk the whole read model, or `invalid_cursor` for a `cursor` this route did not issue."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a webhook subscription",
+        "description": "Creates a webhook subscription. The URL must be unique; a per-subscription `secret` signs deliveries to that URL, and omitting it uses the deployment `WEBHOOK_SECRETS` / `WEBHOOK_SECRET`. `events: null` (or omitted) receives all events.",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "0b6f1e0a-2c4d-4e6f-8a90-123456789abc",
+                  "url": "https://clinic.example/hooks",
+                  "events": [
+                    "voucher_settled"
+                  ],
+                  "provider": null,
+                  "active": true,
+                  "hasSecret": true,
+                  "createdAt": "2026-12-22T10:00:00.000Z",
+                  "updatedAt": "2026-12-22T10:00:00.000Z"
+                }
+              }
+            },
+            "description": "The newly created webhook subscription. The per-subscription secret is never returned; `hasSecret` reports whether one is set."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "Invalid webhook subscription"
+                }
+              }
+            },
+            "description": "Body validation failed (`error: bad_request`), for example a non-http(s) URL or a secret shorter than 16 characters."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_subscription_exists",
+                  "message": "A webhook subscription already exists for this URL"
+                }
+              }
+            },
+            "description": "A subscription already exists for this URL (`error: webhook_subscription_exists`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhooks/subscriptions/{id}": {
+      "get": {
+        "summary": "Get one webhook subscription",
+        "description": "Returns one subscription by id, or 404 `webhook_subscription_not_found`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One webhook subscription by id. The secret is never included.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "0b6f1e0a-2c4d-4e6f-8a90-123456789abc",
+                  "url": "https://clinic.example/hooks",
+                  "events": [
+                    "voucher_settled"
+                  ],
+                  "provider": null,
+                  "active": true,
+                  "hasSecret": true,
+                  "createdAt": "2026-12-22T10:00:00.000Z",
+                  "updatedAt": "2026-12-22T10:00:00.000Z"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_subscription_not_found",
+                  "message": "Webhook subscription not found"
+                }
+              }
+            },
+            "description": "No subscription has this id (`error: webhook_subscription_not_found`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update a webhook subscription",
+        "description": "Partially updates a subscription. Omitted fields stay unchanged; send `null` for `secret`, `events` or `provider` to clear the field. A duplicate URL is 409.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The updated webhook subscription after a partial update. Omitted fields stay unchanged.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "0b6f1e0a-2c4d-4e6f-8a90-123456789abc",
+                  "url": "https://clinic.example/hooks",
+                  "events": [
+                    "voucher_settled"
+                  ],
+                  "provider": null,
+                  "active": false,
+                  "hasSecret": true,
+                  "createdAt": "2026-12-22T10:00:00.000Z",
+                  "updatedAt": "2026-12-22T11:00:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "Invalid webhook subscription update"
+                }
+              }
+            },
+            "description": "Body validation failed (`error: bad_request`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_subscription_not_found",
+                  "message": "Webhook subscription not found"
+                }
+              }
+            },
+            "description": "No subscription has this id (`error: webhook_subscription_not_found`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_subscription_exists",
+                  "message": "A webhook subscription already exists for this URL"
+                }
+              }
+            },
+            "description": "A subscription already exists for this URL (`error: webhook_subscription_exists`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a webhook subscription",
+        "description": "Deletes the subscription and returns the deleted row with `deleted: true`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The deleted webhook subscription, with `deleted: true`.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "0b6f1e0a-2c4d-4e6f-8a90-123456789abc",
+                  "url": "https://clinic.example/hooks",
+                  "events": [
+                    "voucher_settled"
+                  ],
+                  "provider": null,
+                  "active": true,
+                  "hasSecret": true,
+                  "createdAt": "2026-12-22T10:00:00.000Z",
+                  "updatedAt": "2026-12-22T10:00:00.000Z",
+                  "deleted": true
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_subscription_not_found",
+                  "message": "Webhook subscription not found"
+                }
+              }
+            },
+            "description": "No subscription has this id (`error: webhook_subscription_not_found`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhooks/test": {
+      "post": {
+        "summary": "Send a sample webhook event",
+        "description": "Posts a signed sample event (`ping` by default) to the given URL using the same signature and delivery headers as a real delivery, so an integrator can verify signature handling before going live. Private and loopback destinations are refused unless WEBHOOK_ALLOW_PRIVATE=true. The response reports what the receiver answered.",
+        "responses": {
+          "200": {
+            "description": "Result of the test delivery: `ok`/`delivered` reflect a 2xx answer, `status` is the receiver HTTP status (or null on a network failure), and `deliveryId` is the `x-sci-delivery` header sent.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "ok": true,
+                  "delivered": true,
+                  "status": 204,
+                  "latencyMs": 42,
+                  "deliveryId": "9d1e5b02-4b4f-4f3e-9a7e-2f3c1a8b6d10",
+                  "event": "ping",
+                  "url": "https://clinic.example/hooks",
+                  "error": null
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_url",
+                  "message": "Webhook URL is not allowed: refusing 127.0.0.1"
+                }
+              }
+            },
+            "description": "The URL is invalid or resolves to a private/loopback destination (`error: bad_request` or `error: invalid_url`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
           }
         }
       }

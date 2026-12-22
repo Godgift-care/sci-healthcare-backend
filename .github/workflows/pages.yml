@@ -1,17 +1,13 @@
-name: API reference (GitHub Pages)
+name: API documentation (GitHub Pages)
 
-# The rendered reference is the one thing here that should not depend on the
-# API process being awake: `/docs` is a Swagger UI served by Fastify, so it is
-# down whenever the service is. This publishes the same contract as a static
-# page from `openapi.json`.
+# Generates the API reference from the OpenAPI spec on every merge to main and
+# publishes it as a static site, so documentation updates do not depend on the
+# API process being awake (/docs is Swagger UI served by Fastify, so it is down
+# whenever the service is). The same workflow stays manually dispatchable.
 
 on:
   push:
     branches: [main]
-    paths:
-      - 'openapi.json'
-      - 'api-reference/**'
-      - '.github/workflows/pages.yml'
   # Lets a maintainer re-publish after changing the Pages settings, and lets a
   # fork prove the deployment before a pull request is merged.
   workflow_dispatch:
@@ -36,12 +32,21 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
 
-      # The spec is copied, never regenerated. Regenerating it would need
-      # `npm ci` plus a build, and the page would then show whatever the
-      # branch produced rather than the contract that was reviewed.
-      # `src/__tests__/openapi-contract.test.ts` is what keeps the committed
-      # file equal to the live route schemas.
+      - run: npm ci
+      - run: npx prisma generate
+
+      # Regenerate the spec and static reference from the route schemas on
+      # every merge to main. The committed openapi.json stays in reviewable
+      # lockstep through openapi-contract.test.ts; this step guarantees the
+      # published site is built from freshly generated documentation.
+      - name: Generate API documentation from the OpenAPI spec
+        run: npm run docs:generate
+
       - name: Assemble the site
         run: |
           mkdir -p _site

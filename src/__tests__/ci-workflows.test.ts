@@ -328,7 +328,7 @@ describe('lychee.toml', () => {
   });
 });
 
-describe('pages.yml (#297)', () => {
+describe('pages.yml (#297, #464)', () => {
   const yml = workflow('pages.yml');
 
   it('publishes on pushes to main and when dispatched by hand', () => {
@@ -362,15 +362,17 @@ describe('pages.yml (#297)', () => {
     expect(yml).toMatch(/path: _site/);
   });
 
-  it('publishes the committed spec instead of regenerating one', () => {
-    // The one `run:` step assembles the artifact. A second one can only mean
-    // the job started installing and building, which would render whatever
-    // the branch produced rather than the contract that was reviewed.
-    expect(yml.match(/^\s*-?\s*run:/gm) ?? []).toHaveLength(1);
+  it('regenerates and publishes documentation from the OpenAPI spec on every merge to main (#464)', () => {
+    // Every push to main (not only a hand-edited spec) regenerates the docs.
+    expect(yml).toMatch(/^on:/m);
+    expect(yml).toMatch(/^ {2}push:/m);
+    expect(yml).toMatch(/^ {4}branches: \[main\]$/m);
+    expect(yml).not.toMatch(/^ {6}paths:/m);
+    expect(yml).toMatch(/actions\/setup-node@v\d+/);
+    expect(yml).toMatch(/npm ci/);
+    expect(yml).toMatch(/npx prisma generate/);
+    expect(yml).toMatch(/npm run docs:generate/);
     expect(yml).toMatch(/cp openapi\.json _site\/openapi\.json/);
-    expect(yml).not.toMatch(/actions\/setup-node/);
-    expect(yml).not.toMatch(/openapi:update/);
-    expect(yml).not.toMatch(/client:generate/);
   });
 
   it('says what breaks if the file is wrong', () => {

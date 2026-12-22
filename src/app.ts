@@ -21,6 +21,8 @@ import {
 } from 'fastify-type-provider-zod';
 
 import { env } from './env.js';
+import { openapiDocsTransform } from './lib/openapi.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import {
   CACHE_CONTROL,
   cacheEtag,
@@ -47,6 +49,7 @@ import { sponsorRoutes } from './routes/sponsors.js';
 import { streamRoutes } from './routes/stream.js';
 import { transactionRoutes } from './routes/transactions.js';
 import { voucherRoutes } from './routes/vouchers/index.js';
+import { webhookRoutes } from './routes/webhooks.js';
 import { DEFAULT_RATE_LIMIT } from './lib/rate-limits.js';
 
 /** Update annually — the test fails when this date is less than 30 days away. */
@@ -182,6 +185,7 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
   await scope.register(attesterRoutes);
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
+  await scope.register(webhookRoutes);
 }
 
 /**
@@ -282,7 +286,7 @@ export async function buildApp(
   });
 
   await app.register(cors, {
-    origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
+    origin: env.CORS_ORIGIN.split(',').map((s: string) => s.trim()),
     methods: ['GET'],
     // `Link` carries the RFC 8288 `rel="next"` page on list routes (#248), so
     // browser clients must be able to read it.
@@ -293,6 +297,7 @@ export async function buildApp(
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(rateLimit, {
     ...DEFAULT_RATE_LIMIT,
+    enableDraftSpec: true,
     keyGenerator: (req) => (req.apiKeyId ? `api-key:${req.apiKeyId}` : req.ip),
   });
 

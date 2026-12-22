@@ -501,6 +501,9 @@ export const API_ERROR_CODES = [
   'voucher_not_found',
   'receipt_not_found',
   'attester_not_found',
+  'webhook_subscription_not_found',
+  'webhook_subscription_exists',
+  'invalid_url',
   'route_not_found',
   'method_not_allowed',
   // Refusals that are about the server rather than the request.

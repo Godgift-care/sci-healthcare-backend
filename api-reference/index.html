@@ -286,6 +286,7 @@
           'propertyNames',
           'minLength',
           'maxLength',
+          'pattern',
           'minimum',
           'maximum',
         ];
@@ -370,6 +371,7 @@
             var hi = schema.maxLength === undefined ? 'any' : schema.maxLength;
             out.push(lo + '..' + hi + ' characters');
           }
+          if (schema.pattern !== undefined) out.push('matches ' + schema.pattern);
           if (schema.minimum !== undefined) out.push('at least ' + schema.minimum);
           if (schema.maximum !== undefined) out.push('at most ' + schema.maximum);
           if (schema.propertyNames) out.push('keys are ' + typeOf(schema.propertyNames));

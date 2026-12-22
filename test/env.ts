@@ -24,6 +24,8 @@ Object.assign(process.env, {
   // The URL is never dialled: tests inject their own fetch.
   WEBHOOK_URLS: 'https://clinic.example.test/webhooks',
   WEBHOOK_SECRET: 'test-webhook-secret-0123456789',
+  // Local test HTTP servers bind to 127.0.0.1; opt in exactly as local dev does.
+  WEBHOOK_ALLOW_PRIVATE: 'true',
   API_KEY_HASHES: `test:${createHash('sha256').update('test-api-key-for-rate-limit-tests').digest('hex')}`,
   RATE_LIMIT_KEYED_MAX: '150',
 });
