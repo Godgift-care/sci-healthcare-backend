@@ -1,3 +1,4 @@
+import { recordEventAdminAction } from '../../lib/admin-audit.js';
 import { recordDailyStatFunded, recordDailyStatRefunded } from '../../lib/daily-stats.js';
 import { voucherSeq } from '../../lib/voucher-seq.js';
 import { enqueueWebhook } from '../../lib/webhooks.js';
@@ -350,12 +351,19 @@ export async function onVoucherRefunded(
  */
 export async function onDisputeResolved(db: Db, e: DecodedEvent): Promise<void> {
   const id = asId(e.fields.voucher_id);
+  const admin = asAddress(e.fields.admin);
+  const outcome = asBoolean(e.fields.refunded_funder) ? 'Funder' : 'Provider';
   await db.voucher.updateMany({
     where: { id },
     data: {
       disputeResolvedAt: e.ledgerClosedAt,
-      disputeResolvedBy: asAddress(e.fields.admin),
-      disputeOutcome: asBoolean(e.fields.refunded_funder) ? 'Funder' : 'Provider',
+      disputeResolvedBy: admin,
+      disputeOutcome: outcome,
     },
+  });
+  await recordEventAdminAction(db, e, 'dispute_resolution', {
+    actor: admin,
+    target: id,
+    details: { outcome },
   });
 }

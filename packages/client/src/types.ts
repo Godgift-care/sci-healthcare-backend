@@ -501,6 +501,7 @@ export const API_ERROR_CODES = [
   'voucher_not_found',
   'receipt_not_found',
   'attester_not_found',
+  'sponsor_not_found',
   'route_not_found',
   'method_not_allowed',
   // Refusals that are about the server rather than the request.

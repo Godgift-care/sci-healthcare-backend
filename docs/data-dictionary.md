@@ -122,6 +122,7 @@ writing history; only a price change reaches `ServicePriceChange`.
 | `label` | `String` | No | `service_upserted.label` | Human-readable name, can change without a price change |
 | `price` | `String` | No | `service_upserted.price` | `i128` as a decimal string, base units of the settlement token |
 | `active` | `Boolean` | No | `service_upserted` sets `true`, `service_removed` sets `false` | Soft delete: the row is kept so old vouchers still resolve a label |
+| `available` | `Boolean` | No | registry service state | Whether the clinic can currently deliver the service |
 | `upcomingPrice` | `String?` | Yes | `service_price_scheduled.price` | Price scheduled with notice, `i128` decimal string. Null when nothing is pending, and null once the schedule has taken effect — the contract swaps it into `price` on the next read and emits nothing, so `scheduledPriceOf()` in `src/lib/services.ts` decides which is current (#315) |
 | `upcomingFrom` | `DateTime?` | Yes | `service_price_scheduled.effective_at` | When `upcomingPrice` becomes the price. Null exactly when `upcomingPrice` is; a deployment whose registry predates scheduling never writes either |
 | `provider` | `Provider` | No | relation | Owning clinic |
@@ -438,3 +439,59 @@ not data.
 zero, so a gap in this table is not a gap in the API's output. It can aggregate
 these rows by day, ISO week (Monday start, UTC) or calendar month, and
 `fill=false` returns only periods that have at least one row.
+
+## `ProviderRating`
+
+One rating left for a provider, used by `GET /providers/:address/analytics`
+to report average ratings per day, week or month. A rating is a read-model
+row keyed by its own id, so adding or correcting a rating never changes the
+voucher projection.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `String` | No | caller or importer supplied | Primary key; unique per rating |
+| `providerAddress` | `String` | No | the rated clinic | No foreign key, so a rating survives a provider rebuild |
+| `voucherId` | `String?` | Yes | optional voucher the rating refers to | Null for a provider-level rating |
+| `rating` | `Int` | No | rating value | Whole number from 1 to 5 |
+| `comment` | `String?` | Yes | optional free text | Never contains a beneficiary reference |
+| `ratedAt` | `DateTime` | No | time the rating applies to | Bucketed in UTC like voucher activity |
+
+## `AdminAuditLog`
+
+Append-only audit trail of admin actions (#436): parameter changes, dispute
+resolutions and operator pauses. Indexer-observed actions are written in the
+same transaction as their projection, keyed by the on-chain event id so a
+replay upserts rather than duplicates. The pause and resume scripts write
+their own row.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `String` | No | `event:<on-chain event id>` or `randomUUID()` | Primary key |
+| `action` | `String` | No | event name or operator command | e.g. `parameter_change`, `dispute_resolution`, `pause`, `resume`, `admin_change` |
+| `actor` | `String?` | Yes | event admin/topic or operator | Null when the event does not carry one |
+| `target` | `String?` | Yes | contract id, voucher id, provider address or `indexer` | What the action touched |
+| `details` | `String` | No | action-specific JSON | Serialised object; never a beneficiary reference |
+| `ledger` | `Int?` | Yes | event ledger, or the cursor ledger for a pause | Null when no ledger applies |
+| `txHash` | `String?` | Yes | event transaction hash | Null for operator actions |
+| `occurredAt` | `DateTime` | No | ledger close time or operator action time | Used for ordering and pagination |
+| `createdAt` | `DateTime` | No | Prisma default `now()` | When the audit row was stored |
+
+## `DeadLetterEvent`
+
+An event that still failed after repeated retries (#439). It is moved out of
+`FailedEvent` once its attempts reach the dead-letter threshold, with the raw
+event and latest error kept for manual inspection and replay. Replaying a row
+stamps `resolvedAt`; retention can then prune it.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `String` | No | on-chain event id | Primary key; one row per failed event |
+| `name` | `String` | No | decoded event name | |
+| `ledger` | `Int` | No | event ledger | |
+| `raw` | `String` | No | serialised RPC event | Base64 XDR topics/value, enough to re-decode |
+| `error` | `String` | No | latest retry error message | Truncated to 2000 characters |
+| `attempts` | `Int` | No | incremented per failed retry | Database default `1` |
+| `firstSeen` | `DateTime` | No | first failed processing attempt | |
+| `lastSeen` | `DateTime` | No | latest failed retry | |
+| `deadLetteredAt` | `DateTime` | No | retry that crossed the threshold | When the row entered the dead-letter queue |
+| `resolvedAt` | `DateTime?` | Yes | successful replay | Null while awaiting replay |

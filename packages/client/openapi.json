@@ -1079,6 +1079,138 @@
         }
       }
     },
+    "/v1/admin/audit-log": {
+      "get": {
+        "summary": "Paginated audit log of admin actions",
+        "tags": [
+          "admin"
+        ],
+        "description": "Returns admin actions newest first: parameter changes, dispute resolutions, provider-status changes and indexer pauses/resumes. Filters: `action` (exact action name), `limit` and `offset`; `cursor` resumes from the previous page. A cursor from another filter is not reusable, and `nextCursor` is null on the last page.",
+        "responses": {
+          "200": {
+            "description": "Admin actions newest first, paginated. Each entry names the action, who did it when known, what it touched, its details, and the on-chain ledger and transaction hash where applicable.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "total": 2,
+                  "limit": 50,
+                  "offset": 0,
+                  "nextCursor": null,
+                  "entries": [
+                    {
+                      "id": "event:dispute_resolved-42",
+                      "action": "dispute_resolution",
+                      "actor": "GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
+                      "target": "1",
+                      "details": {
+                        "event": "dispute_resolved",
+                        "outcome": "Funder"
+                      },
+                      "ledger": 42,
+                      "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "occurredAt": "2026-11-18T16:34:28.834Z"
+                    },
+                    {
+                      "id": "0f6c1d4e-4a6e-4f5c-9b2a-1d2f3e4a5b6c",
+                      "action": "pause",
+                      "actor": "operator",
+                      "target": "indexer",
+                      "details": {
+                        "pausedAtLedger": 40
+                      },
+                      "ledger": 40,
+                      "txHash": null,
+                      "occurredAt": "2026-11-18T16:20:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters"
+                }
+              }
+            },
+            "description": "`error: invalid_query` or `error: invalid_cursor` — the cursor is malformed or does not belong to this page."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/providers": {
       "get": {
         "summary": "List clinics, optionally filtered by service and sortable",
@@ -1782,6 +1914,165 @@
                 }
               }
             }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/providers/{address}/analytics": {
+      "get": {
+        "summary": "Provider analytics by day, week or month",
+        "tags": [
+          "providers"
+        ],
+        "description": "Daily, weekly or monthly aggregates of vouchers served, voucher and settled amounts, and ratings for one clinic. `granularity=day` (default), `week` or `month`; `days` sets the window (1-365, default 30); `fill=false` returns only periods with activity. Empty periods are zeroed with `ratings.average` null.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "address",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Time-series aggregates of vouchers served, exact amounts and ratings for one clinic, bucketed by UTC day, ISO week (Monday start) or calendar month. Empty periods are zeroed unless `fill=false`.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "address": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+                  "name": "Kumasi Community Clinic",
+                  "days": 30,
+                  "granularity": "day",
+                  "fill": true,
+                  "from": "2026-10-20T00:00:00.000Z",
+                  "to": "2026-11-18T00:00:00.000Z",
+                  "totals": {
+                    "vouchersServed": 3,
+                    "amount": "45000000",
+                    "amountDisplay": "4.5000000",
+                    "settledVouchers": 1,
+                    "settledAmount": "25000000",
+                    "settledAmountDisplay": "2.5000000",
+                    "ratings": {
+                      "count": 2,
+                      "average": 4.5
+                    }
+                  },
+                  "series": [
+                    {
+                      "date": "2026-11-18",
+                      "vouchersServed": 3,
+                      "amount": "45000000",
+                      "amountDisplay": "4.5000000",
+                      "settledVouchers": 1,
+                      "settledAmount": "25000000",
+                      "settledAmountDisplay": "2.5000000",
+                      "ratings": {
+                        "count": 2,
+                        "average": 4.5
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters"
+                }
+              }
+            },
+            "description": "`error: invalid_query` — `granularity`, `days` or `fill` is not one of the accepted values."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found` — the address is not a clinic in the read model."
           },
           "429": {
             "content": {
@@ -3614,6 +3905,129 @@
         }
       }
     },
+    "/v1/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every contract event recorded for one transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash returns 400.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "`error: invalid_query` — the hash is not 64 hexadecimal digits."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/receipts": {
       "get": {
         "responses": {
@@ -5018,6 +5432,130 @@
         }
       }
     },
+    "/v1/sponsors/{address}/impact": {
+      "get": {
+        "summary": "Impact report for one sponsor",
+        "tags": [
+          "sponsors"
+        ],
+        "description": "Total amount matched across all vouchers, how many distinct beneficiaries were reached, and how the matches split by the clinic country. Beneficiaries are counted by their opaque reference on the matched voucher, so the same patient never counts twice. 404 `sponsor_not_found` for an address the desk has never seen.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "address",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Impact report for one sponsor: total amount matched, distinct beneficiaries reached and the geographic split of those matches by clinic country.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "address": "GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
+                  "totalMatched": "9500000",
+                  "totalMatchedDisplay": "0.9500000",
+                  "matchCount": 3,
+                  "beneficiariesReached": 2,
+                  "geographicDistribution": [
+                    {
+                      "country": "NG",
+                      "matchCount": 3,
+                      "totalMatched": "9500000",
+                      "totalMatchedDisplay": "0.9500000"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "sponsor_not_found",
+                  "message": "Sponsor not found"
+                }
+              }
+            },
+            "description": "`error: sponsor_not_found` — the address has never been seen by the matching desk."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sponsors/{address}": {
       "get": {
         "summary": "One sponsor: terms, budget and match totals",
@@ -6221,6 +6759,138 @@
         }
       }
     },
+    "/admin/audit-log": {
+      "get": {
+        "summary": "Paginated audit log of admin actions",
+        "tags": [
+          "admin"
+        ],
+        "description": "Returns admin actions newest first: parameter changes, dispute resolutions, provider-status changes and indexer pauses/resumes. Filters: `action` (exact action name), `limit` and `offset`; `cursor` resumes from the previous page. A cursor from another filter is not reusable, and `nextCursor` is null on the last page.",
+        "responses": {
+          "200": {
+            "description": "Admin actions newest first, paginated. Each entry names the action, who did it when known, what it touched, its details, and the on-chain ledger and transaction hash where applicable.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "total": 2,
+                  "limit": 50,
+                  "offset": 0,
+                  "nextCursor": null,
+                  "entries": [
+                    {
+                      "id": "event:dispute_resolved-42",
+                      "action": "dispute_resolution",
+                      "actor": "GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
+                      "target": "1",
+                      "details": {
+                        "event": "dispute_resolved",
+                        "outcome": "Funder"
+                      },
+                      "ledger": 42,
+                      "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "occurredAt": "2026-11-18T16:34:28.834Z"
+                    },
+                    {
+                      "id": "0f6c1d4e-4a6e-4f5c-9b2a-1d2f3e4a5b6c",
+                      "action": "pause",
+                      "actor": "operator",
+                      "target": "indexer",
+                      "details": {
+                        "pausedAtLedger": 40
+                      },
+                      "ledger": 40,
+                      "txHash": null,
+                      "occurredAt": "2026-11-18T16:20:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters"
+                }
+              }
+            },
+            "description": "`error: invalid_query` or `error: invalid_cursor` — the cursor is malformed or does not belong to this page."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/providers": {
       "get": {
         "summary": "List clinics, optionally filtered by service and sortable",
@@ -6924,6 +7594,165 @@
                 }
               }
             }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/providers/{address}/analytics": {
+      "get": {
+        "summary": "Provider analytics by day, week or month",
+        "tags": [
+          "providers"
+        ],
+        "description": "Daily, weekly or monthly aggregates of vouchers served, voucher and settled amounts, and ratings for one clinic. `granularity=day` (default), `week` or `month`; `days` sets the window (1-365, default 30); `fill=false` returns only periods with activity. Empty periods are zeroed with `ratings.average` null.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "address",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Time-series aggregates of vouchers served, exact amounts and ratings for one clinic, bucketed by UTC day, ISO week (Monday start) or calendar month. Empty periods are zeroed unless `fill=false`.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "address": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+                  "name": "Kumasi Community Clinic",
+                  "days": 30,
+                  "granularity": "day",
+                  "fill": true,
+                  "from": "2026-10-20T00:00:00.000Z",
+                  "to": "2026-11-18T00:00:00.000Z",
+                  "totals": {
+                    "vouchersServed": 3,
+                    "amount": "45000000",
+                    "amountDisplay": "4.5000000",
+                    "settledVouchers": 1,
+                    "settledAmount": "25000000",
+                    "settledAmountDisplay": "2.5000000",
+                    "ratings": {
+                      "count": 2,
+                      "average": 4.5
+                    }
+                  },
+                  "series": [
+                    {
+                      "date": "2026-11-18",
+                      "vouchersServed": 3,
+                      "amount": "45000000",
+                      "amountDisplay": "4.5000000",
+                      "settledVouchers": 1,
+                      "settledAmount": "25000000",
+                      "settledAmountDisplay": "2.5000000",
+                      "ratings": {
+                        "count": 2,
+                        "average": 4.5
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters"
+                }
+              }
+            },
+            "description": "`error: invalid_query` — `granularity`, `days` or `fill` is not one of the accepted values."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found` — the address is not a clinic in the read model."
           },
           "429": {
             "content": {
@@ -8756,6 +9585,129 @@
         }
       }
     },
+    "/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every contract event recorded for one transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash returns 400.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "`error: invalid_query` — the hash is not 64 hexadecimal digits."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/receipts": {
       "get": {
         "responses": {
@@ -10154,6 +11106,130 @@
                     }
                   ]
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sponsors/{address}/impact": {
+      "get": {
+        "summary": "Impact report for one sponsor",
+        "tags": [
+          "sponsors"
+        ],
+        "description": "Total amount matched across all vouchers, how many distinct beneficiaries were reached, and how the matches split by the clinic country. Beneficiaries are counted by their opaque reference on the matched voucher, so the same patient never counts twice. 404 `sponsor_not_found` for an address the desk has never seen.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "address",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Impact report for one sponsor: total amount matched, distinct beneficiaries reached and the geographic split of those matches by clinic country.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "address": "GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
+                  "totalMatched": "9500000",
+                  "totalMatchedDisplay": "0.9500000",
+                  "matchCount": 3,
+                  "beneficiariesReached": 2,
+                  "geographicDistribution": [
+                    {
+                      "country": "NG",
+                      "matchCount": 3,
+                      "totalMatched": "9500000",
+                      "totalMatchedDisplay": "0.9500000"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "sponsor_not_found",
+                  "message": "Sponsor not found"
+                }
+              }
+            },
+            "description": "`error: sponsor_not_found` — the address has never been seen by the matching desk."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
               }
             }
           }

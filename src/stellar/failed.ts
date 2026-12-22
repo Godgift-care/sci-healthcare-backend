@@ -86,15 +86,27 @@ export async function showFailed(id: string) {
   };
 }
 
+/**
+ * How many failed attempts an event gets before it is routed to the
+ * dead-letter queue (#439). One initial failure plus four retries.
+ */
+export const DEAD_LETTER_AFTER_ATTEMPTS = 5;
+
 export type RetryResult = { retried: number; recovered: number; remaining: number };
 
 /**
  * Re-decodes and re-applies every stored failed event. Rows that now succeed
  * have their `resolvedAt` stamped so they are marked resolved (and eventually
  * pruned by operational data retention); rows that still fail keep their place
- * with a bumped attempt count and the latest error.
+ * with a bumped attempt count and the latest error. Once an event reaches
+ * `DEAD_LETTER_AFTER_ATTEMPTS` it is moved into `DeadLetterEvent` with its
+ * raw payload and error details, and its `FailedEvent` row is stamped resolved
+ * so the retry loop stops retrying it.
  */
-export async function retryFailed(apply: (e: DecodedEvent) => Promise<void>, id?: string): Promise<RetryResult> {
+export async function retryFailed(
+  apply: (e: DecodedEvent) => Promise<void>,
+  id?: string,
+): Promise<RetryResult> {
   const rows = await prisma.failedEvent.findMany({
     where: { resolvedAt: null, ...(id ? { id } : {}) },
     orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
@@ -112,7 +124,111 @@ export async function retryFailed(apply: (e: DecodedEvent) => Promise<void>, id?
       });
       recovered += 1;
     } catch (err) {
-      await prisma.failedEvent.update({
+      const now = new Date();
+      const error = messageOf(err);
+      const attempts = row.attempts + 1;
+
+      if (attempts >= DEAD_LETTER_AFTER_ATTEMPTS) {
+        await prisma.$transaction([
+          prisma.failedEvent.update({
+            where: { id: row.id },
+            data: { error, attempts, lastSeen: now, resolvedAt: now },
+          }),
+          prisma.deadLetterEvent.upsert({
+            where: { id: row.id },
+            create: {
+              id: row.id,
+              name: row.name,
+              ledger: row.ledger,
+              raw: row.raw,
+              error,
+              attempts,
+              firstSeen: row.firstSeen,
+              lastSeen: now,
+              deadLetteredAt: now,
+            },
+            update: { error, attempts, lastSeen: now, deadLetteredAt: now, resolvedAt: null },
+          }),
+        ]);
+      } else {
+        await prisma.failedEvent.update({
+          where: { id: row.id },
+          data: { error, attempts, lastSeen: now },
+        });
+      }
+    }
+  }
+
+  return { retried: rows.length, recovered, remaining: rows.length - recovered };
+}
+
+/** Rows in the dead-letter queue that have not been replayed successfully. */
+export async function listDeadLetters() {
+  return prisma.deadLetterEvent.findMany({
+    where: { resolvedAt: null },
+    select: {
+      id: true,
+      name: true,
+      ledger: true,
+      attempts: true,
+      firstSeen: true,
+      lastSeen: true,
+      deadLetteredAt: true,
+    },
+    orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
+  });
+}
+
+/** One dead-lettered event with its error and decoded payload for inspection. */
+export async function showDeadLetter(id: string) {
+  const row = await prisma.deadLetterEvent.findUnique({ where: { id } });
+  if (!row || row.resolvedAt !== null) return null;
+  let decoded: DecodedEvent | null = null;
+  try {
+    decoded = decodeEvent(JSON.parse(row.raw) as RawEvent);
+  } catch {
+    decoded = null;
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    ledger: row.ledger,
+    attempts: row.attempts,
+    firstSeen: row.firstSeen,
+    lastSeen: row.lastSeen,
+    deadLetteredAt: row.deadLetteredAt,
+    error: row.error,
+    decoded,
+  };
+}
+
+/**
+ * Replays dead-lettered events with the supplied apply function. A row that
+ * now applies gets `resolvedAt` stamped; one that still fails keeps its place
+ * with a bumped attempt count and the latest error.
+ */
+export async function replayDeadLetters(
+  apply: (e: DecodedEvent) => Promise<void>,
+  id?: string,
+): Promise<RetryResult> {
+  const rows = await prisma.deadLetterEvent.findMany({
+    where: { resolvedAt: null, ...(id ? { id } : {}) },
+    orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
+  });
+  let recovered = 0;
+
+  for (const row of rows) {
+    try {
+      const decoded = decodeEvent(JSON.parse(row.raw) as RawEvent);
+      if (!decoded) throw new Error('event no longer decodes');
+      await apply(decoded);
+      await prisma.deadLetterEvent.update({
+        where: { id: row.id },
+        data: { resolvedAt: new Date(), lastSeen: new Date() },
+      });
+      recovered += 1;
+    } catch (err) {
+      await prisma.deadLetterEvent.update({
         where: { id: row.id },
         data: { error: messageOf(err), attempts: { increment: 1 }, lastSeen: new Date() },
       });
