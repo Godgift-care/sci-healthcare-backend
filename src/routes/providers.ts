@@ -16,6 +16,7 @@ import {
   encodeSortCursor,
   limitParam,
   nextPageLink,
+  deprecateOffset,
 } from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
 import { applyFields, columnSelect, includesField, parseFields } from '../lib/fields.js';
@@ -487,6 +488,7 @@ export function providerRoutes(app: FastifyInstance): void {
         };
       }
 
+      deprecateOffset(req.query, reply);
       const [rows, total] = await Promise.all([
         prisma.provider.findMany({
           where: filter,
@@ -569,7 +571,7 @@ export function providerRoutes(app: FastifyInstance): void {
         },
       },
     },
-    async (req, reply) => {
+    async (req) => {
       const { address } = req.params as { address: string };
       const parsed = clinicServicesQuery.safeParse(req.query);
       if (!parsed.success) {
@@ -581,7 +583,7 @@ export function providerRoutes(app: FastifyInstance): void {
         where: { address },
         select: { address: true, name: true },
       });
-      if (!provider) return reply.code(404).send({ error: 'provider_not_found' });
+      if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
       const rows = await prisma.service.findMany({
         where: {
@@ -664,13 +666,13 @@ export function providerRoutes(app: FastifyInstance): void {
         }),
       },
     },
-    async (req, reply) => {
+    async (req) => {
       const { address } = req.params as { address: string };
       const provider = await prisma.provider.findUnique({
         where: { address },
         select: { address: true, name: true, status: true },
       });
-      if (!provider) return reply.code(404).send({ error: 'provider_not_found' });
+      if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
       const [grouped, settled, timings] = await Promise.all([
         prisma.voucher.groupBy({

@@ -16,6 +16,7 @@ import {
   encodeSortCursor,
   limitParam,
   nextPageLink,
+  deprecateOffset,
 } from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
 import { applyFields, columnSelect, includesField, parseFields } from '../lib/fields.js';
@@ -319,6 +320,7 @@ export function receiptRoutes(app: FastifyInstance): void {
       };
     }
 
+    deprecateOffset(req.query, reply);
     const [rows, total, spend] = await Promise.all([
       prisma.receipt.findMany({
         where: baseWhere,
