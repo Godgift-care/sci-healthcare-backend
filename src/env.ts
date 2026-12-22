@@ -125,6 +125,12 @@ const envShape = z.object({
 
   INDEXER_START_LEDGER: z.coerce.number().int().nonnegative().default(0),
   INDEXER_POLL_MS: z.coerce.number().int().positive().default(5000),
+  /**
+   * How often the indexer emits a structured health log entry (#492) with
+   * its processed rate, queue depth and error count for monitoring. The first
+   * completed cycle always emits one.
+   */
+  INDEXER_HEALTH_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
   INDEXER_PAGE_SIZE: z.coerce.number().int().min(1).max(1000).default(200),
   /** Periodic chain reconciliation; unset disables automatic passes. */
   RECONCILE_INTERVAL_MS: z.preprocess(

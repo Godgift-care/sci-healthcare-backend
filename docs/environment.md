@@ -35,6 +35,7 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `DEPLOYMENTS` | No | — | `[{"type":"registry","contractId":"C...","fromLedger":123}]` | Optional JSON array of previous contract deployments for redeployment support |
 | `INDEXER_START_LEDGER` | No | `0` | `4465529` | Ledger to index from; `0` means start at the current tip and skip prior history |
 | `INDEXER_POLL_MS` | No | `5000` | `5000` | Milliseconds between indexer polls once caught up |
+| `INDEXER_HEALTH_INTERVAL_MS` | No | `60000` | `60000` | Milliseconds between structured indexer health log entries (processed rate, queue depth and error count); the first completed cycle always emits one |
 | `INDEXER_PAGE_SIZE` | No | `200` | `200` | Maximum contract events requested per RPC page; valid range is 1–1000 |
 | `RECONCILE_INTERVAL_MS` | No | — | `3600000` | Optional interval in milliseconds for lease-holder reconciliation passes; unset disables automatic reconciliation, and each pass checks at most 100 non-terminal vouchers plus 25 terminal samples |
 | `INDEXER_BACKOFF_MAX_MS` | No | `60000` | `60000` | Ceiling for the backoff applied after RPC failures |

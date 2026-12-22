@@ -123,19 +123,23 @@ export function computeMedian(arr) {
 
 export function evaluateRegression(resultsByRoute, baselineConfig) {
   const tolerance = baselineConfig.tolerance ?? 0.5;
+  const configuredMetric = baselineConfig.metric ?? 'p99';
   const details = [];
   let allPassed = true;
 
   for (const [routePattern, target] of Object.entries(baselineConfig.routes)) {
     const runs = resultsByRoute[routePattern] || [];
     const med = computeMedian(runs);
-    const base = target.p95;
+    const useP99 = configuredMetric !== 'p95' && typeof target.p99 === 'number';
+    const metric = useP99 ? 'p99' : 'p95';
+    const base = useP99 ? target.p99 : (target.p95 ?? target.p99 ?? 0);
     const threshold = Number((base * (1 + tolerance)).toFixed(2));
     const regressed = med > threshold;
     if (regressed) allPassed = false;
     details.push({
       route: routePattern,
       name: target.name,
+      metric,
       runs,
       median: med,
       baseline: base,
@@ -373,27 +377,27 @@ async function runRegressionCheck(base, baselineConfig) {
         requests: reqPaths,
       });
 
-      const p95 = res.latency.p97_5;
-      resultsByRoute[routeKey].push(p95);
+      const p99 = res.latency.p99;
+      resultsByRoute[routeKey].push(p99);
       console.log(
-        `  Run ${r + 1}/${runsCount}: p95 ~ ${p95}ms (avg req/s: ${Math.round(res.requests.average)})`,
+        `  Run ${r + 1}/${runsCount}: p99 ${p99}ms (avg req/s: ${Math.round(res.requests.average)})`,
       );
     }
   }
 
   const evaluation = evaluateRegression(resultsByRoute, baselineConfig);
   console.log('\n== Regression Summary Table ==');
-  console.log('| Route | Runs (ms) | Median (ms) | Baseline (ms) | Threshold (ms) | Status |');
-  console.log('| --- | --- | --- | --- | --- | --- |');
+  console.log('| Route | Metric | Runs (ms) | Median (ms) | Baseline (ms) | Threshold (ms) | Status |');
+  console.log('| --- | --- | --- | --- | --- | --- | --- |');
   for (const d of evaluation.details) {
     const status = d.regressed ? 'REGRESSED' : 'PASS';
     console.log(
-      `| ${d.route} | [${d.runs.join(', ')}] | ${d.median}ms | ${d.baseline}ms | ${d.threshold}ms | ${status} |`,
+      `| ${d.route} | ${d.metric} | [${d.runs.join(', ')}] | ${d.median}ms | ${d.baseline}ms | ${d.threshold}ms | ${status} |`,
     );
   }
 
   if (!evaluation.passed) {
-    console.error('\n❌ Performance regression detected! Latency exceeded tolerance.');
+    console.error('\n❌ Performance regression detected! p99 latency exceeded tolerance.');
     process.exit(1);
   } else {
     console.log('\n✅ All routes within performance baseline tolerance.');

@@ -39,6 +39,8 @@
     "snapshot:export": "node dist/scripts/snapshot-export.js",
     "snapshot:import": "node dist/scripts/snapshot-import.js",
     "indexer:backfill:dev": "tsx src/scripts/backfill.ts",
+    "indexer:replay": "node dist/scripts/replay.js",
+    "indexer:replay:dev": "tsx src/scripts/replay.ts",
     "stats:backfill:dev": "tsx src/scripts/backfill-daily-stats.ts",
     "indexer:retry-failed:dev": "tsx src/scripts/retry-failed.ts",
     "indexer:pause:dev": "tsx src/scripts/indexer-pause.ts",

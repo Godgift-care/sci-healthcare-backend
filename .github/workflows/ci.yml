@@ -215,8 +215,11 @@ jobs:
           node-version: '22'
       - run: node --test .github/scripts/automerge.test.cjs .github/scripts/security-scan.test.cjs
 
+  # Runs a subset of the load test on every pull request and compares p99
+  # latency against the baseline on the main branch (#493). A regression past
+  # the committed tolerance fails the job and therefore the pull request.
   perf:
-    name: read latency benchmark (postgres)
+    name: read latency benchmark (postgres, p99 regression check)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -236,6 +239,9 @@ jobs:
       DATABASE_URL: 'postgresql://sci:sci@localhost:5432/sci_healthcare_test'
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full refs so the baseline can be read from the main branch.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -243,4 +249,13 @@ jobs:
       - run: npm ci
       - run: ./scripts/use-postgres.sh
       - run: npx prisma generate
-      - run: npm run perf:check
+      - name: Compare p99 latency against the main branch baseline (#493)
+        run: |
+          git fetch origin main --depth=1
+          if git show origin/main:scripts/perf-baseline.json > "$RUNNER_TEMP/perf-baseline-main.json"; then
+            echo "Using scripts/perf-baseline.json from origin/main"
+          else
+            echo "::warning::Could not read the main branch baseline; using the pull request baseline"
+            cp scripts/perf-baseline.json "$RUNNER_TEMP/perf-baseline-main.json"
+          fi
+          npm run perf:check -- --baseline "$RUNNER_TEMP/perf-baseline-main.json"
