@@ -2931,10 +2931,10 @@
     "/v1/vouchers": {
       "get": {
         "summary": "List vouchers, optionally embedding their receipt and clinic",
-        "description": "Accepts ?include=receipt,provider. `receipt` embeds the same object GET /receipts/{voucherId} serves (null before settlement); `provider` embeds the full clinic record GET /providers/{address} serves in place of the address/name/country summary. Both are read for the whole page in a fixed number of queries, never one per row.",
+        "description": "Filters: `funder`, `provider`, `beneficiaryRef`, `status`, `serviceCode` (non-negative integer), `createdFrom`, `createdTo`, `minAmount` and `maxAmount`; at least one is required. Accepts ?include=receipt,provider. `receipt` embeds the same object GET /receipts/{voucherId} serves (null before settlement); `provider` embeds the full clinic record GET /providers/{address} serves in place of the address/name/country summary. Both are read for the whole page in a fixed number of queries, never one per row.",
         "responses": {
           "200": {
-            "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `refundableAt` and the two `is…` flags come from the same contract timing rules the app uses to choose which buttons to show.",
+            "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `serviceCode` narrows the page to one care service and combines with every other filter and with cursor pagination. `refundableAt` and the two `is…` flags come from the same contract timing rules the app uses to choose which buttons to show.",
             "content": {
               "application/json": {
                 "example": {
@@ -3032,7 +3032,7 @@
                 }
               }
             },
-            "description": "`error: invalid_query` for a filter outside its range or an unknown `include`/`fields`, `filter_required` when the page would walk the whole read model, or `invalid_cursor` for a `cursor` this route did not issue."
+            "description": "`error: invalid_query` for a filter outside its range (including a non-numeric `serviceCode`) or an unknown `include`/`fields`, `filter_required` when the page would walk the whole read model, or `invalid_cursor` for a `cursor` this route did not issue."
           },
           "429": {
             "content": {
@@ -3108,7 +3108,7 @@
       "get": {
         "responses": {
           "200": {
-            "description": "The same rows as `GET /vouchers` as RFC 4180 CSV, one line per voucher, for a finance desk that wants a spreadsheet. `limit` and pagination do not apply: the whole filtered set streams.",
+            "description": "The same rows as `GET /vouchers` as RFC 4180 CSV, one line per voucher, for a finance desk that wants a spreadsheet. The same filters apply, including `serviceCode`; `limit` and pagination do not: the whole filtered set streams.",
             "content": {
               "text/csv": {
                 "example": "id,funder,providerAddress,providerName,providerCountry,serviceCode,serviceLabel,amount,amountDisplay,status,createdAt,expiresAt,claimedAt,attestedAt,disputeDeadline,disputeReason,settledNet,settledFee,refundableAt,isSettleable,isRefundable\n9100000000001,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,201,Routine bloodwork,25000000,2.5000000,Claimed,2026-06-02T04:03:55.837Z,2026-11-18T22:23:09.725Z,2026-06-05T04:03:55.837Z,2026-06-06T04:03:55.837Z,2026-06-09T04:03:55.837Z,,24375000,625000,2026-11-25T22:23:09.725Z,false,false\n9100000000002,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,201,Routine bloodwork,25000000,2.5000000,Settled,2026-06-02T04:03:55.837Z,2026-07-06T04:03:55.837Z,2026-06-05T04:03:55.837Z,2026-06-06T04:03:55.837Z,2026-06-09T04:03:55.837Z,,24375000,625000,,false,false\n9100000000003,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,101,Outpatient consult,15000000,1.5000000,Funded,2026-11-17T14:26:16.389Z,2026-11-19T04:26:16.389Z,,,,,,,2026-11-19T04:26:16.389Z,false,false\n"
@@ -3608,6 +3608,119 @@
                   "type": "integer"
                 },
                 "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contract events emitted by one Stellar transaction, in ledger then id order — the on-chain record behind whatever that transaction changed. `txHash` is echoed lower-cased, `total` counts the events, and a hash with no events (unknown, or not yet indexed) answers `200` with an empty `events` array rather than a miss.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                  "details": [
+                    {
+                      "keyword": "invalid_format",
+                      "instancePath": "/hash",
+                      "schemaPath": "#/hash/invalid_format",
+                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                      "params": {
+                        "origin": "string",
+                        "format": "regex",
+                        "pattern": "/^[0-9a-fA-F]{64}$/"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: bad_request` — the `hash` path segment is not 64 hexadecimal digits, so the request never reached the read model. `details` carries the schema violation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
               }
             }
           }
@@ -8073,10 +8186,10 @@
     "/vouchers": {
       "get": {
         "summary": "List vouchers, optionally embedding their receipt and clinic",
-        "description": "Accepts ?include=receipt,provider. `receipt` embeds the same object GET /receipts/{voucherId} serves (null before settlement); `provider` embeds the full clinic record GET /providers/{address} serves in place of the address/name/country summary. Both are read for the whole page in a fixed number of queries, never one per row.",
+        "description": "Filters: `funder`, `provider`, `beneficiaryRef`, `status`, `serviceCode` (non-negative integer), `createdFrom`, `createdTo`, `minAmount` and `maxAmount`; at least one is required. Accepts ?include=receipt,provider. `receipt` embeds the same object GET /receipts/{voucherId} serves (null before settlement); `provider` embeds the full clinic record GET /providers/{address} serves in place of the address/name/country summary. Both are read for the whole page in a fixed number of queries, never one per row.",
         "responses": {
           "200": {
-            "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `refundableAt` and the two `is…` flags come from the same contract timing rules the app uses to choose which buttons to show.",
+            "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `serviceCode` narrows the page to one care service and combines with every other filter and with cursor pagination. `refundableAt` and the two `is…` flags come from the same contract timing rules the app uses to choose which buttons to show.",
             "content": {
               "application/json": {
                 "example": {
@@ -8174,7 +8287,7 @@
                 }
               }
             },
-            "description": "`error: invalid_query` for a filter outside its range or an unknown `include`/`fields`, `filter_required` when the page would walk the whole read model, or `invalid_cursor` for a `cursor` this route did not issue."
+            "description": "`error: invalid_query` for a filter outside its range (including a non-numeric `serviceCode`) or an unknown `include`/`fields`, `filter_required` when the page would walk the whole read model, or `invalid_cursor` for a `cursor` this route did not issue."
           },
           "429": {
             "content": {
@@ -8250,7 +8363,7 @@
       "get": {
         "responses": {
           "200": {
-            "description": "The same rows as `GET /vouchers` as RFC 4180 CSV, one line per voucher, for a finance desk that wants a spreadsheet. `limit` and pagination do not apply: the whole filtered set streams.",
+            "description": "The same rows as `GET /vouchers` as RFC 4180 CSV, one line per voucher, for a finance desk that wants a spreadsheet. The same filters apply, including `serviceCode`; `limit` and pagination do not: the whole filtered set streams.",
             "content": {
               "text/csv": {
                 "example": "id,funder,providerAddress,providerName,providerCountry,serviceCode,serviceLabel,amount,amountDisplay,status,createdAt,expiresAt,claimedAt,attestedAt,disputeDeadline,disputeReason,settledNet,settledFee,refundableAt,isSettleable,isRefundable\n9100000000001,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,201,Routine bloodwork,25000000,2.5000000,Claimed,2026-06-02T04:03:55.837Z,2026-11-18T22:23:09.725Z,2026-06-05T04:03:55.837Z,2026-06-06T04:03:55.837Z,2026-06-09T04:03:55.837Z,,24375000,625000,2026-11-25T22:23:09.725Z,false,false\n9100000000002,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,201,Routine bloodwork,25000000,2.5000000,Settled,2026-06-02T04:03:55.837Z,2026-07-06T04:03:55.837Z,2026-06-05T04:03:55.837Z,2026-06-06T04:03:55.837Z,2026-06-09T04:03:55.837Z,,24375000,625000,,false,false\n9100000000003,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,101,Outpatient consult,15000000,1.5000000,Funded,2026-11-17T14:26:16.389Z,2026-11-19T04:26:16.389Z,,,,,,,2026-11-19T04:26:16.389Z,false,false\n"
@@ -8750,6 +8863,119 @@
                   "type": "integer"
                 },
                 "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contract events emitted by one Stellar transaction, in ledger then id order — the on-chain record behind whatever that transaction changed. `txHash` is echoed lower-cased, `total` counts the events, and a hash with no events (unknown, or not yet indexed) answers `200` with an empty `events` array rather than a miss.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                  "details": [
+                    {
+                      "keyword": "invalid_format",
+                      "instancePath": "/hash",
+                      "schemaPath": "#/hash/invalid_format",
+                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                      "params": {
+                        "origin": "string",
+                        "format": "regex",
+                        "pattern": "/^[0-9a-fA-F]{64}$/"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: bad_request` — the `hash` path segment is not 64 hexadecimal digits, so the request never reached the read model. `details` carries the schema violation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
               }
             }
           }

@@ -60,10 +60,7 @@ describe('separate API and indexer processes', () => {
 
     const webhooks = await startWebhooks({ logger: log });
     try {
-      expect(info).toHaveBeenCalledWith(
-        { network: 'testnet' },
-        'sci-healthcare webhook worker running',
-      );
+      expect(info).toHaveBeenCalledWith('sci-healthcare webhook worker running');
       expect(info).toHaveBeenCalledWith(
         expect.objectContaining({ endpoints: expect.any(Number) }),
         'webhook delivery started',

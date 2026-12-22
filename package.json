@@ -16,6 +16,7 @@
     "dev:api": "tsx watch src/api.ts",
     "dev:indexer": "tsx watch src/worker.ts",
     "dev:webhooks": "tsx watch src/webhook-worker.ts",
+    "prebuild": "npm run client:build",
     "build": "tsc -p tsconfig.json && npm run client:generate",
     "client:generate": "tsx scripts/generate-client.ts",
     "openapi:update": "tsx scripts/update-openapi.ts",
@@ -25,6 +26,7 @@
     "start:api": "node dist/api.js",
     "start:indexer": "node dist/worker.js",
     "start:webhooks": "node dist/webhook-worker.js",
+    "pretypecheck": "npm run client:build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -108,6 +110,14 @@
     "typescript-eslint": "8.71.1",
     "vite": "^8.4.1",
     "vitest": "5.1.1"
+  },
+  "overrides": {
+    "@stellar/stellar-sdk": {
+      "axios": "^1.23.0"
+    },
+    "glob": {
+      "minimatch": "^11.0.22"
+    }
   },
   "lint-staged": {
     "**/*.{ts,js,mjs,cjs}": [

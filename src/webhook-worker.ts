@@ -47,14 +47,14 @@ export async function start(opts: WebhookWorkerOptions = {}): Promise<WebhookDis
   process.once('SIGTERM', () => void shutdown('SIGTERM'));
   process.once('SIGINT', () => void shutdown('SIGINT'));
 
-  log.info({ network: env.STELLAR_NETWORK }, 'sci-healthcare webhook worker running');
+  log.info('sci-healthcare webhook worker running');
   return webhooks;
 }
 
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(entry).href) {
-  start().catch((err) => {
-    console.error(err);
+  start().catch(() => {
+    console.error('webhook worker failed to start');
     process.exit(1);
   });
 }
