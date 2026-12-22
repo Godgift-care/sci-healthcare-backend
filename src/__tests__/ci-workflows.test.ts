@@ -179,6 +179,53 @@ describe('ci.yml', () => {
   });
 });
 
+describe('release.yml (#228)', () => {
+  const yml = workflow('release.yml');
+
+  it('runs on v* tags and creates releases with write access to contents', () => {
+    expect(yml).toMatch(/^on:/m);
+    expect(yml).toMatch(/^ {2}push:/m);
+    expect(yml).toMatch(/^ {6}- 'v\*'$/m);
+    expect(yml).toMatch(/^permissions: \{\}$/m);
+    expect(yml).toMatch(/^ {6}contents: write$/m);
+  });
+
+  it('extracts notes with the changelog script and fails before release on mismatch', () => {
+    const notes = step(yml, 'Extract release notes from CHANGELOG.md');
+    expect(notes).toContain('.github/scripts/release-notes.cjs');
+    expect(notes).toContain('--tag "${{ github.ref_name }}"');
+    expect(notes).toContain('--package package.json');
+    expect(notes).toContain('--out "$RUNNER_TEMP/release-notes.md"');
+    expect(yml).toMatch(
+      /gh release create "\$TAG"[\s\S]*--notes-file "\$RUNNER_TEMP\/release-notes\.md"/,
+    );
+  });
+});
+
+describe('ci.yml docker job (#226)', () => {
+  const yml = workflow('ci.yml');
+  const dockerJob = yml.slice(yml.indexOf('  docker:\n'));
+
+  it('builds both Docker targets with layer caching', () => {
+    expect(dockerJob).toContain('target: runtime');
+    expect(dockerJob).toContain('target: build');
+    expect(dockerJob).toMatch(/cache-from: type=gha,scope=docker-runtime/);
+    expect(dockerJob).toMatch(/cache-to: type=gha,mode=max,scope=docker-runtime/);
+  });
+
+  it('starts the stack with Compose, waits for /health and requests /stats', () => {
+    expect(dockerJob).toContain('docker compose');
+    expect(dockerJob).toContain('up -d --no-build');
+    expect(dockerJob).toContain('http://127.0.0.1:8080/health');
+    expect(dockerJob).toContain('http://127.0.0.1:8080/stats');
+  });
+
+  it('prints container logs on failure and always tears the stack down', () => {
+    expect(dockerJob).toMatch(/if: failure\(\)[\s\S]*logs --no-color/);
+    expect(dockerJob).toMatch(/if: always\(\)[\s\S]*down -v/);
+  });
+});
+
 describe('monitor.yml', () => {
   const yml = workflow('monitor.yml');
 

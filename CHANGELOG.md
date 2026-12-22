@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **API rate limiting and quota documentation** (#467): new [docs/rate-limits.md](docs/rate-limits.md) documents the fixed-window limiter strategy, bucket identity and per-process behaviour, anonymous versus recognized-key quotas (`120/min` ordinary, `30/min` list, `RATE_LIMIT_KEYED_MAX` for keys), `RateLimit-*` headers and `429 rate_limited` responses, exempt routes, key rotation, and the one-issue process integrators use to request a key or higher limit. Linked from the README and API reference.
+- **Docker image build and smoke test in CI** (#226): the CI `docker` job builds the `runtime` and `build` targets with GitHub Actions layer caching, starts Postgres, the migration job and the API through `docker compose up --no-build`, waits for `/health`, requests `/stats`, and prints container logs on failure. The image build path (`use-postgres.sh`, production install without scripts) now fails on the pull request instead of at deploy time.
+- **GitHub releases from the changelog** (#228): `.github/workflows/release.yml` runs on `v*` tags, extracts the matching `CHANGELOG.md` section with `.github/scripts/release-notes.cjs`, fails when the tag does not equal `v<package.json version>` or the section is missing/empty, and creates the GitHub release from the notes. Unit tests run under `node --test` in the CI bot job.
+- **`render.yaml` contract ids checked against the published testnet deployment** (#230): `deployments/testnet.env` is now a checked-in copy of the contracts repository's published file, and `src/__tests__/render-testnet-env.test.ts` fails when any contract id in `render.yaml` differs, is missing or is a placeholder. `docs/RUNBOOK.md` documents the one-command refresh in the redeployment section.
 - Reconcile registry provider details and service prices/availability against chain state; add `--providers`, `--vouchers`, and `--repair` flags to the indexer reconciliation command. (#213)
 
 ### Added

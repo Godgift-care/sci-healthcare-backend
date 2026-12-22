@@ -31,6 +31,10 @@ example the Zod issues for a bad query). Error codes: `invalid_query`,
 `rate_limited`, `stream_full`, `bad_request`, `internal_error`, `database_unavailable`.
 Any other 5xx is `internal_error`; the cause stays in the log, never in the response.
 
+A rate-limited request returns `429 rate_limited` with `Retry-After`. See
+[Rate limits and quotas](rate-limits.md) for the limits, `RateLimit-*`
+headers, API-key quotas and how to request a higher limit.
+
 When the database cannot be reached at all — the server is down, the connection pool is
 exhausted, a query timed out — the API answers `503 database_unavailable` with a
 `Retry-After` header instead of a bare `500`, so a client can tell "try again in a few
