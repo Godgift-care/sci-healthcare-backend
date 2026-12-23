@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 
 import { prisma } from '../db.js';
-import { compareBaseUnits, fromBaseUnits } from '../lib/amounts.js';
+import { compareBaseUnits, decimalString, fromBaseUnits } from '../lib/amounts.js';
 import { env } from '../env.js';
 import { negotiateLanguage } from '../lib/i18n.js';
 import { isPostgres } from '../lib/database.js';
@@ -330,8 +330,8 @@ function median(values: number[]): number | null {
 }
 
 /** Case-insensitive on Postgres; SQLite's LIKE is already case-insensitive for ASCII. */
-function nameContains(q: string): { contains: string; mode?: string } {
-  const filter: { contains: string; mode?: string } = { contains: q };
+function nameContains(q: string): { contains: string; mode?: 'insensitive' } {
+  const filter: { contains: string; mode?: 'insensitive' } = { contains: q };
   if (isPostgres) filter.mode = 'insensitive';
   return filter;
 }
@@ -699,7 +699,9 @@ export function providerRoutes(app: FastifyInstance): void {
         vouchers += row._count._all;
       }
 
-      const settledValue = settled.reduce((acc, v) => acc + BigInt(v.amount), 0n).toString();
+      const settledValue = settled
+        .reduce((acc, v) => acc + BigInt(decimalString(v.amount)), 0n)
+        .toString();
 
       // Measure each completed stage independently, including vouchers that
       // have since settled, been disputed or refunded. A missing timestamp
@@ -783,12 +785,15 @@ export function providerRoutes(app: FastifyInstance): void {
     return {
       providerAddress: address,
       code: serviceCode,
-      history: changes.map((c) => ({
-        price: c.price,
-        priceDisplay: fromBaseUnits(c.price),
-        ledger: c.ledger,
-        changedAt: c.changedAt,
-      })),
+      history: changes.map((c) => {
+        const price = decimalString(c.price);
+        return {
+          price,
+          priceDisplay: fromBaseUnits(price),
+          ledger: c.ledger,
+          changedAt: c.changedAt,
+        };
+      }),
     };
   });
 

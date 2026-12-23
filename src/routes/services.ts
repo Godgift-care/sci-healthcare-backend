@@ -2,7 +2,12 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { prisma } from '../db.js';
-import { compareBaseUnits, fromBaseUnits, isBaseUnitAmount } from '../lib/amounts.js';
+import {
+  compareBaseUnits,
+  decimalString,
+  fromBaseUnits,
+  isBaseUnitAmount,
+} from '../lib/amounts.js';
 import { lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { countParam } from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
@@ -130,7 +135,7 @@ async function computeServiceStats() {
     const label = labelOf.get(serviceKey(v.providerAddress, v.serviceCode));
     if (label) agg.labels.add(label);
     agg.count += 1;
-    agg.value += BigInt(v.amount);
+    agg.value += BigInt(decimalString(v.amount));
   }
 
   return {
@@ -195,7 +200,7 @@ export function serviceRoutes(app: FastifyInstance): void {
           code: row.code,
           label: row.label,
           providerAddress: row.providerAddress,
-          price: scheduledPriceOf(row, now).price,
+          price: decimalString(scheduledPriceOf(row, now).price),
         };
         const group = byCode.get(entry.code);
         if (group) group.push(entry);

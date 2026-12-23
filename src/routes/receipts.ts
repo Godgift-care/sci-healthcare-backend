@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { prisma } from '../db.js';
-import { fromBaseUnits } from '../lib/amounts.js';
+import { decimalString, fromBaseUnits, type DecimalAmount } from '../lib/amounts.js';
 import { isValidRef } from '../lib/beneficiary.js';
 import { csvRow } from '../lib/csv.js';
 import {
@@ -180,7 +180,7 @@ type ListRow = {
   voucherId: string;
   providerAddress: string;
   serviceCode: number;
-  amount: string;
+  amount: DecimalAmount;
   settledAt: Date;
   beneficiaryRef?: string;
 };
@@ -348,7 +348,9 @@ export function receiptRoutes(app: FastifyInstance): void {
         : undefined;
     const link = nextPageLink(req.url, nextCursor);
     if (link) reply.header('link', link);
-    const totalSpend = spend.reduce((acc, r) => acc + BigInt(r.amount), 0n).toString();
+    const totalSpend = spend
+      .reduce((acc, r) => acc + BigInt(decimalString(r.amount)), 0n)
+      .toString();
 
     return {
       ...(total === undefined ? {} : { total }),
@@ -444,7 +446,7 @@ export function receiptRoutes(app: FastifyInstance): void {
     let lastVisit: Date | null = null;
     const byClinic = new Map<string, { visits: number; spend: bigint }>();
     for (const r of rows) {
-      const amount = BigInt(r.amount);
+      const amount = BigInt(decimalString(r.amount));
       total += amount;
       if (firstVisit === null || r.settledAt < firstVisit) firstVisit = r.settledAt;
       if (lastVisit === null || r.settledAt > lastVisit) lastVisit = r.settledAt;

@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { prisma } from '../db.js';
 import { env, WEBHOOKS_ENABLED } from '../env.js';
+import { decimalString } from '../lib/amounts.js';
 import { clearLedgerMemos, lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { aggregateDailySeries, utcDateString } from '../lib/daily-stats.js';
 import { isPostgres } from '../lib/database.js';
@@ -156,12 +157,14 @@ async function settledTotals(): Promise<SettledTotals> {
   });
   return {
     settledVouchers: settled.length,
-    settledValue: settled.reduce((acc, v) => acc + BigInt(v.amount), 0n).toString(),
+    settledValue: settled.reduce((acc, v) => acc + BigInt(decimalString(v.amount)), 0n).toString(),
     // #52: what the protocol has earned, in the same exact i128 base-unit
     // string as every other amount. Summed with BigInt because settled fees
     // can exceed Number.MAX_SAFE_INTEGER; a settled voucher from before the
     // fee column existed carries no fee and contributes nothing.
-    feesCollected: settled.reduce((acc, v) => acc + BigInt(v.settledFee ?? '0'), 0n).toString(),
+    feesCollected: settled
+      .reduce((acc, v) => acc + BigInt(decimalString(v.settledFee ?? '0')), 0n)
+      .toString(),
   };
 }
 
