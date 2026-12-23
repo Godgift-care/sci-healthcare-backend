@@ -23,7 +23,8 @@
     "start:api": "node dist/api.js",
     "start:indexer": "node dist/worker.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . && npm run lint:sql",
+    "lint:sql": "tsx scripts/check-sql-parameterisation.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
@@ -105,6 +106,7 @@
     "tsx": "4.23.15",
     "typescript": "5.7.3",
     "typescript-eslint": "8.71.1",
+    "vite": "^7.3.8",
     "vitest": "5.1.1"
   },
   "lint-staged": {
@@ -114,5 +116,8 @@
     "src/**/*.{ts,js}": [
       "eslint --fix"
     ]
+  },
+  "overrides": {
+    "axios": "1.23.0"
   }
 }
