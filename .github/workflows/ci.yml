@@ -258,4 +258,28 @@ jobs:
             echo "::warning::Could not read the main branch baseline; using the pull request baseline"
             cp scripts/perf-baseline.json "$RUNNER_TEMP/perf-baseline-main.json"
           fi
+          # main may still carry the older p95-only baseline. Fill in p99
+          # thresholds (and new routes) from the pull request baseline so the
+          # check compares p99 with p99, while main's values always win when
+          # present.
+          node -e "
+            const fs = require('node:fs');
+            const file = process.env.RUNNER_TEMP + '/perf-baseline-main.json';
+            const main = JSON.parse(fs.readFileSync(file, 'utf8'));
+            const pr = JSON.parse(fs.readFileSync('scripts/perf-baseline.json', 'utf8'));
+            const routes = { ...(main.routes || {}) };
+            for (const [route, target] of Object.entries(pr.routes || {})) {
+              const base = routes[route];
+              if (!base) {
+                routes[route] = target;
+                continue;
+              }
+              routes[route] = {
+                ...target,
+                ...base,
+                ...(base.p99 === undefined && target.p99 !== undefined ? { p99: target.p99 } : {}),
+              };
+            }
+            fs.writeFileSync(file, JSON.stringify({ ...pr, ...main, routes }, null, 2));
+          "
           npm run perf:check -- --baseline "$RUNNER_TEMP/perf-baseline-main.json"
