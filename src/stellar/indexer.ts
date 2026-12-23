@@ -1047,8 +1047,11 @@ export class Indexer {
   private async noteUpgrade(db: Db, e: DecodedEvent): Promise<void> {
     const contract = this.contractLabelOf(e.contractId);
     if (!(await recordUpgradeEvent(db, e, contract))) return;
+    // The contract id itself is stored on the `ContractUpgrade` row; the log
+    // carries only the fixed label, so nothing read from the environment is
+    // written out.
     this.log.warn(
-      { event: e.name, contract, contractId: e.contractId, txHash: e.txHash, ledger: e.ledger },
+      { event: e.name, contract, txHash: e.txHash, ledger: e.ledger },
       'contract upgrade detected',
     );
   }
