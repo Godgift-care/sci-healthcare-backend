@@ -33,8 +33,6 @@ import { errorEnvelope, MAINTENANCE_RETRY_AFTER_SECONDS } from './lib/errors.js'
 import { errorMessage, negotiateLanguage } from './lib/i18n.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
-import { openapiDocsTransform } from './lib/openapi.js';
-import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
 import { openapiDocsTransform } from './lib/openapi.js';
