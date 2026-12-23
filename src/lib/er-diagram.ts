@@ -126,9 +126,13 @@ export function parseModels(schema: string): ErModel[] {
       const relation = attributes.match(
         /@relation\([^)]*fields:\s*\[([^\]]*)\][^)]*references:\s*\[([^\]]*)\]/,
       );
+      // `scripts/use-postgres.sh` lands the `// pg:decimal` amount columns as
+      // `Decimal`; the diagrams show the logical type the API serves, as the
+      // data dictionary does, so they are the same on either engine.
+      const decimal = m[2] === 'Decimal' && rawLine.includes('// pg:decimal');
       fields.push({
         name: m[1]!,
-        type: m[2]!,
+        type: decimal ? 'String' : m[2]!,
         list: m[3] !== undefined,
         optional: m[4] !== undefined,
         id: /@id\b/.test(attributes),

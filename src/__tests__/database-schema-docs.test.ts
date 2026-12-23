@@ -26,6 +26,16 @@ describe('docs/database-schema.md (#469)', () => {
     expect(spliceErDiagrams(doc, schema)).toBe(doc);
   });
 
+  it('renders the same diagrams after scripts/use-postgres.sh rewrites the schema', () => {
+    // The CI Postgres jobs switch the provider and land the `// pg:decimal`
+    // columns as `Decimal`; the committed doc must still match there.
+    const postgres = schema
+      .replace('provider = "sqlite"', 'provider = "postgresql"')
+      .replace(/^(.*)\bString(\??)(.*\/\/ pg:decimal)$/gm, '$1Decimal$2 @db.Decimal(39, 0)$3');
+    expect(postgres).toContain('@db.Decimal(39, 0)');
+    expect(renderErDiagrams(postgres)).toBe(renderErDiagrams(schema));
+  });
+
   it('draws every model in the schema with its columns', () => {
     const models = parseModels(schema);
     expect(models.length).toBeGreaterThanOrEqual(15);
