@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { prisma } from '../../db.js';
 import { voucherSeq } from '../../lib/voucher-seq.js';
-import { decodeCursor, encodeCursor, nextPageLink } from '../../lib/cursor.js';
+import { decodeCursor, deprecateOffset, encodeCursor, nextPageLink } from '../../lib/cursor.js';
 import { ApiError } from '../../lib/errors.js';
 import { applyFields, parseFields } from '../../lib/fields.js';
 import { isRefundable, isSettleable } from '../../lib/lifecycle.js';
@@ -168,6 +168,7 @@ export function registerVoucherList(app: FastifyInstance): void {
         };
       }
 
+      deprecateOffset(req.query, reply);
       const { rows, total } = await pageByWhere(
         where,
         sort,

@@ -992,7 +992,8 @@
                 },
                 "example": {
                   "error": "invalid_query",
-                  "issues": [
+                  "message": "Invalid query parameters",
+                  "details": [
                     {
                       "origin": "number",
                       "code": "too_small",
@@ -1007,7 +1008,7 @@
                 }
               }
             },
-            "description": "`error: invalid_query` for a `days` value outside 1–365, a `granularity` other than `day`, `week` or `month`, or a `fill` other than `true` or `false`. Note the key: this route reports the failing parameters under `issues`, where every other route uses `details`."
+            "description": "`error: invalid_query` for a `days` value outside 1–365, a `granularity` other than `day`, `week` or `month`, or a `fill` other than `true` or `false`, with the failing parameters under `details`."
           },
           "429": {
             "content": {
@@ -1824,7 +1825,8 @@
                   "additionalProperties": false
                 },
                 "example": {
-                  "error": "provider_not_found"
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
                 }
               }
             }
@@ -2022,7 +2024,7 @@
             }
           },
           "404": {
-            "description": "`error: provider_not_found` — and no `message`: this route answers the miss directly instead of throwing `ApiError`, so the envelope arrives with only its required key.",
+            "description": "`error: provider_not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2041,7 +2043,8 @@
                   "additionalProperties": false
                 },
                 "example": {
-                  "error": "provider_not_found"
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
                 }
               }
             }
@@ -3801,11 +3804,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "voucher_not_found"
+                  "error": "voucher_not_found",
+                  "message": "Voucher not found"
                 }
               }
             },
-            "description": "`error: voucher_not_found` — with no `message`, because this route answers the miss directly rather than throwing `ApiError`."
+            "description": "`error: voucher_not_found`."
           },
           "429": {
             "content": {
@@ -5048,7 +5052,8 @@
                 },
                 "example": {
                   "error": "invalid_query",
-                  "issues": [
+                  "message": "Invalid query parameters",
+                  "details": [
                     {
                       "origin": "number",
                       "code": "too_small",
@@ -5063,7 +5068,7 @@
                 }
               }
             },
-            "description": "`error: invalid_query` for a `limit` outside 1–100, reported under `issues` rather than `details` (as in `GET /stats/daily`)."
+            "description": "`error: invalid_query` for a `limit` outside 1–100 or an `all` other than `true`/`false`, with the failing parameters under `details`; `error: invalid_cursor` for a `cursor` this route did not issue."
           },
           "429": {
             "content": {
@@ -5169,11 +5174,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "attester_not_found"
+                  "error": "attester_not_found",
+                  "message": "Attester not found"
                 }
               }
             },
-            "description": "`error: attester_not_found`, with no `message`. An address is not checked against the StrKey rules on this route, so any well-formed path segment is answered with a 404 rather than a 400."
+            "description": "`error: attester_not_found`. An address is not checked against the StrKey rules on this route, so any well-formed path segment is answered with a 404 rather than a 400."
           },
           "429": {
             "content": {
@@ -5279,11 +5285,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "attester_not_found"
+                  "error": "attester_not_found",
+                  "message": "Attester not found"
                 }
               }
             },
-            "description": "`error: attester_not_found`, with no `message`."
+            "description": "`error: attester_not_found`."
           },
           "429": {
             "content": {
@@ -6521,7 +6528,8 @@
                 },
                 "example": {
                   "error": "invalid_query",
-                  "issues": [
+                  "message": "Invalid query parameters",
+                  "details": [
                     {
                       "origin": "number",
                       "code": "too_small",
@@ -6536,7 +6544,7 @@
                 }
               }
             },
-            "description": "`error: invalid_query` for a `days` value outside 1–365, a `granularity` other than `day`, `week` or `month`, or a `fill` other than `true` or `false`. Note the key: this route reports the failing parameters under `issues`, where every other route uses `details`."
+            "description": "`error: invalid_query` for a `days` value outside 1–365, a `granularity` other than `day`, `week` or `month`, or a `fill` other than `true` or `false`, with the failing parameters under `details`."
           },
           "429": {
             "content": {
@@ -7353,7 +7361,8 @@
                   "additionalProperties": false
                 },
                 "example": {
-                  "error": "provider_not_found"
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
                 }
               }
             }
@@ -7551,7 +7560,7 @@
             }
           },
           "404": {
-            "description": "`error: provider_not_found` — and no `message`: this route answers the miss directly instead of throwing `ApiError`, so the envelope arrives with only its required key.",
+            "description": "`error: provider_not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7570,7 +7579,8 @@
                   "additionalProperties": false
                 },
                 "example": {
-                  "error": "provider_not_found"
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
                 }
               }
             }
@@ -9330,11 +9340,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "voucher_not_found"
+                  "error": "voucher_not_found",
+                  "message": "Voucher not found"
                 }
               }
             },
-            "description": "`error: voucher_not_found` — with no `message`, because this route answers the miss directly rather than throwing `ApiError`."
+            "description": "`error: voucher_not_found`."
           },
           "429": {
             "content": {
@@ -10577,7 +10588,8 @@
                 },
                 "example": {
                   "error": "invalid_query",
-                  "issues": [
+                  "message": "Invalid query parameters",
+                  "details": [
                     {
                       "origin": "number",
                       "code": "too_small",
@@ -10592,7 +10604,7 @@
                 }
               }
             },
-            "description": "`error: invalid_query` for a `limit` outside 1–100, reported under `issues` rather than `details` (as in `GET /stats/daily`)."
+            "description": "`error: invalid_query` for a `limit` outside 1–100 or an `all` other than `true`/`false`, with the failing parameters under `details`; `error: invalid_cursor` for a `cursor` this route did not issue."
           },
           "429": {
             "content": {
@@ -10698,11 +10710,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "attester_not_found"
+                  "error": "attester_not_found",
+                  "message": "Attester not found"
                 }
               }
             },
-            "description": "`error: attester_not_found`, with no `message`. An address is not checked against the StrKey rules on this route, so any well-formed path segment is answered with a 404 rather than a 400."
+            "description": "`error: attester_not_found`. An address is not checked against the StrKey rules on this route, so any well-formed path segment is answered with a 404 rather than a 400."
           },
           "429": {
             "content": {
@@ -10808,11 +10821,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "attester_not_found"
+                  "error": "attester_not_found",
+                  "message": "Attester not found"
                 }
               }
             },
-            "description": "`error: attester_not_found`, with no `message`."
+            "description": "`error: attester_not_found`."
           },
           "429": {
             "content": {
