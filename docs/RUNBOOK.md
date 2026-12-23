@@ -127,6 +127,19 @@ returns **503** with the gap details.
 - The `checks.gap` object shows `cursorLedger` (where the indexer was)
   and `oldestAvailable` (the oldest ledger the RPC still has).
 
+### Automatic backfill
+
+The indexer queues a `BackfillJob` row for the missing ledger range even
+when no manual action is taken. If `INDEXER_ARCHIVE_RPC_URL` is set to an
+archive RPC that still serves those ledgers, the lease holder drains the job
+automatically after a poll, applies the events idempotently, advances the
+cursor to the end of the range, and clears the gap once the cursor reaches
+the oldest ledger the live RPC serves. A failed attempt stays `pending` for
+the next cycle and becomes `failed` after five attempts; inspect the
+`BackfillJob` row's `lastError` and the log line "backfill job failed".
+Without an archive RPC the job remains `pending` and the manual options
+below still apply.
+
 ### Recovery options
 
 #### Option A — Restore a database snapshot

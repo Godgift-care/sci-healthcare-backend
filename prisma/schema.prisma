@@ -398,6 +398,30 @@ model IndexerState {
   gapCursorLedger Int?
 }
 
+/// A queued or completed automatic backfill for a missing ledger range (#442).
+///
+/// The indexer creates a row whenever it detects that its cursor had to skip
+/// ledgers (for example a cursor older than the RPC retention window). The
+/// lease holder drains pending rows using `INDEXER_ARCHIVE_RPC_URL` when one
+/// is configured, applies the events idempotently and advances the cursor
+/// once the range is covered.
+model BackfillJob {
+  id          Int       @id @default(autoincrement())
+  fromLedger  Int
+  toLedger    Int
+  /// Why the range was queued, e.g. `retention_gap`.
+  reason      String    @default("retention_gap")
+  /// pending | running | completed | failed
+  status      String    @default("pending")
+  attempts    Int       @default(0)
+  lastError   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  @@index([status, fromLedger])
+}
+
 /// One drip from the testnet demo faucet.
 ///
 /// Keyed by the on-chain event id rather than counted into a single row, so

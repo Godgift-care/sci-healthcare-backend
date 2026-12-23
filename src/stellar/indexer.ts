@@ -19,7 +19,9 @@ import { server, validateContractIds } from './client.js';
 import { asId, decodeEvent, serialiseEventData, type DecodedEvent } from './events.js';
 import { recordFailure } from './failed.js';
 import { IndexerLease } from './lease.js';
-import { collectEvents } from './paging.js';
+import { collectEvents, type EventSource } from './paging.js';
+import { detectMissingLedgerRanges, enqueueBackfillJob, runBackfillJobs } from './backfill.js';
+import { createServer } from './rpc-pool.js';
 import { withSpan } from '../tracing.js';
 import {
   readVoucherFromChain,
@@ -208,6 +210,12 @@ export type IndexerOptions = {
   reconcileIntervalMs?: number;
   /** Reconciliation runner, overridable for tests. */
   reconciliationRunner?: (options: ReconcileOptions) => Promise<ReconcileResult>;
+  /** Database client; defaults to the shared client and used per network schemas. */
+  db?: typeof prisma;
+  /** Archive RPC used to fill detected gaps; defaults to INDEXER_ARCHIVE_RPC_URL. */
+  backfillSource?: EventSource;
+  /** Set false to queue gap jobs without processing them. */
+  autoBackfill?: boolean;
 };
 
 export class Indexer {
@@ -235,6 +243,7 @@ export class Indexer {
   /** Last non-terminal voucher visited by the bounded reconciliation pass. */
   private lastReconcileVoucherId: string | undefined;
   private reconciling = false;
+  private backfillInFlight = false;
   private readonly lease: IndexerLease;
   private readonly shutdownTimeoutMs: number;
   private readonly voucherReader: VoucherReader;
@@ -245,12 +254,22 @@ export class Indexer {
   private readonly pageSize: number;
   private readonly reconcileIntervalMs: number;
   private readonly reconciliationRunner: (options: ReconcileOptions) => Promise<ReconcileResult>;
+  private readonly db: typeof prisma;
+  private readonly backfillSource: EventSource | undefined;
+  private readonly autoBackfill: boolean;
 
   constructor(
     private readonly log: FastifyBaseLogger,
     opts: IndexerOptions = {},
   ) {
-    this.lease = opts.lease ?? new IndexerLease();
+    this.db = opts.db ?? prisma;
+    this.lease = opts.lease ?? new IndexerLease(undefined, this.db);
+    this.autoBackfill = opts.autoBackfill ?? true;
+    this.backfillSource =
+      opts.backfillSource ??
+      (this.autoBackfill && env.INDEXER_ARCHIVE_RPC_URL
+        ? createServer(env.INDEXER_ARCHIVE_RPC_URL)
+        : undefined);
     this.shutdownTimeoutMs = opts.shutdownTimeoutMs ?? env.SHUTDOWN_TIMEOUT_MS;
     this.voucherReader = opts.voucherReader ?? readVoucherFromChain;
     this.optionsReader =
@@ -275,7 +294,7 @@ export class Indexer {
     // Initialize deployment tracking table from DEPLOYMENTS config.
     await this.initializeDeployments();
 
-    const state = await prisma.indexerState.findUnique({ where: { id: 1 } });
+    const state = await this.db.indexerState.findUnique({ where: { id: 1 } });
     if (!state) {
       const from =
         env.INDEXER_START_LEDGER > 0
@@ -284,7 +303,7 @@ export class Indexer {
               .sequence;
       // upsert, not create: two instances booting together must not race to
       // insert the one row.
-      await prisma.indexerState.upsert({
+      await this.db.indexerState.upsert({
         where: { id: 1 },
         create: { id: 1, lastLedger: from },
         update: {},
@@ -302,7 +321,7 @@ export class Indexer {
   private async initializeDeployments(): Promise<void> {
     const deployments = getAllDeployments();
     for (const dep of deployments) {
-      await prisma.deployment.upsert({
+      await this.db.deployment.upsert({
         where: { contractId: dep.contractId },
         create: {
           type: dep.type,
@@ -488,6 +507,7 @@ export class Indexer {
         span.setAttribute('indexer.events_applied', n);
         return n;
       });
+      await this.processBackfillIfDue();
       this.noteSuccess();
       return applied;
     } catch (err) {
@@ -566,7 +586,7 @@ export class Indexer {
     ];
     let providerById = new Map<string, string>();
     if (unresolved.length > 0) {
-      const rows = await prisma.voucher.findMany({
+      const rows = await this.db.voucher.findMany({
         where: { id: { in: unresolved } },
         select: { id: true, providerAddress: true },
       });
@@ -610,7 +630,7 @@ export class Indexer {
     // Reset first: any early return below means no backlog was detected.
     this.hasMore = false;
 
-    const state = await prisma.indexerState.findUniqueOrThrow({ where: { id: 1 } });
+    const state = await this.db.indexerState.findUniqueOrThrow({ where: { id: 1 } });
     recordIndexerPaused(state.paused);
     if (state.paused) {
       this.hasMore = false;
@@ -621,7 +641,7 @@ export class Indexer {
     const health = await withSpan('rpc.getHealth', () => this.rpcServer.getHealth());
     if (startLedger < health.oldestLedger) {
       if (!state.gap) {
-        await prisma.indexerState.update({
+        await this.db.indexerState.update({
           where: { id: 1 },
           data: {
             gap: true,
@@ -636,8 +656,25 @@ export class Indexer {
             cursorLedger: state.lastLedger,
           },
           'indexer has fallen outside the RPC retention window; ' +
-            'restore a database snapshot or accept a gap — see docs/RUNBOOK.md',
+            'queued a backfill job — see docs/RUNBOOK.md',
         );
+      }
+      for (const range of detectMissingLedgerRanges(
+        {
+          lastLedger: state.lastLedger,
+          gap: true,
+          gapCursorLedger: state.gapCursorLedger ?? state.lastLedger,
+          gapOldestLedger: state.gapOldestLedger ?? health.oldestLedger,
+        },
+        health.oldestLedger,
+      )) {
+        const { job, created } = await enqueueBackfillJob(this.db, range, 'retention_gap');
+        if (created) {
+          this.log.warn(
+            { jobId: job.id, fromLedger: job.fromLedger, toLedger: job.toLedger },
+            'automatic backfill job queued for missing ledger range',
+          );
+        }
       }
       return 0;
     }
@@ -678,7 +715,7 @@ export class Indexer {
     await withSpan('db.transaction', async (span) => {
       span.setAttribute('indexer.ledger.start', state.lastLedger);
       span.setAttribute('indexer.ledger.through', advanceTo);
-      return prisma.$transaction(
+      return this.db.$transaction(
         async (tx) => {
           for (const raw of events) {
             const decoded = decodeEvent(raw as never);
@@ -780,9 +817,41 @@ export class Indexer {
    */
   async applyEvent(e: DecodedEvent): Promise<void> {
     // Handlers write several rows; one transaction keeps an event atomic.
-    const pending = await prisma.$transaction((tx) => this.project(e, tx));
+    const pending = await this.db.$transaction((tx) => this.project(e, tx));
     recordEventLatency(e.ledgerClosedAt);
     if (pending) await this.publishCommitted([pending]);
+  }
+
+  /**
+   * Drains queued automatic backfill jobs when an archive RPC is configured.
+   * A failure leaves the job pending for the next cycle; it never turns a
+   * healthy poll into a failed one.
+   */
+  private async processBackfillIfDue(): Promise<void> {
+    if (!this.autoBackfill || !this.backfillSource || this.backfillInFlight) return;
+    this.backfillInFlight = true;
+    try {
+      const sponsorContract = process.env.SPONSOR_CONTRACT_ID;
+      const contractIds =
+        sponsorContract && !INDEXED_CONTRACTS.includes(sponsorContract)
+          ? [...INDEXED_CONTRACTS, sponsorContract]
+          : INDEXED_CONTRACTS;
+      const result = await runBackfillJobs({
+        db: this.db,
+        source: this.backfillSource,
+        contractIds,
+        applyEvent: (event) => this.applyEvent(event),
+        log: this.log,
+        pageSize: this.pageSize,
+      });
+      if (result.completed > 0 || result.failed > 0) {
+        this.log.info(result, 'automatic backfill pass finished');
+      }
+    } catch (err) {
+      this.log.warn({ err }, 'automatic backfill pass failed');
+    } finally {
+      this.backfillInFlight = false;
+    }
   }
 
   /**
@@ -813,9 +882,9 @@ export class Indexer {
     if (now - this.lastRetentionCheckAt < 60 * 60 * 1000) return;
     this.lastRetentionCheckAt = now;
     try {
-      await purgeExpiredOperationalData();
+      await purgeExpiredOperationalData({ client: this.db });
       // No-op unless EVENT_RETENTION_DAYS is set (#275).
-      await pruneContractEvents();
+      await pruneContractEvents({ client: this.db });
     } catch (err) {
       this.log.warn({ err }, 'operational data retention cleanup failed');
     }
