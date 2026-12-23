@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **SQL parameterisation audit in CI** (#476): `npm run lint:sql` (`scripts/check-sql-parameterisation.ts`) scans the TypeScript and JavaScript source with the TypeScript parser and fails on `$queryRawUnsafe`, `$executeRawUnsafe`, `Prisma.raw`, and SQL built by string concatenation or template interpolation. CI runs it in a dedicated `sql-lint` job. The indexer savepoints, Postgres constraint setup and SQLite orphan fixture now use Prisma's parameterised `$executeRaw` tagged templates instead of the unsafe raw methods. Tests in `src/__tests__/sql-parameterisation.test.ts` and `src/__tests__/ci-workflows.test.ts`.
 - Reconcile registry provider details and service prices/availability against chain state; add `--providers`, `--vouchers`, and `--repair` flags to the indexer reconciliation command. (#213)
 
 ### Added
