@@ -38,7 +38,8 @@ describe('database query duration metrics (#218)', () => {
     await expect(
       observeDatabaseQuery('Voucher', 'findFirst', async () => ({ beneficiaryRef: sensitive }), 500, warning, clock),
     ).resolves.toEqual({ beneficiaryRef: sensitive });
-    expect(warning).toHaveBeenCalledExactlyOnceWith({
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledWith({
       model: 'Voucher',
       operation: 'findFirst',
       durationMs: 750,

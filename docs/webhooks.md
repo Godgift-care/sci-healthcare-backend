@@ -308,7 +308,26 @@ ignored rather than merged, so a URL is never delivered twice). Malformed
 JSON, an unknown property, a bad URL or a missing secret fails at startup
 with the offending entry named; webhooks never start half-configured.
 Filters are applied when the outbox row is written, so a filtered-out event
-costs no row and no retry.
+costs no row and no retry. The same filters apply to voucher events and to the
+clinic and service events (`provider.registered`, `provider.status_changed`,
+`service.price_changed`).
+
+## Subscription and delivery API
+
+Integrators and operators can inspect what is configured, watch delivery
+health, and manage dead letters without reading logs:
+
+| Route | What it returns |
+| --- | --- |
+| `GET /webhooks/subscriptions` | Configured endpoints with their `events` and `provider` filters. Secrets and query tokens are never returned; `endpoint` is origin and path only. |
+| `GET /webhooks/deliveries/stats?days=7` | Per-subscription analytics for rows created in the last `days` (1–365, default 7): totals, delivered, pending, abandoned, attempts, `successRate`, `averageLatencyMs` and `failureReasons` with URLs redacted. |
+| `GET /webhooks/deliveries/failed?limit=50&offset=0` | Abandoned deliveries (the dead-letter queue), newest failure first, with payload, last error, status code and latency for inspection. |
+| `POST /webhooks/deliveries/:id/retry` | Atomically requeues one abandoned delivery with attempts reset. The dispatcher sends it on its next pass. A second request answers `409 webhook_delivery_not_failed`, so a double click cannot enqueue it twice. |
+
+A success rate is delivered divided by completed (delivered plus abandoned),
+so pending rows do not lower it. The outbox records the latency and HTTP status
+of the most recent attempt for these analytics; rows created before that
+migration keep null latency and are still counted in totals.
 
 ## Private destinations
 

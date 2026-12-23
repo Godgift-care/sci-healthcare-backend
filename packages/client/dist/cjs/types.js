@@ -33,6 +33,8 @@ exports.API_ERROR_CODES = [
     'receipt_not_found',
     'attester_not_found',
     'route_not_found',
+    'webhook_delivery_not_found',
+    'webhook_delivery_not_failed',
     'method_not_allowed',
     // Refusals that are about the server rather than the request.
     'rate_limited',

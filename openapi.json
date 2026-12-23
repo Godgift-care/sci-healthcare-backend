@@ -3727,6 +3727,423 @@
         }
       }
     },
+    "/v1/webhooks/subscriptions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "The webhook subscriptions configured through `WEBHOOK_ENDPOINTS` (or `WEBHOOK_URLS`), with each endpoint's origin and path only. `events` and `provider` are the filters applied before a delivery row is written: null means the subscription receives every event or clinic. Secrets and query tokens are never returned.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "enabled": true,
+                  "total": 2,
+                  "subscriptions": [
+                    {
+                      "endpoint": "https://clinic-a.example/hooks",
+                      "events": [
+                        "voucher_settled"
+                      ],
+                      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+                      "secretCount": 1
+                    },
+                    {
+                      "endpoint": "https://analytics.example/hooks",
+                      "events": null,
+                      "provider": null,
+                      "secretCount": 1
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/deliveries/stats": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Per-subscription webhook delivery analytics for the requested window (default 7 days, maximum 365). Counts cover outbox rows created in the window, `successRate` is delivered divided by completed (delivered + abandoned), `averageLatencyMs` is the mean recorded attempt latency, and `failureReasons` groups non-delivered rows by their last error with URLs redacted.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "enabled": true,
+                  "windowDays": 7,
+                  "since": "2026-12-16T12:00:00.000Z",
+                  "subscriptions": [
+                    {
+                      "endpoint": "https://clinic-a.example/hooks",
+                      "events": [
+                        "voucher_settled"
+                      ],
+                      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+                      "total": 10,
+                      "delivered": 8,
+                      "pending": 1,
+                      "abandoned": 1,
+                      "attempts": 11,
+                      "successRate": 0.8889,
+                      "averageLatencyMs": 184,
+                      "failureReasons": [
+                        {
+                          "reason": "HTTP 503",
+                          "count": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "issues": [
+                    {
+                      "code": "too_small",
+                      "path": [
+                        "days"
+                      ],
+                      "message": "Too small: expected number to be >=1"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` — `days` is not an integer between 1 and 365, so the analytics query never ran."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/deliveries/failed": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Abandoned webhook deliveries (the dead-letter queue), newest failure first, paginated by `limit` and `offset`. Each row carries the stored payload for inspection, the last error and HTTP status, and the configured endpoint with any query token stripped.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "total": 1,
+                  "limit": 50,
+                  "offset": 0,
+                  "deliveries": [
+                    {
+                      "id": "0b6f1e0a-6a11-4b1f-bf41-1c6a6b5c8f00",
+                      "endpoint": "https://clinic-a.example/hooks",
+                      "event": "voucher_settled",
+                      "voucherId": "42",
+                      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+                      "serviceCode": null,
+                      "status": "Settled",
+                      "ledger": 123456,
+                      "attempts": 6,
+                      "lastError": "HTTP 503",
+                      "statusCode": 503,
+                      "latencyMs": 240,
+                      "payload": {
+                        "event": "voucher_settled",
+                        "voucherId": "42",
+                        "status": "Settled",
+                        "ledger": 123456
+                      },
+                      "createdAt": "2026-12-23T09:00:00.000Z",
+                      "abandonedAt": "2026-12-23T09:03:00.000Z",
+                      "nextAttemptAt": "2026-12-23T09:02:40.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "issues": [
+                    {
+                      "code": "too_big",
+                      "path": [
+                        "limit"
+                      ],
+                      "message": "Too big: expected number to be <=100"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` — `limit` must be 1 to 100 and `offset` non-negative."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/deliveries/{id}/retry": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The abandoned delivery was atomically moved back to pending with `attempts` reset and `abandonedAt` cleared; the dispatcher sends it on its next pass. A second request for the same id finds no abandoned row and answers 409, so a double click cannot enqueue it twice.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "0b6f1e0a-6a11-4b1f-bf41-1c6a6b5c8f00",
+                  "status": "queued",
+                  "attempts": 0,
+                  "nextAttemptAt": "2026-12-23T12:00:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "issues": [
+                    {
+                      "code": "too_big",
+                      "path": [
+                        "id"
+                      ],
+                      "message": "Too big: expected string to have <=128 characters"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` — the delivery id path segment is empty or longer than 128 characters."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_delivery_not_found",
+                  "message": "Webhook delivery not found"
+                }
+              }
+            },
+            "description": "`error: webhook_delivery_not_found` — no outbox row has that id."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_delivery_not_failed",
+                  "message": "Only abandoned webhook deliveries can be retried"
+                }
+              }
+            },
+            "description": "`error: webhook_delivery_not_failed` — the row exists but is not abandoned (already delivered, pending, or already requeued by an earlier retry click)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/receipts": {
       "get": {
         "responses": {
@@ -8934,6 +9351,423 @@
               }
             },
             "description": "`error: bad_request` — the `hash` path segment is not 64 hexadecimal digits, so the request never reached the read model. `details` carries the schema violation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhooks/subscriptions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "The webhook subscriptions configured through `WEBHOOK_ENDPOINTS` (or `WEBHOOK_URLS`), with each endpoint's origin and path only. `events` and `provider` are the filters applied before a delivery row is written: null means the subscription receives every event or clinic. Secrets and query tokens are never returned.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "enabled": true,
+                  "total": 2,
+                  "subscriptions": [
+                    {
+                      "endpoint": "https://clinic-a.example/hooks",
+                      "events": [
+                        "voucher_settled"
+                      ],
+                      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+                      "secretCount": 1
+                    },
+                    {
+                      "endpoint": "https://analytics.example/hooks",
+                      "events": null,
+                      "provider": null,
+                      "secretCount": 1
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhooks/deliveries/stats": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Per-subscription webhook delivery analytics for the requested window (default 7 days, maximum 365). Counts cover outbox rows created in the window, `successRate` is delivered divided by completed (delivered + abandoned), `averageLatencyMs` is the mean recorded attempt latency, and `failureReasons` groups non-delivered rows by their last error with URLs redacted.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "enabled": true,
+                  "windowDays": 7,
+                  "since": "2026-12-16T12:00:00.000Z",
+                  "subscriptions": [
+                    {
+                      "endpoint": "https://clinic-a.example/hooks",
+                      "events": [
+                        "voucher_settled"
+                      ],
+                      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+                      "total": 10,
+                      "delivered": 8,
+                      "pending": 1,
+                      "abandoned": 1,
+                      "attempts": 11,
+                      "successRate": 0.8889,
+                      "averageLatencyMs": 184,
+                      "failureReasons": [
+                        {
+                          "reason": "HTTP 503",
+                          "count": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "issues": [
+                    {
+                      "code": "too_small",
+                      "path": [
+                        "days"
+                      ],
+                      "message": "Too small: expected number to be >=1"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` — `days` is not an integer between 1 and 365, so the analytics query never ran."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhooks/deliveries/failed": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Abandoned webhook deliveries (the dead-letter queue), newest failure first, paginated by `limit` and `offset`. Each row carries the stored payload for inspection, the last error and HTTP status, and the configured endpoint with any query token stripped.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "total": 1,
+                  "limit": 50,
+                  "offset": 0,
+                  "deliveries": [
+                    {
+                      "id": "0b6f1e0a-6a11-4b1f-bf41-1c6a6b5c8f00",
+                      "endpoint": "https://clinic-a.example/hooks",
+                      "event": "voucher_settled",
+                      "voucherId": "42",
+                      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+                      "serviceCode": null,
+                      "status": "Settled",
+                      "ledger": 123456,
+                      "attempts": 6,
+                      "lastError": "HTTP 503",
+                      "statusCode": 503,
+                      "latencyMs": 240,
+                      "payload": {
+                        "event": "voucher_settled",
+                        "voucherId": "42",
+                        "status": "Settled",
+                        "ledger": 123456
+                      },
+                      "createdAt": "2026-12-23T09:00:00.000Z",
+                      "abandonedAt": "2026-12-23T09:03:00.000Z",
+                      "nextAttemptAt": "2026-12-23T09:02:40.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "issues": [
+                    {
+                      "code": "too_big",
+                      "path": [
+                        "limit"
+                      ],
+                      "message": "Too big: expected number to be <=100"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` — `limit` must be 1 to 100 and `offset` non-negative."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhooks/deliveries/{id}/retry": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The abandoned delivery was atomically moved back to pending with `attempts` reset and `abandonedAt` cleared; the dispatcher sends it on its next pass. A second request for the same id finds no abandoned row and answers 409, so a double click cannot enqueue it twice.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "0b6f1e0a-6a11-4b1f-bf41-1c6a6b5c8f00",
+                  "status": "queued",
+                  "attempts": 0,
+                  "nextAttemptAt": "2026-12-23T12:00:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "issues": [
+                    {
+                      "code": "too_big",
+                      "path": [
+                        "id"
+                      ],
+                      "message": "Too big: expected string to have <=128 characters"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` — the delivery id path segment is empty or longer than 128 characters."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_delivery_not_found",
+                  "message": "Webhook delivery not found"
+                }
+              }
+            },
+            "description": "`error: webhook_delivery_not_found` — no outbox row has that id."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "webhook_delivery_not_failed",
+                  "message": "Only abandoned webhook deliveries can be retried"
+                }
+              }
+            },
+            "description": "`error: webhook_delivery_not_failed` — the row exists but is not abandoned (already delivered, pending, or already requeued by an earlier retry click)."
           },
           "429": {
             "content": {

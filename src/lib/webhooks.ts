@@ -195,6 +195,32 @@ function deliveryRow(url: string, event: WebhookEvent): Prisma.WebhookDeliveryCr
 }
 
 /**
+ * Public view of one configured subscription, with secrets removed (#444).
+ *
+ * `endpoint` is origin and path only, so a credential embedded in a query
+ * string never reaches an API response. The filters are exactly what the
+ * outbox applies before writing a delivery row.
+ */
+export type WebhookSubscriptionSummary = {
+  endpoint: string;
+  events: string[] | null;
+  provider: string | null;
+  /** Number of signing keys configured for this endpoint, never the keys. */
+  secretCount: number;
+};
+
+export function webhookSubscriptions(
+  endpoints: readonly WebhookEndpoint[] = WEBHOOK_ENDPOINTS,
+): WebhookSubscriptionSummary[] {
+  return endpoints.map((endpoint) => ({
+    endpoint: endpointLabel(endpoint.url),
+    events: endpoint.events === null ? null : [...endpoint.events],
+    provider: endpoint.provider,
+    secretCount: endpoint.secrets.length,
+  }));
+}
+
+/**
  * The `x-sci-signature` value for `body`: one digest per key, in order.
  *
  * A receiver compares the digest made with its own key against any entry in
@@ -457,6 +483,291 @@ export async function webhookBacklog(now: Date = new Date()): Promise<WebhookBac
   };
 }
 
+/** One failure-reason bucket in the delivery analytics response (#445). */
+export type WebhookFailureReason = {
+  reason: string;
+  count: number;
+};
+
+/** Per-subscription delivery analytics for the dashboard API (#445). */
+export type WebhookSubscriptionStats = {
+  /** Origin and path only; never a query string or secret. */
+  endpoint: string;
+  /** Event filter, or null when this subscription receives every event. */
+  events: string[] | null;
+  /** Clinic filter, or null when this subscription receives every clinic. */
+  provider: string | null;
+  /** Delivery rows created in the reporting window. */
+  total: number;
+  delivered: number;
+  pending: number;
+  abandoned: number;
+  /** Sum of `attempts` across the rows, including retries. */
+  attempts: number;
+  /** Delivered divided by completed (delivered + abandoned), 0..1; null when none completed. */
+  successRate: number | null;
+  /** Mean latency of attempts with a recorded duration, in milliseconds. */
+  averageLatencyMs: number | null;
+  /** Non-delivered rows grouped by their last error, most common first. */
+  failureReasons: WebhookFailureReason[];
+};
+
+export type WebhookDeliveryStats = {
+  enabled: boolean;
+  windowDays: number;
+  since: string;
+  subscriptions: WebhookSubscriptionStats[];
+};
+
+export type WebhookDeliveryStatsOptions = {
+  /** Reporting window in days, clamped to 1..365. Defaults to 7. */
+  days?: number;
+  now?: Date;
+  endpoints?: readonly WebhookEndpoint[];
+};
+
+/** Removes URL credentials and caps length before a failure reason is served. */
+function sanitizeFailureReason(error: string): string {
+  const bounded = error.replace(/https?:\/\/\S+/gi, '<url>').slice(0, 120);
+  return bounded === '' ? 'unknown_error' : bounded;
+}
+
+/**
+ * Aggregates the outbox into per-subscription analytics for `GET /webhooks/stats`.
+ *
+ * Rows are grouped by endpoint label, and every configured subscription gets a
+ * row even when it has no traffic in the window so a dashboard can show zero
+ * success rates instead of an absent subscription. The aggregation runs in
+ * memory over rows in the window: the outbox retention keeps that bounded,
+ * and it avoids engine-specific SQL for success rate and failure buckets.
+ */
+export async function webhookDeliveryStats(
+  opts: WebhookDeliveryStatsOptions = {},
+): Promise<WebhookDeliveryStats> {
+  const now = opts.now ?? new Date();
+  const windowDays = Math.min(365, Math.max(1, Math.trunc(opts.days ?? 7)));
+  const since = new Date(now.getTime() - windowDays * 24 * 60 * 60 * 1000);
+  const endpoints = opts.endpoints ?? WEBHOOK_ENDPOINTS;
+  const rows = await prisma.webhookDelivery.findMany({
+    where: { createdAt: { gte: since } },
+    select: {
+      url: true,
+      deliveredAt: true,
+      abandonedAt: true,
+      attempts: true,
+      latencyMs: true,
+      statusCode: true,
+      lastError: true,
+    },
+  });
+
+  type Accumulator = {
+    endpoint: string;
+    events: string[] | null;
+    provider: string | null;
+    total: number;
+    delivered: number;
+    pending: number;
+    abandoned: number;
+    attempts: number;
+    latencySum: number;
+    latencyCount: number;
+    failures: Map<string, number>;
+  };
+
+  const byEndpoint = new Map<string, Accumulator>();
+  const accumulator = (url: string): Accumulator => {
+    const id = endpointLabel(url);
+    let entry = byEndpoint.get(id);
+    if (!entry) {
+      const configured = endpoints.find((candidate) => candidate.url === url);
+      entry = {
+        endpoint: id,
+        events: configured?.events == null ? null : [...configured.events],
+        provider: configured?.provider ?? null,
+        total: 0,
+        delivered: 0,
+        pending: 0,
+        abandoned: 0,
+        attempts: 0,
+        latencySum: 0,
+        latencyCount: 0,
+        failures: new Map(),
+      };
+      byEndpoint.set(id, entry);
+    }
+    return entry;
+  };
+
+  for (const endpoint of endpoints) accumulator(endpoint.url);
+
+  for (const row of rows) {
+    const entry = accumulator(row.url);
+    entry.total += 1;
+    entry.attempts += row.attempts;
+    if (row.deliveredAt !== null) entry.delivered += 1;
+    else if (row.abandonedAt !== null) entry.abandoned += 1;
+    else entry.pending += 1;
+    if (row.latencyMs !== null) {
+      entry.latencySum += row.latencyMs;
+      entry.latencyCount += 1;
+    }
+    if (row.deliveredAt === null) {
+      const reason =
+        row.lastError !== null
+          ? sanitizeFailureReason(row.lastError)
+          : row.statusCode !== null
+            ? `HTTP ${row.statusCode}`
+            : 'not delivered';
+      entry.failures.set(reason, (entry.failures.get(reason) ?? 0) + 1);
+    }
+  }
+
+  const subscriptions: WebhookSubscriptionStats[] = [...byEndpoint.values()]
+    .sort((a, b) => a.endpoint.localeCompare(b.endpoint))
+    .map((entry) => {
+      const completed = entry.delivered + entry.abandoned;
+      return {
+        endpoint: entry.endpoint,
+        events: entry.events,
+        provider: entry.provider,
+        total: entry.total,
+        delivered: entry.delivered,
+        pending: entry.pending,
+        abandoned: entry.abandoned,
+        attempts: entry.attempts,
+        successRate: completed > 0 ? Number((entry.delivered / completed).toFixed(4)) : null,
+        averageLatencyMs:
+          entry.latencyCount > 0 ? Math.round(entry.latencySum / entry.latencyCount) : null,
+        failureReasons: [...entry.failures.entries()]
+          .map(([reason, count]) => ({ reason, count }))
+          .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason)),
+      };
+    });
+
+  return {
+    enabled: endpoints.length > 0,
+    windowDays,
+    since: since.toISOString(),
+    subscriptions,
+  };
+}
+
+/** One dead-letter row returned by `GET /webhooks/deliveries/failed` (#446). */
+export type FailedWebhookDelivery = {
+  id: string;
+  endpoint: string;
+  event: string;
+  voucherId: string | null;
+  provider: string | null;
+  serviceCode: number | null;
+  status: string | null;
+  ledger: number;
+  attempts: number;
+  lastError: string | null;
+  statusCode: number | null;
+  latencyMs: number | null;
+  payload: unknown;
+  createdAt: string;
+  abandonedAt: string | null;
+  nextAttemptAt: string;
+};
+
+export type FailedWebhookDeliveries = {
+  total: number;
+  limit: number;
+  offset: number;
+  deliveries: FailedWebhookDelivery[];
+};
+
+/** Lists abandoned (dead-letter) deliveries, newest failure first. */
+export async function listFailedWebhookDeliveries(
+  opts: { limit?: number; offset?: number } = {},
+): Promise<FailedWebhookDeliveries> {
+  const limit = Math.min(100, Math.max(1, Math.trunc(opts.limit ?? 50)));
+  const offset = Math.max(0, Math.trunc(opts.offset ?? 0));
+  const where = { abandonedAt: { not: null } };
+  const [total, rows] = await Promise.all([
+    prisma.webhookDelivery.count({ where }),
+    prisma.webhookDelivery.findMany({
+      where,
+      orderBy: [{ abandonedAt: 'desc' }, { id: 'asc' }],
+      take: limit,
+      skip: offset,
+    }),
+  ]);
+
+  return {
+    total,
+    limit,
+    offset,
+    deliveries: rows.map((row) => ({
+      id: row.id,
+      endpoint: endpointLabel(row.url),
+      event: row.event,
+      voucherId: row.voucherId,
+      provider: row.provider,
+      serviceCode: row.serviceCode,
+      status: row.status,
+      ledger: row.ledger,
+      attempts: row.attempts,
+      lastError: row.lastError,
+      statusCode: row.statusCode,
+      latencyMs: row.latencyMs,
+      payload: parseStoredPayload(row.payload),
+      createdAt: row.createdAt.toISOString(),
+      abandonedAt: row.abandonedAt === null ? null : row.abandonedAt.toISOString(),
+      nextAttemptAt: row.nextAttemptAt.toISOString(),
+    })),
+  };
+}
+
+function parseStoredPayload(payload: string): unknown {
+  try {
+    return JSON.parse(payload);
+  } catch {
+    return null;
+  }
+}
+
+export type RetryWebhookDeliveryResult =
+  | { status: 'queued'; id: string; nextAttemptAt: string }
+  | { status: 'not_found' }
+  | { status: 'not_failed' };
+
+/**
+ * Requeues one abandoned delivery for another attempt (#446).
+ *
+ * The state transition is a single conditional UPDATE (`abandonedAt != null`),
+ * so two concurrent retry clicks cannot both succeed: the first clears
+ * `abandonedAt` and resets the attempt counter, and the second matches no row
+ * and gets `not_failed`. The dispatcher then picks the row up on its next
+ * pass, keeping manual retries on the same signed outbox path as every other
+ * delivery.
+ */
+export async function retryFailedWebhookDelivery(
+  id: string,
+  now: Date = new Date(),
+): Promise<RetryWebhookDeliveryResult> {
+  const nextAttemptAt = now;
+  const updated = await prisma.webhookDelivery.updateMany({
+    where: { id, abandonedAt: { not: null }, deliveredAt: null },
+    data: {
+      abandonedAt: null,
+      nextAttemptAt,
+      attempts: 0,
+      lastError: null,
+      latencyMs: null,
+      statusCode: null,
+    },
+  });
+  if (updated.count === 1) {
+    return { status: 'queued', id, nextAttemptAt: nextAttemptAt.toISOString() };
+  }
+  const row = await prisma.webhookDelivery.findUnique({ where: { id }, select: { id: true } });
+  return row === null ? { status: 'not_found' } : { status: 'not_failed' };
+}
+
 type OutboxRow = {
   id: string;
   url: string;
@@ -698,6 +1009,7 @@ export class WebhookDispatcher {
     const attempts = row.attempts + 1;
     let error: string | null = null;
     let retryable = true;
+    let statusCode: number | null = null;
     const startedAt = performance.now();
     // Hash the configured endpoint's numeric index, never its URL or credentials.
     const endpointIndex = this.endpoints.findIndex((candidate) => candidate.url === row.url);
@@ -720,13 +1032,20 @@ export class WebhookDispatcher {
       }
 
       const res = await this.post(row, attempts);
+      statusCode = res.status;
       outcome = res.ok ? 'success' : 'http_error';
 
       if (res.ok) {
         this.circuit.recordSuccess(row.url);
         await prisma.webhookDelivery.update({
           where: { id: row.id },
-          data: { attempts, deliveredAt: this.now(), lastError: null },
+          data: {
+            attempts,
+            deliveredAt: this.now(),
+            lastError: null,
+            latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
+            statusCode,
+          },
         });
         this.log.info(
           {
@@ -772,6 +1091,8 @@ export class WebhookDispatcher {
       data: {
         attempts,
         lastError: error,
+        latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        statusCode,
         ...(abandoned
           ? { abandonedAt: this.now() }
           : {

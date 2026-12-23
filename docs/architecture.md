@@ -84,6 +84,13 @@ contracts in the same change.
 Both base64 XDR strings and already-parsed ScVals are accepted, because the
 RPC response shape has varied across SDK versions.
 
+With `INDEXER_WORKERS` above `1`, `DecodeWorkerPool`
+(`src/stellar/worker-pool.ts`) splits a page into contiguous chunks and decodes
+them on worker threads, flattening the results back in RPC order. The default
+`1` decodes inline. Decoding is pure CPU work; projection still runs in order
+inside the single-writer transaction. If a worker cannot start, the pool logs
+once and falls back to inline decoding rather than stalling the cursor.
+
 ### 4. Apply
 
 `applyEvent()` (`src/stellar/indexer.ts`) switches on the event name and

@@ -412,7 +412,9 @@ retries and backs off independently.
 | `deliveredAt` | `DateTime?` | Yes | dispatcher, on a 2xx response | Non-null means delivered; the row is retired |
 | `abandonedAt` | `DateTime?` | Yes | dispatcher, on a permanent 4xx or the final attempt | Never retried again once set |
 | `lastError` | `String?` | Yes | dispatcher, per attempt | `HTTP <status>` or the network error message |
-| `createdAt` | `DateTime` | No | database default `now()` | When it was enqueued |
+| `latencyMs` | `Int?` | Yes | dispatcher, duration of the most recent attempt | Null for rows created before analytics were recorded (#445) |
+| `statusCode` | `Int?` | Yes | dispatcher, HTTP status of the most recent attempt | Null for network or blocked failures |
+| `createdAt` | `DateTime` | No | database default `now()` | When it was enqueued; indexed for the analytics window |
 
 ## `DailyStat`
 

@@ -126,6 +126,13 @@ const envShape = z.object({
   INDEXER_START_LEDGER: z.coerce.number().int().nonnegative().default(0),
   INDEXER_POLL_MS: z.coerce.number().int().positive().default(5000),
   INDEXER_PAGE_SIZE: z.coerce.number().int().min(1).max(1000).default(200),
+  /**
+   * Worker threads used to decode RPC events in parallel (#438). Decoding is
+   * CPU-bound XDR work, so high-throughput chains can spread it over several
+   * threads. Projection still runs in ledger order inside the single-writer
+   * transaction; only decoding is parallel. `1` disables the worker pool.
+   */
+  INDEXER_WORKERS: z.coerce.number().int().min(1).max(64).default(1),
   /** Periodic chain reconciliation; unset disables automatic passes. */
   RECONCILE_INTERVAL_MS: z.preprocess(
     blankToUndefined,

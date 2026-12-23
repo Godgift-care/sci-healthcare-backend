@@ -562,9 +562,14 @@ model WebhookDelivery {
   /// response such as a 404. Never retried again once set.
   abandonedAt   DateTime?
   lastError     String?
+  /// Duration of the most recent delivery attempt in milliseconds (#445).
+  latencyMs     Int?
+  /// HTTP status of the most recent attempt; null for network/blocked failures.
+  statusCode    Int?
   createdAt     DateTime  @default(now())
 
   @@index([deliveredAt, abandonedAt, nextAttemptAt])
+  @@index([createdAt])
 }
 
 /// Pre-aggregated daily voucher activity stats for GET /stats/daily.
