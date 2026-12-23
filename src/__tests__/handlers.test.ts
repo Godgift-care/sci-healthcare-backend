@@ -4,7 +4,9 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../db.js';
 import { env } from '../env.js';
 import { decodeEvent, type DecodedEvent } from '../stellar/events.js';
+import { ContractReadError } from '../stellar/client.js';
 import {
+  handleVoucherStatus,
   lookupDeploymentId,
   onAdminChanged,
   onAdminProposed,
@@ -20,6 +22,8 @@ import {
   onServiceUpserted,
   onVoucherClaimed,
   onVoucherCreated,
+  onVoucherStatus,
+  repairMissingVoucher,
   storedMetadataUri,
   topicProvider,
   voucherSignal,
@@ -369,6 +373,131 @@ describe('stellar handler modules', () => {
       const row = await prisma.voucher.findUniqueOrThrow({ where: { id: '123' } });
       expect(row.status).toBe('Claimed');
       expect(row.claimedAt).toBeInstanceOf(Date);
+    });
+
+    it('repairs a missing voucher, rejects one absent from chain and logs once', async () => {
+      const chain = {
+        id: 1n,
+        funder: FUNDER,
+        beneficiary_ref: Buffer.from(REF, 'hex'),
+        provider: CLINIC,
+        service_code: 1n,
+        amount: 100n,
+        status: 1n,
+        created_at: 1_760_000_000n,
+        expires_at: 1_760_500_000n,
+        claimed_at: 0n,
+        attested_at: 0n,
+        dispute_deadline: 0n,
+      };
+      await expect(
+        prisma.$transaction((tx) =>
+          repairMissingVoucher(tx, 'absent-voucher', env.VOUCHER_CONTRACT_ID, {
+            voucherReader: async () => null,
+          }),
+        ),
+      ).rejects.toThrow(/not on chain/);
+
+      const warn = vi.fn();
+      const log = { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() };
+      const repairedVouchers = new Set<string>();
+      await prisma.$transaction((tx) =>
+        repairMissingVoucher(tx, '701', env.VOUCHER_CONTRACT_ID, {
+          voucherReader: async () => chain,
+          repairedVouchers,
+          log: log as never,
+        }),
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      repairedVouchers.add('702');
+      await prisma.$transaction((tx) =>
+        repairMissingVoucher(tx, '702', env.VOUCHER_CONTRACT_ID, {
+          voucherReader: async () => chain,
+          repairedVouchers,
+          log: log as never,
+        }),
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('records refunds and claims with options reader outcomes', async () => {
+      const chain = {
+        id: 1n,
+        funder: FUNDER,
+        beneficiary_ref: Buffer.from(REF, 'hex'),
+        provider: CLINIC,
+        service_code: 1n,
+        amount: 100n,
+        status: 1n,
+        created_at: 1_760_000_000n,
+        expires_at: 1_760_500_000n,
+        claimed_at: 0n,
+        attested_at: 0n,
+        dispute_deadline: 0n,
+      };
+      const ctx = { voucherReader: async () => chain };
+
+      await prisma.$transaction((tx) =>
+        repairMissingVoucher(tx, '703', env.VOUCHER_CONTRACT_ID, ctx),
+      );
+      const refunded = await prisma.$transaction((tx) =>
+        onVoucherStatus(
+          tx,
+          { voucher_id: 703n },
+          'Refunded',
+          { refundedAt: new Date() },
+          env.VOUCHER_CONTRACT_ID,
+          ctx,
+        ),
+      );
+      expect(refunded).toBeUndefined();
+      const again = await prisma.$transaction((tx) =>
+        onVoucherStatus(tx, { voucher_id: 703n }, 'Refunded', {}, env.VOUCHER_CONTRACT_ID, ctx),
+      );
+      expect(again).toBeUndefined();
+
+      const claimEvent = rawEvent(
+        'voucher_claimed',
+        120,
+        { voucher_id: 703n, claimed_at: 1_760_050_000n },
+        [addr(CLINIC)],
+        env.VOUCHER_CONTRACT_ID,
+      );
+      const signal = await prisma.$transaction((tx) =>
+        handleVoucherStatus(tx, claimEvent, 'Claimed', { claimedAt: new Date() }, null, ctx),
+      );
+      expect(signal.providerAddress).toBeNull();
+
+      const options: Array<
+        () => Promise<{ dispute_window: unknown; presence_commitment: unknown } | null>
+      > = [
+        async () => null,
+        async () => ({ dispute_window: null, presence_commitment: Buffer.alloc(32, 9) }),
+        async () => {
+          throw new ContractReadError('C', 'get_voucher_options', 'boom');
+        },
+        async () => {
+          throw new Error('unexpected');
+        },
+      ];
+      let ledger = 121;
+      for (const optionsReader of options) {
+        const id = BigInt(710 + ledger);
+        await prisma.$transaction((tx) =>
+          repairMissingVoucher(tx, id.toString(), env.VOUCHER_CONTRACT_ID, ctx),
+        );
+        const event = rawEvent(
+          'voucher_claimed',
+          ledger,
+          { voucher_id: id, claimed_at: 1_760_050_000n },
+          [addr(CLINIC)],
+          env.VOUCHER_CONTRACT_ID,
+        );
+        await prisma.$transaction((tx) =>
+          onVoucherClaimed(tx, event, { voucherReader: async () => chain, optionsReader }),
+        );
+        ledger += 1;
+      }
     });
 
     it('onDisputeResolved records dispute resolution outcome', async () => {

@@ -256,6 +256,15 @@ describe('WEBHOOK_ENDPOINTS parsing (#263)', () => {
     if (!result.success) {
       expect(result.error.issues.some((i) => i.path.includes('WEBHOOK_ENDPOINTS'))).toBe(true);
     }
+    const badUrl = schema.safeParse({
+      ...validBaseEnv,
+      WEBHOOK_URLS: 'ftp://clinic.example/hooks',
+      WEBHOOK_SECRETS: SECRET,
+    });
+    expect(badUrl.success).toBe(false);
+    if (!badUrl.success) {
+      expect(badUrl.error.issues.map((i) => i.message).join('\n')).toContain('invalid http(s) URL');
+    }
   });
 
   it('lets WEBHOOK_ENDPOINTS replace the flat URL list', () => {

@@ -1,13 +1,22 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 
 import type { FastifyBaseLogger } from 'fastify';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { prisma } from '../db.js';
 import { env } from '../env.js';
-import { exportSnapshot, importSnapshot, readSnapshot, writeSnapshot } from '../lib/snapshot.js';
+import {
+  exportSnapshot,
+  importSnapshot,
+  readSnapshot,
+  SNAPSHOT_TABLES,
+  SNAPSHOT_VERSION,
+  writeSnapshot,
+  type Snapshot,
+} from '../lib/snapshot.js';
 import { server, validateContractIds } from '../stellar/client.js';
 import { Indexer } from '../stellar/indexer.js';
 
@@ -182,4 +191,63 @@ describe('read-model snapshots (#141)', () => {
       await clearDatabase();
     }
   });
+
+  it('rejects malformed snapshot files before importing anything', async () => {
+    const valid = emptySnapshot();
+    const badInputs: unknown[] = [
+      null,
+      { ...valid, version: 99 },
+      { ...valid, tables: null },
+      { ...valid, tables: { ...valid.tables, provider: undefined } },
+      { ...valid, cursor: { id: 1 } },
+    ];
+    expect(valid.version).toBe(SNAPSHOT_VERSION);
+    expect(SNAPSHOT_TABLES).toContain('provider');
+
+    const directory = await mkdtemp(join(tmpdir(), 'sci-snapshot-bad-'));
+    const file = join(directory, 'snapshot.json.gz');
+    try {
+      for (const bad of badInputs) {
+        await writeFile(file, gzipSync(JSON.stringify(bad)));
+        await expect(readSnapshot(file)).rejects.toThrow(/snapshot/i);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects invalid rows and a non-empty database on import', async () => {
+    await expect(
+      importSnapshot({
+        ...emptySnapshot(),
+        tables: { ...emptySnapshot().tables, provider: [null] },
+      }),
+    ).rejects.toThrow(/Invalid row in snapshot table provider/);
+
+    await prisma.provider.create({
+      data: {
+        address: CLINIC,
+        name: 'Clinic',
+        country: 'NG',
+        status: 'Active',
+        registeredAt: new Date(0),
+      },
+    });
+    try {
+      await expect(importSnapshot(emptySnapshot())).rejects.toThrow(/requires an empty database/);
+    } finally {
+      await clearDatabase();
+    }
+  });
 });
+
+function emptySnapshot(): Snapshot {
+  return {
+    version: SNAPSHOT_VERSION,
+    exportedAt: new Date(0).toISOString(),
+    tables: Object.fromEntries(
+      SNAPSHOT_TABLES.map((table) => [table, []]),
+    ) as unknown as Snapshot['tables'],
+    cursor: null,
+  };
+}

@@ -129,6 +129,29 @@ describe('parseServiceHours (#487)', () => {
     const schedule = parseServiceHours({ mon: '18:00-08:00, 09:00-12:00' });
     expect(schedule?.mon).toEqual([{ open: '09:00', close: '12:00' }]);
   });
+
+  it('rejects invalid clock values and non-string day entries', () => {
+    expect(parseServiceHours({ mon: '25:00-26:00' })?.mon).toEqual([]);
+    expect(parseServiceHours({ mon: '09:60-17:00' })?.mon).toEqual([]);
+    expect(parseServiceHours({ mon: '09:00-24:30' })?.mon).toEqual([]);
+    expect(parseServiceHours({ mon: 42 as unknown as string })).toBeNull();
+    expect(parseServiceHours({ mon: '   ' })?.mon).toEqual([]);
+    expect(parseServiceHours({ mon: 'soon' })?.mon).toEqual([]);
+    expect(parseServiceHours([] as unknown as Record<string, string>)).toBeNull();
+  });
+
+  it('ignores unrecognised text, day specs and closed segments', () => {
+    expect(parseServiceHours('Mon 09:00-17:00 extra')).toBeNull();
+    expect(parseServiceHours('Mon 25:00-26:00')).toBeNull();
+    expect(parseServiceHours(', 09:00-17:00')).toBeNull();
+    expect(parseServiceHours('Funday 09:00-17:00')).toBeNull();
+    expect(parseServiceHours('Mon-Funday 09:00-17:00')).toBeNull();
+    expect(parseServiceHours('Mon-Tue-Wed 09:00-17:00')).toBeNull();
+    expect(parseServiceHours('09:00-17:00')).toBeNull();
+    const withClosed = parseServiceHours('Mon 09:00-17:00; closed');
+    expect(withClosed?.mon).toEqual([{ open: '09:00', close: '17:00' }]);
+    expect(withClosed?.sun).toEqual([]);
+  });
 });
 
 describe('nextAvailableSlots (#487)', () => {
@@ -177,14 +200,17 @@ describe('nextAvailableSlots (#487)', () => {
   });
 
   it('returns no slots for non-positive input', () => {
-    expect(
-      nextAvailableSlots(schedule, {
-        from: new Date('2026-12-21T00:00:00.000Z'),
-        days: 0,
-        limit: 5,
-        slotMinutes: 30,
-      }),
-    ).toEqual([]);
+    for (const overrides of [{ days: 0 }, { limit: 0 }, { slotMinutes: 0 }]) {
+      expect(
+        nextAvailableSlots(schedule, {
+          from: new Date('2026-12-21T00:00:00.000Z'),
+          days: 1,
+          limit: 5,
+          slotMinutes: 30,
+          ...overrides,
+        }),
+      ).toEqual([]);
+    }
   });
 });
 
@@ -252,6 +278,14 @@ describe('GET /v1/providers/:address/availability (#487)', () => {
     expect(body.serviceHours).toBeNull();
     expect(body.nextAvailableSlots).toEqual([]);
     expect(body.acceptingVouchers).toBe(true);
+  });
+
+  it('defaults `from` to now when it is omitted', async () => {
+    await createProvider(PROVIDER, { metadata: { hours: '24/7' } });
+    const { status, body } = await get(`/v1/providers/${PROVIDER}/availability?limit=1`);
+    expect(status).toBe(200);
+    expect(body.nextAvailableSlots).toHaveLength(1);
+    expect(Date.parse(body.nextAvailableSlots[0].start)).toBeGreaterThanOrEqual(Date.now() - 1000);
   });
 
   it('does not offer slots to a suspended provider', async () => {

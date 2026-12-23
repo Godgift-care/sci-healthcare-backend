@@ -8,6 +8,12 @@
   "engines": {
     "node": ">=20.12"
   },
+  "overrides": {
+    "axios": "1.23.0",
+    "glob": {
+      "minimatch": "11.0.22"
+    }
+  },
   "workspaces": [
     "packages/*"
   ],

@@ -135,6 +135,30 @@ describe('admin request signing primitives (#475)', () => {
     ).toMatchObject({ ok: false, code: 'admin_signature_invalid' });
   });
 
+  it('accepts repeated headers, rejects a non-numeric timestamp and skips empty secrets', () => {
+    const timestamp = 1_800_000_000;
+    const body = '{"reason":"x"}';
+    const signature = signAdminRequest(body, SECRET, timestamp);
+    expect(
+      verifyAdminRequestSignature({
+        body,
+        signature: [signature],
+        timestamp: [String(timestamp)],
+        secrets: ['', SECRET],
+        nowSeconds: timestamp,
+      }),
+    ).toEqual({ ok: true });
+    expect(
+      verifyAdminRequestSignature({
+        body,
+        signature,
+        timestamp: 'soon',
+        secrets: [SECRET],
+        nowSeconds: timestamp,
+      }),
+    ).toMatchObject({ ok: false, code: 'admin_signature_invalid' });
+  });
+
   it('rejects missing headers, malformed values and stale timestamps', () => {
     const timestamp = 1_800_000_000;
     expect(
@@ -278,6 +302,21 @@ describe('POST /v1/admin/indexer/* (#475)', () => {
     } finally {
       await disabled.close();
     }
+  });
+
+  it('accepts a signed request with no body and no content type', async () => {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/admin/indexer/resume',
+      headers: {
+        'x-forwarded-for': '10.99.99.99',
+        [ADMIN_TIMESTAMP_HEADER]: String(timestamp),
+        [ADMIN_SIGNATURE_HEADER]: signAdminRequest('', SECRET, timestamp),
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ paused: false, lastLedger: LAST_LEDGER });
   });
 
   it('answers 405 for a GET on an admin action path', async () => {
