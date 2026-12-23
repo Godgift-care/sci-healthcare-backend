@@ -40,10 +40,7 @@ export async function start(opts: WorkerOptions = {}): Promise<Indexer> {
     if (shuttingDown) return;
     shuttingDown = true;
     beginDraining();
-    log.info(
-      { signal, timeoutMs: env.SHUTDOWN_TIMEOUT_MS, drainMs: env.SHUTDOWN_DRAIN_MS },
-      'shutting down indexer: draining then finishing the current cycle',
-    );
+    log.info({ signal }, 'shutting down indexer: draining then finishing the current cycle');
     try {
       maintenance.stop();
       await waitForDrain(env.SHUTDOWN_DRAIN_MS);

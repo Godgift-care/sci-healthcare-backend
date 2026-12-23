@@ -68,9 +68,7 @@ async function main(argv: string[]): Promise<void> {
   }
 
   if (!args.force && !isWithinMaintenanceWindow(new Date(), windows)) {
-    console.log(
-      `Outside DB_MAINTENANCE_WINDOWS (${env.DB_MAINTENANCE_WINDOWS} UTC); use --force to run anyway.`,
-    );
+    console.log('Outside DB_MAINTENANCE_WINDOWS; use --force to run anyway.');
     return;
   }
 
@@ -92,8 +90,8 @@ async function main(argv: string[]): Promise<void> {
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(entry).href) {
   main(process.argv.slice(2))
-    .catch((err: unknown) => {
-      console.error(err);
+    .catch(() => {
+      console.error('Database maintenance failed');
       process.exitCode = 1;
     })
     .finally(() => disconnect());

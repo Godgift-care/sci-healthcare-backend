@@ -24,10 +24,14 @@ import { env } from '../env.js';
 import {
   METADATA_URI_MAX_LENGTH,
   fetchProviderMetadata,
+  isPermanentMetadataError,
+  metadataFetchUrl,
   metadataUriOf,
   parseProviderMetadata,
+  providerMetadataErrorOf,
   providerMetadataJsonSchema,
   providerMetadataOf,
+  providerMetadataStatusOf,
   refreshDueProviderMetadata,
 } from '../lib/provider-metadata.js';
 import { decodeEvent, type DecodedEvent } from '../stellar/events.js';
@@ -729,5 +733,45 @@ describe('provider routes serve cached metadata (#159)', () => {
       (p) => p.address === CLINIC,
     );
     expect(provider).toEqual({ address: CLINIC, metadata: VALID_DOCUMENT });
+  });
+});
+
+describe('metadata state helpers (#271)', () => {
+  it('treats only known permanent errors as permanent', () => {
+    expect(isPermanentMetadataError('invalid_url')).toBe(true);
+    expect(isPermanentMetadataError('timeout')).toBe(false);
+    expect(isPermanentMetadataError(null)).toBe(false);
+    expect(isPermanentMetadataError(undefined)).toBe(false);
+  });
+
+  it('falls back to pending/ok status and an unknown error code', () => {
+    expect(
+      providerMetadataStatusOf({ metadataUri: 'https://x', metadataStatus: null, metadata: null }),
+    ).toBe('pending');
+    expect(
+      providerMetadataStatusOf({ metadataUri: 'https://x', metadataStatus: null, metadata: '{}' }),
+    ).toBe('ok');
+    expect(
+      providerMetadataStatusOf({ metadataUri: null, metadataStatus: null, metadata: null }),
+    ).toBeNull();
+    expect(providerMetadataErrorOf({ metadataError: 'not-a-code' })).toBe('unknown');
+    expect(providerMetadataErrorOf({ metadataError: null })).toBeNull();
+  });
+
+  it('resolves ipfs gateway variants and rejects bad gateways', () => {
+    expect(
+      metadataFetchUrl('ipfs://ipfs/bafyabc/metadata.json', 'https://gw.example/ipfs/').toString(),
+    ).toBe('https://gw.example/ipfs/bafyabc/metadata.json');
+    expect(() => metadataFetchUrl('ipfs://bafyabc', 'ftp://gw.example')).toThrow(/must be http/);
+    expect(() => metadataFetchUrl('ipfs://bafyabc', 'not a url')).toThrow(/not a valid URL/);
+  });
+
+  it('treats a response with no body as invalid JSON', async () => {
+    await expect(
+      fetchProviderMetadata('https://clinic.example/meta.json', {
+        fetchImpl: (async () => new Response(null, { status: 200 })) as typeof fetch,
+        allowPrivate: true,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_json' });
   });
 });

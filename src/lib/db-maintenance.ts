@@ -39,9 +39,7 @@ export function parseMaintenanceWindows(raw: string): MaintenanceWindow[] {
     const start = from === undefined ? null : parseClock(from);
     const end = to === undefined ? null : parseClock(to);
     if (start === null || end === null || extra !== undefined) {
-      throw new Error(
-        `Invalid DB_MAINTENANCE_WINDOWS entry "${trimmed}"; expected HH:MM-HH:MM (UTC)`,
-      );
+      throw new Error('Invalid DB_MAINTENANCE_WINDOWS entry; expected HH:MM-HH:MM (UTC)');
     }
     windows.push({ start, end });
   }
@@ -68,7 +66,7 @@ export function parseMaintenanceTables(raw: string): string[] {
     const table = entry.trim();
     if (table === '' || seen.has(table)) continue;
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) {
-      throw new Error(`Invalid DB_MAINTENANCE_REINDEX_TABLES entry "${table}"`);
+      throw new Error('Invalid DB_MAINTENANCE_REINDEX_TABLES entry');
     }
     seen.add(table);
     tables.push(table);
@@ -250,15 +248,7 @@ export function startDatabaseMaintenanceScheduler(
   timer?.unref?.();
 
   if (enabled) {
-    options.log.info(
-      {
-        windows: options.windows ?? config.DB_MAINTENANCE_WINDOWS,
-        vacuumIntervalMs,
-        reindexIntervalMs,
-        tables,
-      },
-      'database maintenance scheduler started',
-    );
+    options.log.info('database maintenance scheduler started');
   }
 
   return {

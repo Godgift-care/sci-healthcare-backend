@@ -11,6 +11,8 @@ import {
   maintenanceStatements,
   parseMaintenanceTables,
   parseMaintenanceWindows,
+  runMaintenanceJob,
+  runScheduledMaintenanceJob,
   startDatabaseMaintenanceScheduler,
 } from '../lib/db-maintenance.js';
 import { beginDraining, isDraining, resetDraining, waitForDrain } from '../lib/draining.js';
@@ -19,6 +21,7 @@ import {
   logRedactionOptions,
   parseRedactFields,
   redactBeneficiaryRef,
+  redactionPaths,
   redactLogObject,
   redactUrl,
 } from '../lib/log-redaction.js';
@@ -36,8 +39,18 @@ describe('configurable log redaction (#448)', () => {
       'patientName',
     ]);
     expect(parseRedactFields('')).toEqual([]);
+    expect(parseRedactFields(undefined)).toEqual([]);
     expect(DEFAULT_REDACT_FIELDS).toContain('beneficiaryRef');
     expect(DEFAULT_REDACT_FIELDS).toContain('beneficiaryAddress');
+  });
+
+  it('returns URLs and objects unchanged when no fields are configured', () => {
+    expect(redactUrl('/v?beneficiaryRef=secret', [])).toBe('/v?beneficiaryRef=secret');
+    // A dotted field cannot match a query parameter; skip it cleanly.
+    expect(redactUrl('/v?beneficiaryRef=secret', ['nested.ref'])).toBe('/v?beneficiaryRef=secret');
+    const input = { beneficiaryRef: 'secret' };
+    expect(redactLogObject(input, [])).toBe(input);
+    expect(redactionPaths(['bad-field'])).toEqual([]);
   });
 
   it('masks configured fields in URLs and leaves other parameters alone', () => {
@@ -142,9 +155,16 @@ describe('database maintenance (#450)', () => {
 
   it('rejects malformed windows and unsafe table names', () => {
     expect(() => parseMaintenanceWindows('2:00-4:00')).toThrow(/Invalid DB_MAINTENANCE_WINDOWS/);
+    expect(() => parseMaintenanceWindows('02:00')).toThrow(/Invalid DB_MAINTENANCE_WINDOWS/);
+    expect(() => parseMaintenanceWindows('02:00-04:00-05:00')).toThrow(
+      /Invalid DB_MAINTENANCE_WINDOWS/,
+    );
     expect(() => parseMaintenanceTables('Voucher; DROP TABLE x')).toThrow(
       /Invalid DB_MAINTENANCE_REINDEX_TABLES/,
     );
+    expect(parseMaintenanceWindows(' , 02:00-04:00')).toEqual([{ start: 120, end: 240 }]);
+    expect(parseMaintenanceTables(' , Voucher, ')).toEqual(['Voucher']);
+    expect(isWithinMaintenanceWindow(new Date('2026-01-01T00:00:00Z'), [])).toBe(true);
   });
 
   it('builds the expected statements', () => {
@@ -152,6 +172,172 @@ describe('database maintenance (#450)', () => {
     expect(maintenanceStatements('vacuum')).toEqual(['VACUUM (ANALYZE)']);
     expect(maintenanceStatements('reindex', ['Voucher'])).toEqual(['REINDEX TABLE "Voucher"']);
     expect(maintenanceStatements('reindex')).toEqual(['REINDEX SCHEMA public']);
+  });
+
+  it('runs a job directly with dry-run and non-Postgres skip paths', async () => {
+    const executed: string[] = [];
+    const client = {
+      $executeRawUnsafe: async (sql: string) => {
+        executed.push(sql);
+        return 1;
+      },
+    } as never;
+
+    await expect(runMaintenanceJob(client, 'vacuum', { dryRun: true })).resolves.toEqual({
+      job: 'vacuum',
+      statements: ['VACUUM (ANALYZE)'],
+      executed: false,
+    });
+    // No explicit `postgres` option falls back to the database engine (SQLite).
+    await expect(runMaintenanceJob(client, 'vacuum')).resolves.toMatchObject({
+      executed: false,
+      skipped: 'maintenance jobs require Postgres',
+    });
+    await expect(runMaintenanceJob(client, 'vacuum', { postgres: true })).resolves.toMatchObject({
+      executed: true,
+    });
+    await runMaintenanceJob(client, 'reindex', {
+      tables: ['Voucher', 'Receipt'],
+      postgres: true,
+    });
+    expect(executed).toEqual([
+      'VACUUM (ANALYZE)',
+      'REINDEX TABLE "Voucher"',
+      'REINDEX TABLE "Receipt"',
+    ]);
+  });
+
+  it('uses the advisory lock and skips when another instance holds it', async () => {
+    const executed: string[] = [];
+    const lockRows: Array<Array<{ locked: boolean }>> = [
+      [{ locked: false }],
+      [],
+      [{ locked: true }],
+    ];
+    const client = {
+      $executeRawUnsafe: async (sql: string) => {
+        executed.push(sql);
+        return 1;
+      },
+      $queryRawUnsafe: async () => lockRows.shift() ?? [],
+    } as never;
+
+    await expect(runScheduledMaintenanceJob(client, 'vacuum')).resolves.toMatchObject({
+      executed: false,
+      skipped: 'maintenance jobs require Postgres',
+    });
+    await expect(
+      runScheduledMaintenanceJob(client, 'reindex', { postgres: true }),
+    ).resolves.toMatchObject({
+      executed: false,
+      skipped: 'another instance holds the maintenance lock',
+    });
+    await expect(
+      runScheduledMaintenanceJob(client, 'reindex', { tables: ['Voucher'], postgres: true }),
+    ).resolves.toMatchObject({
+      executed: false,
+      skipped: 'another instance holds the maintenance lock',
+    });
+    const ran = await runScheduledMaintenanceJob(client, 'reindex', {
+      tables: ['Voucher'],
+      postgres: true,
+    });
+    expect(ran.executed).toBe(true);
+    expect(executed[0]).toBe('REINDEX TABLE "Voucher"');
+    expect(executed[1]).toContain('pg_advisory_unlock');
+  });
+
+  it('does nothing when disabled or after stop', async () => {
+    const logs: unknown[][] = [];
+    const log = {
+      info: (...args: unknown[]) => logs.push(args),
+      warn: () => {},
+      error: (...args: unknown[]) => logs.push(args),
+    };
+    const scheduler = startDatabaseMaintenanceScheduler({
+      log: log as never,
+      enabled: false,
+      windows: '',
+      tables: '',
+      now: () => new Date('2026-01-01T02:00:00Z'),
+    });
+    await scheduler.tick(new Date('2026-01-01T02:05:00Z'));
+    scheduler.stop();
+    await scheduler.tick(new Date('2026-01-01T02:06:00Z'));
+    expect(logs).toEqual([]);
+  });
+
+  it('logs skipped jobs when the engine is not Postgres, then stops', async () => {
+    const logs: unknown[][] = [];
+    const log = {
+      info: (...args: unknown[]) => logs.push(args),
+      warn: () => {},
+      error: (...args: unknown[]) => logs.push(args),
+    };
+    const scheduler = startDatabaseMaintenanceScheduler({
+      log: log as never,
+      enabled: true,
+      windows: '',
+      tables: '',
+      vacuumIntervalMs: 1,
+      reindexIntervalMs: 1,
+      now: () => new Date('2026-01-01T00:00:00Z'),
+    });
+    try {
+      await scheduler.tick(new Date('2026-01-01T00:00:01Z'));
+    } finally {
+      scheduler.stop();
+    }
+    expect(logs.some((args) => JSON.stringify(args).includes('database maintenance skipped'))).toBe(
+      true,
+    );
+  });
+
+  it('logs failures and ignores a tick that overlaps a running one', async () => {
+    const logs: unknown[][] = [];
+    const log = {
+      info: (...args: unknown[]) => logs.push(args),
+      warn: () => {},
+      error: (...args: unknown[]) => logs.push(args),
+    };
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let attempts = 0;
+    const client = {
+      $executeRawUnsafe: async (sql: string) => {
+        if (sql.includes('pg_advisory_unlock')) return 1;
+        attempts += 1;
+        await gate;
+        throw new Error('boom');
+      },
+      $queryRawUnsafe: async () => [{ locked: true }],
+    } as never;
+    const scheduler = startDatabaseMaintenanceScheduler({
+      log: log as never,
+      enabled: true,
+      windows: '',
+      tables: '',
+      vacuumIntervalMs: 1,
+      reindexIntervalMs: 999_999,
+      tickMs: 999_999,
+      now: () => new Date('2026-01-01T00:00:00Z'),
+      postgres: true,
+      client,
+    });
+    try {
+      const first = scheduler.tick(new Date('2026-01-01T00:00:01Z'));
+      await scheduler.tick(new Date('2026-01-01T00:00:02Z'));
+      release();
+      await first;
+    } finally {
+      scheduler.stop();
+    }
+    expect(attempts).toBe(1);
+    expect(logs.some((args) => JSON.stringify(args).includes('database maintenance failed'))).toBe(
+      true,
+    );
   });
 
   it('runs due jobs only inside a window and respects the interval', async () => {

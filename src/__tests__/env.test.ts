@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   MIN_WEBHOOK_SECRET_LENGTH,
+  contractIdsForType,
+  contractName,
+  env,
   parseWebhookEndpoints,
   parseWebhookSecrets,
   schema,
@@ -266,5 +269,26 @@ describe('WEBHOOK_ENDPOINTS parsing (#263)', () => {
       WEBHOOK_SECRET: SECRET,
     });
     expect(result.success).toBe(true);
+  });
+
+  it('rejects an invalid URL in the flat WEBHOOK_URLS list', () => {
+    const result = schema.safeParse({
+      ...validBaseEnv,
+      WEBHOOK_URLS: 'ftp://not-http.example/hooks',
+      WEBHOOK_SECRET: SECRET,
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.some((i) => i.path.includes('WEBHOOK_ENDPOINTS'))).toBe(true);
+    }
+  });
+});
+
+describe('contract helpers', () => {
+  it('names unknown contract ids and lists ids by type', () => {
+    expect(contractName('CUNKNOWN')).toBe('unknown');
+    expect(contractIdsForType('registry')).toContain(env.REGISTRY_CONTRACT_ID);
+    expect(contractIdsForType('voucher')).toContain(env.VOUCHER_CONTRACT_ID);
+    expect(contractIdsForType('receipt')).toContain(env.RECEIPT_CONTRACT_ID);
   });
 });

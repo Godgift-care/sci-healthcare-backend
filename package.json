@@ -108,6 +108,11 @@
     "vite": "^8.4.1",
     "vitest": "5.1.1"
   },
+  "overrides": {
+    "axios": "1.23.0",
+    "minimatch": "11.0.22",
+    "semver": "7.8.6"
+  },
   "lint-staged": {
     "**/*.{ts,js,mjs,cjs}": [
       "prettier --write"
