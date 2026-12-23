@@ -741,10 +741,10 @@ export class Indexer {
           for (const raw of events) {
             const decoded = decodeEvent(raw as never);
             if (!decoded) continue;
-            await tx.$executeRawUnsafe('SAVEPOINT event');
+            await tx.$executeRaw`SAVEPOINT event`;
             try {
-              const signal = await this.project(decoded, tx, raw as RawEvent);
-              await tx.$executeRawUnsafe('RELEASE SAVEPOINT event');
+              const signal = await this.project(decoded, tx);
+              await tx.$executeRaw`RELEASE SAVEPOINT event`;
               applied += 1;
               recordEventLatency(decoded.ledgerClosedAt);
               if (signal) pending.push(signal);
@@ -759,15 +759,8 @@ export class Indexer {
               const key = `${labels.contract}:${labels.name}`;
               appliedByName.set(key, (appliedByName.get(key) ?? 0) + 1);
             } catch (err) {
-              // A database that is unreachable has not judged this event; it
-              // has failed the whole cycle. Dead-lettering it would move the
-              // cursor past an event that is perfectly valid and lose it from
-              // the read model until someone retries by hand (#484). Rethrow
-              // instead: the transaction rolls back, the cursor stays, and the
-              // indexer's backoff retries the same range.
-              if (isDatabaseUnavailable(err)) throw err;
-              await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT event');
-              await tx.$executeRawUnsafe('RELEASE SAVEPOINT event');
+              await tx.$executeRaw`ROLLBACK TO SAVEPOINT event`;
+              await tx.$executeRaw`RELEASE SAVEPOINT event`;
               // One malformed event must not wedge the whole pipeline. It is
               // kept in FailedEvent so the gap in the read model is durable,
               // and the tx hash and ledger make it reproducible.

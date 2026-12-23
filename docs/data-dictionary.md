@@ -1,6 +1,6 @@
 # Data dictionary
 
-Every table the indexer writes, every column in it, and where the value
+Every table in the database, every column in it, and where the value
 comes from. The schema in `prisma/schema.prisma` is the source of truth;
 this file is the readable translation of it.
 
@@ -478,3 +478,19 @@ not data.
 zero, so a gap in this table is not a gap in the API's output. It can aggregate
 these rows by day, ISO week (Monday start, UTC) or calendar month, and
 `fill=false` returns only periods that have at least one row.
+
+## `FeatureFlag`
+
+Operator-controlled rollout switches for new API features. Rows are written
+by an operator, not by the indexer, and are not part of the on-chain read
+model. A missing row means the feature is off. See
+[feature flags](feature-flags.md) for how a route uses one.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `key` | `String` | No | operator | Primary key; the identifier passed to `config.featureFlag` or `request.featureFlags.isEnabled(...)` |
+| `enabled` | `Boolean` | No | operator | Master switch; `false` disables the feature even at 100 percent |
+| `rolloutPercentage` | `Int` | No | operator | Percentage of rollout subjects (0-100) that see the feature; values outside the range are clamped |
+| `description` | `String?` | Yes | operator | Optional note for operators |
+| `createdAt` | `DateTime` | No | database default `now()` | When the row was created |
+| `updatedAt` | `DateTime` | No | Prisma `@updatedAt` | When the flag was last changed |

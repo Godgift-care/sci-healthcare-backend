@@ -30,7 +30,8 @@ import {
   NO_STORE,
 } from './lib/cache.js';
 import { errorEnvelope, MAINTENANCE_RETRY_AFTER_SECONDS } from './lib/errors.js';
-import { errorMessage, languageHeaders, negotiateLanguage } from './lib/i18n.js';
+import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
+import { errorMessage, negotiateLanguage } from './lib/i18n.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
@@ -254,6 +255,9 @@ export async function buildApp(
     req.apiKeyId = apiKeyIdForHeader(req.headers['x-api-key'], configuredApiKeys);
     done();
   });
+  // Context attaches onRequest after the API-key hook; the gate itself runs in
+  // preValidation, after the rate limiter.
+  registerFeatureFlagMiddleware(app);
 
   await app.register(swagger, {
     openapi: {
