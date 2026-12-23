@@ -582,3 +582,19 @@ model DailyStat {
   refundedAmount String   @default("0")
   updatedAt      DateTime @updatedAt
 }
+
+/// Operator-controlled rollout switches for new API features.
+///
+/// Written by an operator, not by the indexer, so this table is not part of
+/// the on-chain projection. A missing row means the feature is off.
+model FeatureFlag {
+  /// Identifier used by route config and request.featureFlags.isEnabled().
+  key               String   @id
+  /// Master switch; false disables the feature even at 100 percent.
+  enabled           Boolean  @default(false)
+  /// Percentage of rollout subjects (0-100) that see the feature.
+  rolloutPercentage Int      @default(0)
+  description       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}

@@ -1380,6 +1380,269 @@
         }
       }
     },
+    "/v1/providers/{address}/onboarding": {
+      "get": {
+        "summary": "Provider verification status, missing documents and next steps",
+        "tags": [
+          "providers"
+        ],
+        "description": "Reports `verificationStatus` derived from the registry status, `verified`, `ready`, the state and reason of every required document, `missingDocuments` and the ordered `nextSteps` to complete onboarding. A `Pending`, `Suspended` or `Retired` provider is a valid 200 answer, not an error. The `{address}` must be a valid Stellar account address.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "address",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where one clinic is in onboarding: `verificationStatus` is derived from the registry status (`Pending` → `pending`, `Active` → `verified`, `Suspended` → `suspended`, `Retired` → `retired`), `verified` is true only for `Active`, and `ready` is true only when verified and every required document is `received`. `documents` lists the clinic profile document (its published off-chain metadata URI and a valid cached document) and the service catalogue (at least one active service), each with a short `reason` when missing or failed; `missingDocuments` names the ones that still need work and `nextSteps` gives the ordered actions to finish onboarding. An unverified clinic is a normal 200 answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "Raw registry status: Pending, Active, Suspended or Retired."
+                    },
+                    "verificationStatus": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "verified",
+                        "suspended",
+                        "retired",
+                        "unknown"
+                      ]
+                    },
+                    "verified": {
+                      "type": "boolean",
+                      "description": "True once the registry status is Active."
+                    },
+                    "ready": {
+                      "type": "boolean",
+                      "description": "True when verified and every required document is received."
+                    },
+                    "documents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "metadata",
+                              "services"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "received",
+                              "missing",
+                              "failed"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "status",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "missingDocuments": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "metadata",
+                          "services"
+                        ]
+                      }
+                    },
+                    "nextSteps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "name",
+                    "status",
+                    "verificationStatus",
+                    "verified",
+                    "ready",
+                    "documents",
+                    "missingDocuments",
+                    "nextSteps"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "address": "GBWBYKGC5OCRELVP5WHAKEMBSZMNUY3HOKVSYBQGLFNWWQHNH2SD53FZ",
+                  "name": "Kisumu Health Post",
+                  "status": "Pending",
+                  "verificationStatus": "pending",
+                  "verified": false,
+                  "ready": false,
+                  "documents": [
+                    {
+                      "key": "metadata",
+                      "label": "Clinic profile document",
+                      "status": "missing",
+                      "reason": "metadata_uri_missing"
+                    },
+                    {
+                      "key": "services",
+                      "label": "Service catalogue",
+                      "status": "missing",
+                      "reason": "no_active_services"
+                    }
+                  ],
+                  "missingDocuments": [
+                    "metadata",
+                    "services"
+                  ],
+                  "nextSteps": [
+                    "Publish a clinic profile document (name, address, hours, phone or location) and announce its URI on chain.",
+                    "Publish at least one active service with a price in the registry.",
+                    "Wait for the registry administrator to verify the clinic (status must become Active)."
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters",
+                  "details": [
+                    {
+                      "code": "custom",
+                      "path": [
+                        "address"
+                      ],
+                      "message": "must be a valid Stellar account address"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` when `{address}` is not a valid Stellar account address (length or StrKey checksum), with the Zod issues under `details`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found` for a well-formed address the registry event never carried."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/providers/{address}/services": {
       "get": {
         "summary": "A clinic's services and price list",
@@ -3578,140 +3841,6 @@
                   "type": "integer"
                 },
                 "example": 0
-              },
-              "x-ratelimit-reset": {
-                "description": "Seconds until the window restarts.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "database_unavailable",
-                  "message": "Database is unavailable, retry in 5 seconds"
-                }
-              }
-            },
-            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 5
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/vouchers/{id}/qr": {
-      "get": {
-        "summary": "QR code for a voucher claim URL",
-        "description": "Returns a scannable QR code encoding the public claim URL for this voucher. The default response is SVG; pass `?format=png` for a PNG image. The QR code carries only the voucher id in the claim URL and never a beneficiary reference.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "in": "path",
-            "name": "id",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A QR code encoding the voucher claim URL (`CLAIM_URL_BASE/<url-encoded id>`). SVG by default; `?format=png` returns a 512 px PNG. The QR carries only the public voucher id and claim-page URL, never a beneficiary reference.",
-            "content": {
-              "image/svg+xml": {
-                "example": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 33 33\" shape-rendering=\"crispEdges\"><path fill=\"#ffffff\" d=\"M0 0h33v33H0z\"/><path stroke=\"#000000\" d=\"M2 2.5h7m4 0h3m1 0h1m2 0h3m1 0h7M2 3.5h1m5 0h1m5 0h4m1 0h2m1 0h1m1 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h3m1 0h2m1 0h1m3 0h2m1 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h1m1 0h1m3 0h2m1 0h1m1 0h1m2 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h2m2 0h1m2 0h5m2 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h5m2 0h1m6 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h1m2 0h2m1 0h2m2 0h1M2 10.5h1m1 0h5m4 0h1m3 0h1m1 0h1m2 0h1m1 0h5M5 11.5h1m4 0h1m4 0h3m2 0h2m1 0h4m3 0h1M2 12.5h1m1 0h3m1 0h3m1 0h1m1 0h4m2 0h1m2 0h2m1 0h1M6 13.5h2m1 0h2m4 0h1m1 0h1m5 0h1m1 0h1m3 0h1M3 14.5h4m1 0h2m3 0h1m2 0h2m1 0h1m2 0h1m4 0h2M2 15.5h1m10 0h2m2 0h1m1 0h3m1 0h4m1 0h1m1 0h1M3 16.5h1m2 0h1m1 0h2m1 0h1m1 0h1m3 0h1m2 0h1m3 0h3m1 0h1M2 17.5h1m7 0h1m3 0h1m1 0h2m6 0h1m1 0h1m2 0h1M5 18.5h2m1 0h1m1 0h2m1 0h2m2 0h1m1 0h1m2 0h1m5 0h1M2 19.5h1m8 0h2m2 0h3m1 0h3m2 0h5m1 0h1M2 20.5h1m1 0h1m1 0h3m2 0h2m2 0h3m4 0h2m1 0h1m1 0h2M2 21.5h1m2 0h2m6 0h3m1 0h1m3 0h1m2 0h1m1 0h1m2 0h1M2 22.5h1m2 0h1m2 0h1m1 0h1m1 0h3m1 0h2m1 0h2m1 0h5m1 0h3M10 23.5h1m1 0h1m4 0h1m1 0h4m3 0h5M2 24.5h7m5 0h1m2 0h1m1 0h1m1 0h2m1 0h1m1 0h3M2 25.5h1m5 0h1m1 0h1m1 0h3m1 0h1m1 0h1m3 0h1m3 0h2m1 0h1M2 26.5h1m1 0h3m1 0h1m1 0h1m2 0h2m5 0h1m1 0h5m1 0h1m1 0h1M2 27.5h1m1 0h3m1 0h1m1 0h2m1 0h1m2 0h2m4 0h1m4 0h2M2 28.5h1m1 0h3m1 0h1m1 0h1m2 0h2m1 0h1m1 0h1m1 0h1m1 0h1m1 0h3m2 0h1M2 29.5h1m5 0h1m3 0h2m2 0h1m1 0h1m1 0h3m2 0h1m1 0h1m1 0h1M2 30.5h7m1 0h1m1 0h1m1 0h1m1 0h5m2 0h1m1 0h1m2 0h1\"/></svg>\n"
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "invalid_query",
-                  "message": "Invalid query parameters",
-                  "details": [
-                    {
-                      "code": "invalid_value",
-                      "values": [
-                        "svg",
-                        "png"
-                      ],
-                      "path": [
-                        "format"
-                      ],
-                      "message": "Invalid option: expected one of \"svg\"|\"png\""
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "`error: invalid_query` when `format` is not `svg` or `png`."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "voucher_not_found",
-                  "message": "Voucher not found"
-                }
-              }
-            },
-            "description": "`error: voucher_not_found` for an id the chain never minted."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "rate_limited",
-                  "message": "Too many requests"
-                }
-              }
-            },
-            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds until the budget refills.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              },
-              "x-ratelimit-limit": {
-                "description": "Requests allowed for this route in the window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 120
-              },
-              "x-ratelimit-remaining": {
-                "description": "Requests left in the current window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 120
               },
               "x-ratelimit-reset": {
                 "description": "Seconds until the window restarts.",
@@ -6780,6 +6909,269 @@
         }
       }
     },
+    "/providers/{address}/onboarding": {
+      "get": {
+        "summary": "Provider verification status, missing documents and next steps",
+        "tags": [
+          "providers"
+        ],
+        "description": "Reports `verificationStatus` derived from the registry status, `verified`, `ready`, the state and reason of every required document, `missingDocuments` and the ordered `nextSteps` to complete onboarding. A `Pending`, `Suspended` or `Retired` provider is a valid 200 answer, not an error. The `{address}` must be a valid Stellar account address.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "address",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where one clinic is in onboarding: `verificationStatus` is derived from the registry status (`Pending` → `pending`, `Active` → `verified`, `Suspended` → `suspended`, `Retired` → `retired`), `verified` is true only for `Active`, and `ready` is true only when verified and every required document is `received`. `documents` lists the clinic profile document (its published off-chain metadata URI and a valid cached document) and the service catalogue (at least one active service), each with a short `reason` when missing or failed; `missingDocuments` names the ones that still need work and `nextSteps` gives the ordered actions to finish onboarding. An unverified clinic is a normal 200 answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "Raw registry status: Pending, Active, Suspended or Retired."
+                    },
+                    "verificationStatus": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "verified",
+                        "suspended",
+                        "retired",
+                        "unknown"
+                      ]
+                    },
+                    "verified": {
+                      "type": "boolean",
+                      "description": "True once the registry status is Active."
+                    },
+                    "ready": {
+                      "type": "boolean",
+                      "description": "True when verified and every required document is received."
+                    },
+                    "documents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "metadata",
+                              "services"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "received",
+                              "missing",
+                              "failed"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "status",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "missingDocuments": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "metadata",
+                          "services"
+                        ]
+                      }
+                    },
+                    "nextSteps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "name",
+                    "status",
+                    "verificationStatus",
+                    "verified",
+                    "ready",
+                    "documents",
+                    "missingDocuments",
+                    "nextSteps"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "address": "GBWBYKGC5OCRELVP5WHAKEMBSZMNUY3HOKVSYBQGLFNWWQHNH2SD53FZ",
+                  "name": "Kisumu Health Post",
+                  "status": "Pending",
+                  "verificationStatus": "pending",
+                  "verified": false,
+                  "ready": false,
+                  "documents": [
+                    {
+                      "key": "metadata",
+                      "label": "Clinic profile document",
+                      "status": "missing",
+                      "reason": "metadata_uri_missing"
+                    },
+                    {
+                      "key": "services",
+                      "label": "Service catalogue",
+                      "status": "missing",
+                      "reason": "no_active_services"
+                    }
+                  ],
+                  "missingDocuments": [
+                    "metadata",
+                    "services"
+                  ],
+                  "nextSteps": [
+                    "Publish a clinic profile document (name, address, hours, phone or location) and announce its URI on chain.",
+                    "Publish at least one active service with a price in the registry.",
+                    "Wait for the registry administrator to verify the clinic (status must become Active)."
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters",
+                  "details": [
+                    {
+                      "code": "custom",
+                      "path": [
+                        "address"
+                      ],
+                      "message": "must be a valid Stellar account address"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` when `{address}` is not a valid Stellar account address (length or StrKey checksum), with the Zod issues under `details`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found` for a well-formed address the registry event never carried."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/providers/{address}/services": {
       "get": {
         "summary": "A clinic's services and price list",
@@ -8978,140 +9370,6 @@
                   "type": "integer"
                 },
                 "example": 0
-              },
-              "x-ratelimit-reset": {
-                "description": "Seconds until the window restarts.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "database_unavailable",
-                  "message": "Database is unavailable, retry in 5 seconds"
-                }
-              }
-            },
-            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 5
-              }
-            }
-          }
-        }
-      }
-    },
-    "/vouchers/{id}/qr": {
-      "get": {
-        "summary": "QR code for a voucher claim URL",
-        "description": "Returns a scannable QR code encoding the public claim URL for this voucher. The default response is SVG; pass `?format=png` for a PNG image. The QR code carries only the voucher id in the claim URL and never a beneficiary reference.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "in": "path",
-            "name": "id",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A QR code encoding the voucher claim URL (`CLAIM_URL_BASE/<url-encoded id>`). SVG by default; `?format=png` returns a 512 px PNG. The QR carries only the public voucher id and claim-page URL, never a beneficiary reference.",
-            "content": {
-              "image/svg+xml": {
-                "example": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 33 33\" shape-rendering=\"crispEdges\"><path fill=\"#ffffff\" d=\"M0 0h33v33H0z\"/><path stroke=\"#000000\" d=\"M2 2.5h7m4 0h3m1 0h1m2 0h3m1 0h7M2 3.5h1m5 0h1m5 0h4m1 0h2m1 0h1m1 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h3m1 0h2m1 0h1m3 0h2m1 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h1m1 0h1m3 0h2m1 0h1m1 0h1m2 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h2m2 0h1m2 0h5m2 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h5m2 0h1m6 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h1m2 0h2m1 0h2m2 0h1M2 10.5h1m1 0h5m4 0h1m3 0h1m1 0h1m2 0h1m1 0h5M5 11.5h1m4 0h1m4 0h3m2 0h2m1 0h4m3 0h1M2 12.5h1m1 0h3m1 0h3m1 0h1m1 0h4m2 0h1m2 0h2m1 0h1M6 13.5h2m1 0h2m4 0h1m1 0h1m5 0h1m1 0h1m3 0h1M3 14.5h4m1 0h2m3 0h1m2 0h2m1 0h1m2 0h1m4 0h2M2 15.5h1m10 0h2m2 0h1m1 0h3m1 0h4m1 0h1m1 0h1M3 16.5h1m2 0h1m1 0h2m1 0h1m1 0h1m3 0h1m2 0h1m3 0h3m1 0h1M2 17.5h1m7 0h1m3 0h1m1 0h2m6 0h1m1 0h1m2 0h1M5 18.5h2m1 0h1m1 0h2m1 0h2m2 0h1m1 0h1m2 0h1m5 0h1M2 19.5h1m8 0h2m2 0h3m1 0h3m2 0h5m1 0h1M2 20.5h1m1 0h1m1 0h3m2 0h2m2 0h3m4 0h2m1 0h1m1 0h2M2 21.5h1m2 0h2m6 0h3m1 0h1m3 0h1m2 0h1m1 0h1m2 0h1M2 22.5h1m2 0h1m2 0h1m1 0h1m1 0h3m1 0h2m1 0h2m1 0h5m1 0h3M10 23.5h1m1 0h1m4 0h1m1 0h4m3 0h5M2 24.5h7m5 0h1m2 0h1m1 0h1m1 0h2m1 0h1m1 0h3M2 25.5h1m5 0h1m1 0h1m1 0h3m1 0h1m1 0h1m3 0h1m3 0h2m1 0h1M2 26.5h1m1 0h3m1 0h1m1 0h1m2 0h2m5 0h1m1 0h5m1 0h1m1 0h1M2 27.5h1m1 0h3m1 0h1m1 0h2m1 0h1m2 0h2m4 0h1m4 0h2M2 28.5h1m1 0h3m1 0h1m1 0h1m2 0h2m1 0h1m1 0h1m1 0h1m1 0h1m1 0h3m2 0h1M2 29.5h1m5 0h1m3 0h2m2 0h1m1 0h1m1 0h3m2 0h1m1 0h1m1 0h1M2 30.5h7m1 0h1m1 0h1m1 0h1m1 0h5m2 0h1m1 0h1m2 0h1\"/></svg>\n"
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "invalid_query",
-                  "message": "Invalid query parameters",
-                  "details": [
-                    {
-                      "code": "invalid_value",
-                      "values": [
-                        "svg",
-                        "png"
-                      ],
-                      "path": [
-                        "format"
-                      ],
-                      "message": "Invalid option: expected one of \"svg\"|\"png\""
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "`error: invalid_query` when `format` is not `svg` or `png`."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "voucher_not_found",
-                  "message": "Voucher not found"
-                }
-              }
-            },
-            "description": "`error: voucher_not_found` for an id the chain never minted."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "rate_limited",
-                  "message": "Too many requests"
-                }
-              }
-            },
-            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds until the budget refills.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              },
-              "x-ratelimit-limit": {
-                "description": "Requests allowed for this route in the window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 120
-              },
-              "x-ratelimit-remaining": {
-                "description": "Requests left in the current window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 120
               },
               "x-ratelimit-reset": {
                 "description": "Seconds until the window restarts.",
