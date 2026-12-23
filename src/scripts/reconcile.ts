@@ -1,6 +1,9 @@
 import { parseArgs } from 'node:util';
+import { pathToFileURL } from 'node:url';
 
 import pino from 'pino';
+import type { FastifyBaseLogger } from 'fastify';
+import type { Prisma } from '@prisma/client';
 
 import { disconnect, prisma } from '../db.js';
 import { reconcileRegistry } from '../stellar/reconcile-registry.js';
@@ -25,58 +28,107 @@ import {
  * `--fix` only ever writes chain state into the database, never the other
  * way round: this service holds no keys and cannot change the chain.
  */
-const { values } = parseArgs({
-  options: {
-    fix: { type: 'boolean', default: false },
-    repair: { type: 'boolean', default: false },
-    providers: { type: 'boolean', default: false },
-    vouchers: { type: 'boolean', default: false },
-    sample: { type: 'string' },
-  },
-  strict: true,
-});
+export type ReconcileCliArgs = {
+  fix: boolean;
+  sample: number;
+  providers: boolean;
+  vouchers: boolean;
+};
 
-const sample = values.sample === undefined ? 25 : Number(values.sample);
-if (!Number.isInteger(sample) || sample < 0) {
-  console.error('--sample <n> must be a non-negative integer');
-  process.exit(1);
+export function parseReconcileArgs(argv: string[]): ReconcileCliArgs {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      fix: { type: 'boolean', default: false },
+      repair: { type: 'boolean', default: false },
+      providers: { type: 'boolean', default: false },
+      vouchers: { type: 'boolean', default: false },
+      sample: { type: 'string' },
+    },
+    strict: true,
+  });
+
+  const sample = values.sample === undefined ? 25 : Number(values.sample);
+  if (!Number.isInteger(sample) || sample < 0) {
+    throw new Error('--sample <n> must be a non-negative integer');
+  }
+
+  const neitherTarget = !values.providers && !values.vouchers;
+  return {
+    fix: Boolean(values.fix || values.repair),
+    sample,
+    providers: Boolean(values.providers || neitherTarget),
+    vouchers: Boolean(values.vouchers || neitherTarget),
+  };
 }
 
-const log = pino({ level: env.LOG_LEVEL });
+export type ReconcileDeps = {
+  reconcile?: typeof reconcile;
+  reconcileRegistry?: typeof reconcileRegistry;
+  countMismatches?: (where: Prisma.ReconcileMismatchWhereInput) => Promise<number>;
+  log?: FastifyBaseLogger;
+};
 
-async function main(): Promise<void> {
-  const fix = values.fix || values.repair;
-  const runProviders = values.providers || (!values.providers && !values.vouchers);
-  const runVouchers = values.vouchers || (!values.providers && !values.vouchers);
-  log.info({ fix, sample, runProviders, runVouchers }, 'reconcile starting');
+export type ReconcileRunResult = {
+  result: Record<string, unknown>;
+  exitCode: number;
+};
 
-  const vouchers = runVouchers
-    ? await reconcile({
+export async function runReconcile(
+  args: ReconcileCliArgs,
+  deps: ReconcileDeps = {},
+): Promise<ReconcileRunResult> {
+  const log: FastifyBaseLogger = deps.log ?? pino({ level: env.LOG_LEVEL });
+  const reconcileFn = deps.reconcile ?? reconcile;
+  const registryFn = deps.reconcileRegistry ?? reconcileRegistry;
+  log.info({ ...args }, 'reconcile starting');
+
+  const vouchers = args.vouchers
+    ? await reconcileFn({
         read: readVoucherFromChain,
         readOptions: readVoucherOptionsFromChain,
-        sample,
-        fix,
+        sample: args.sample,
+        fix: args.fix,
         log,
       })
     : null;
-  const providers = runProviders ? await reconcileRegistry({ fix }) : null;
-  const openMismatches = await prisma.reconcileMismatch.count({
-    where: {
-      OR: [
-        ...(runVouchers ? [{ kind: { in: ['field_mismatch', 'missing_on_chain'] } }] : []),
-        ...(runProviders ? [{ kind: { in: ['provider', 'service'] } }] : []),
-      ],
-    },
-  });
+  const providers = args.providers ? await registryFn({ fix: args.fix }) : null;
+
+  const where: Prisma.ReconcileMismatchWhereInput = {
+    OR: [
+      ...(args.vouchers ? [{ kind: { in: ['field_mismatch', 'missing_on_chain'] } }] : []),
+      ...(args.providers ? [{ kind: { in: ['provider', 'service'] } }] : []),
+    ],
+  };
+  const openMismatches = await (deps.countMismatches
+    ? deps.countMismatches(where)
+    : prisma.reconcileMismatch.count({ where }));
+
   // Keep the original voucher counters at the top level for existing cron consumers.
   const result = { ...(vouchers ?? {}), ...(providers ? { providers } : {}), openMismatches };
+  const exitCode = openMismatches > 0 || (providers?.errors ?? 0) > 0 ? 2 : 0;
   log.info(result, 'reconcile complete');
-  console.log(JSON.stringify(result));
-  await disconnect();
-  process.exit(openMismatches > 0 || (providers?.errors ?? 0) > 0 ? 2 : 0);
+  return { result, exitCode };
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+export async function main(
+  argv: string[] = process.argv.slice(2),
+  deps: ReconcileDeps = {},
+): Promise<number> {
+  const args = parseReconcileArgs(argv);
+  const { result, exitCode } = await runReconcile(args, deps);
+  console.log(JSON.stringify(result));
+  await disconnect();
+  return exitCode;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main()
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((err: unknown) => {
+      console.error(err);
+      process.exitCode = 1;
+    });
+}

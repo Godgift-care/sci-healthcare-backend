@@ -85,6 +85,10 @@ export async function sendTestWebhook(opts: TestWebhookOptions): Promise<TestWeb
   const fetchImpl = opts.fetchImpl ?? fetch;
   const started = performance.now();
   try {
+    // Destination safety is enforced by assertSafeDestination above (http(s)
+    // only and no private/reserved addresses unless explicitly allowed), so
+    // the user-supplied URL is intentionally fetched here.
+    // codeql[js/request-forgery]
     const res = await fetchImpl(url, {
       method: 'POST',
       headers,
