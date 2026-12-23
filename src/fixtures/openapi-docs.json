@@ -1727,7 +1727,7 @@
   },
   "GET /vouchers": {
     "ok": {
-      "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `refundableAt` and the two `is\u2026` flags come from the same contract timing rules the app uses to choose which buttons to show.",
+      "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `serviceCode` narrows the page to one care service and combines with every other filter and with cursor pagination. `refundableAt` and the two `is\u2026` flags come from the same contract timing rules the app uses to choose which buttons to show.",
       "example": {
         "total": 3,
         "limit": 2,

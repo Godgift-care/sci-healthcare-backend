@@ -23,12 +23,6 @@ import {
 import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
-import { signWebhook } from './webhook-signature.js';
-import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
-
-// Re-exported so callers and tests can reach the signer through the webhooks
-// barrel, the way they did before it moved into its own module.
-export { signWebhook };
 
 export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 

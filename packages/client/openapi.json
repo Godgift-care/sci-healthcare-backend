@@ -3629,7 +3629,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The contract events emitted by one Stellar transaction, in ledger then id order — the on-chain record behind whatever that transaction changed. `txHash` is echoed lower-cased, `total` counts the events, and a hash with no events (unknown, or not yet indexed) answers `200` with an empty `events` array rather than a miss.",
+            "description": "Every contract event that shares this transaction hash, in ledger order.",
             "content": {
               "application/json": {
                 "example": {
@@ -3637,14 +3637,15 @@
                   "total": 1,
                   "events": [
                     {
-                      "id": "demo-settled-9100000000002",
-                      "contract": "receipt",
-                      "name": "voucher_settled",
+                      "id": "demo-created-9100000000002",
+                      "contract": "voucher",
+                      "name": "voucher_created",
                       "ledger": 2140512,
                       "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
                       "closedAt": "2026-11-18T16:23:09.725Z",
                       "data": {
                         "voucher_id": "9100000000002",
+                        "service_code": 101,
                         "amount": "25000000"
                       }
                     }
@@ -3660,25 +3661,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "bad_request",
-                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-                  "details": [
-                    {
-                      "keyword": "invalid_format",
-                      "instancePath": "/hash",
-                      "schemaPath": "#/hash/invalid_format",
-                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-                      "params": {
-                        "origin": "string",
-                        "format": "regex",
-                        "pattern": "/^[0-9a-fA-F]{64}$/"
-                      }
-                    }
-                  ]
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
                 }
               }
             },
-            "description": "`error: bad_request` — the `hash` path segment is not 64 hexadecimal digits, so the request never reached the read model. `details` carries the schema violation."
+            "description": "`error: invalid_query` — the hash is not 64 hexadecimal characters."
           },
           "429": {
             "content": {
@@ -3721,6 +3709,29 @@
                   "type": "integer"
                 },
                 "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
               }
             }
           }
@@ -8884,7 +8895,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The contract events emitted by one Stellar transaction, in ledger then id order — the on-chain record behind whatever that transaction changed. `txHash` is echoed lower-cased, `total` counts the events, and a hash with no events (unknown, or not yet indexed) answers `200` with an empty `events` array rather than a miss.",
+            "description": "Every contract event that shares this transaction hash, in ledger order.",
             "content": {
               "application/json": {
                 "example": {
@@ -8892,14 +8903,15 @@
                   "total": 1,
                   "events": [
                     {
-                      "id": "demo-settled-9100000000002",
-                      "contract": "receipt",
-                      "name": "voucher_settled",
+                      "id": "demo-created-9100000000002",
+                      "contract": "voucher",
+                      "name": "voucher_created",
                       "ledger": 2140512,
                       "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
                       "closedAt": "2026-11-18T16:23:09.725Z",
                       "data": {
                         "voucher_id": "9100000000002",
+                        "service_code": 101,
                         "amount": "25000000"
                       }
                     }
@@ -8915,25 +8927,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "bad_request",
-                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-                  "details": [
-                    {
-                      "keyword": "invalid_format",
-                      "instancePath": "/hash",
-                      "schemaPath": "#/hash/invalid_format",
-                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-                      "params": {
-                        "origin": "string",
-                        "format": "regex",
-                        "pattern": "/^[0-9a-fA-F]{64}$/"
-                      }
-                    }
-                  ]
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
                 }
               }
             },
-            "description": "`error: bad_request` — the `hash` path segment is not 64 hexadecimal digits, so the request never reached the read model. `details` carries the schema violation."
+            "description": "`error: invalid_query` — the hash is not 64 hexadecimal characters."
           },
           "429": {
             "content": {
@@ -8976,6 +8975,29 @@
                   "type": "integer"
                 },
                 "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
               }
             }
           }
