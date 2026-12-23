@@ -73,9 +73,7 @@ export function buildMultiNetworkIndexer(
   const archive = opts.archiveSource ?? archiveBackfillSource();
 
   for (const config of networks) {
-    const db = opts.createDb
-      ? opts.createDb(config)
-      : (createPrismaClient(config.databaseUrl));
+    const db = opts.createDb ? opts.createDb(config) : createPrismaClient(config.databaseUrl);
     clients.push(db);
 
     const rpcServer =

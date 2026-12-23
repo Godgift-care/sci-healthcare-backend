@@ -298,6 +298,26 @@ ledger, and which process is currently allowed to advance it.
 | `gapOldestLedger` | `Int?` | Yes | RPC `oldestLedger` at gap detection | The oldest ledger the RPC had |
 | `gapCursorLedger` | `Int?` | Yes | cursor at gap detection | Where the indexer was when it noticed |
 
+## `BackfillJob`
+
+Queued or completed automatic backfills for missing ledger ranges (#442).
+The indexer creates a row when it detects a retention gap; the lease holder
+with `INDEXER_ARCHIVE_RPC_URL` drains pending rows automatically and advances
+the cursor when a range is covered.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `Int` | No | autoincrement | Surrogate key |
+| `fromLedger` | `Int` | No | cursor + 1 at gap detection | First missing ledger in the range |
+| `toLedger` | `Int` | No | `oldestLedger - 1` | Last missing ledger in the range |
+| `reason` | `String` | No | indexer gap detection default `retention_gap` | Why the job was queued |
+| `status` | `String` | No | backfill runner | `pending`, `running`, `completed` or `failed` |
+| `attempts` | `Int` | No | incremented when a job starts | Failed jobs return to `pending` until the attempt cap, then `failed` |
+| `lastError` | `String?` | Yes | backfill runner | Last failure message, cleared on success |
+| `createdAt` | `DateTime` | No | database default | When the range was queued |
+| `updatedAt` | `DateTime` | No | Prisma `@updatedAt` | |
+| `completedAt` | `DateTime?` | Yes | backfill runner | When the range finished successfully |
+
 ## `FaucetDrip`
 
 One drip from the testnet demo faucet. Keyed by the on-chain event id so a
