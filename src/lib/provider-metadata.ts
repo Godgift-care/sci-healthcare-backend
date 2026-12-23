@@ -389,18 +389,18 @@ export async function fetchProviderMetadata(
   const allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
   let current = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
 
-  const requestHeaders: Record<string, string> = {
-    accept: 'application/json',
-    ...(opts.ifNoneMatch !== undefined ? { 'if-none-match': opts.ifNoneMatch } : {}),
-  };
+  // Resolve ipfs pointers through the configured gateway and keep the
+  // scheme/length rules in one place (#269).
+  const current = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
 
   let res: Response;
+  let target = current;
   for (let redirects = 0; ; redirects += 1) {
     // Redirects are followed by hand (`redirect: 'manual'`) so the next host
     // is checked too: an https URL that redirects to 169.254.169.254 must
     // not be fetched just because its first hop looked public (#264).
     try {
-      await assertSafeDestination(current, {
+      await assertSafeDestination(target, {
         allowPrivate,
         ...(opts.resolveHost ? { resolve: opts.resolveHost } : {}),
       });
@@ -412,18 +412,21 @@ export async function fetchProviderMetadata(
     }
 
     try {
-      res = await fetchImpl(current.toString(), {
+      res = await fetchImpl(target.toString(), {
         method: 'GET',
-        headers: requestHeaders,
+        headers: {
+          accept: 'application/json',
+          ...(opts.ifNoneMatch !== undefined ? { 'if-none-match': opts.ifNoneMatch } : {}),
+        },
         redirect: 'manual',
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
+      if (err instanceof MetadataFetchError) throw err;
       const cause = err as Error & { name?: string };
-      const timedOut = cause.name === 'TimeoutError' || cause.name === 'AbortError';
       throw new MetadataFetchError(
-        timedOut ? 'timeout' : 'fetch_failed',
-        timedOut
+        cause.name === 'TimeoutError' || cause.name === 'AbortError' ? 'timeout' : 'fetch_failed',
+        cause.name === 'TimeoutError' || cause.name === 'AbortError'
           ? `metadata fetch timed out after ${timeoutMs}ms`
           : `metadata fetch failed: ${cause.message}`,
       );
@@ -445,11 +448,11 @@ export async function fetchProviderMetadata(
     }
     let next: URL;
     try {
-      next = new URL(location, current);
+      next = new URL(location, target);
     } catch {
       throw new MetadataFetchError('fetch_failed', 'metadata redirect Location is not a valid URL');
     }
-    current = next;
+    target = next;
   }
 
   const etag = res.headers.get('etag');
@@ -546,6 +549,8 @@ export type RefreshOptions = {
   batchSize?: number;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Overrides `IPFS_GATEWAY_URL` for this pass (tests, scripts). */
+  ipfsGatewayUrl?: string;
   /** How old a document may get before it is re-requested (#270). */
   refreshMs?: number;
   /** Overrides `IPFS_GATEWAY_URL` for one pass (tests, scripts). */

@@ -100,7 +100,6 @@ describe('webhook delivery metrics (#217)', () => {
       secret: 'metric-test-secret',
       fetchImpl,
       circuit: new WebhookCircuit(),
-      allowPrivate: true,
     });
     expect(await dispatcher.deliverPending()).toBe(0);
     const metrics = await registry.metrics();

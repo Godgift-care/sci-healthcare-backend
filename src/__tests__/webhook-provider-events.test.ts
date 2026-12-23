@@ -82,6 +82,9 @@ async function deliveries(event: string) {
 
 beforeEach(async () => {
   await prisma.webhookDelivery.deleteMany();
+  await prisma.receipt.deleteMany();
+  await prisma.voucher.deleteMany();
+  await prisma.contractEvent.deleteMany();
   await prisma.servicePriceChange.deleteMany();
   await prisma.providerStatusChange.deleteMany();
   await prisma.voucher.deleteMany();

@@ -43,7 +43,6 @@ export const registryReader: RegistryReader = {
       xdr.ScVal.scvVec(codes.map(codeArg)),
     ]),
   service: (address, code) =>
-    // An unreadable service is not evidence that it was removed.
     readContract<ChainService>(env.REGISTRY_CONTRACT_ID, 'get_service', [
       addressArg(address),
       codeArg(code),

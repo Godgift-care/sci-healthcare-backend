@@ -430,6 +430,45 @@ describe('refreshDueProviderMetadata', () => {
     expect(row.metadataError).toBeNull();
   });
 
+  it('passes per-pass limits and resolver overrides to the fetch', async () => {
+    await clinicWithUri(uri('/ok.json'));
+    const { log } = fakeLog();
+
+    // `resolveHost` stands in for DNS so the guard can stay on while the
+    // fixture host is a loopback address. Every optional value is set, so the
+    // forwarding branches are exercised together.
+    const result = await refreshDueProviderMetadata({
+      log,
+      timeoutMs: 2_000,
+      maxBytes: 4_096,
+      allowPrivate: false,
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+
+    expect(result).toEqual({ fetched: 1, unchanged: 0, rejected: 0 });
+    const row = await prisma.provider.findUniqueOrThrow({ where: { address: CLINIC } });
+    expect(JSON.parse(row.metadata!)).toEqual(VALID_DOCUMENT);
+    // The fixture sends no ETag, so nothing is stored for the next request.
+    expect(row.metadataEtag).toBeNull();
+  });
+
+  it('records a thrown non-Error as a fetch failure', async () => {
+    await clinicWithUri(uri('/ok.json'));
+    const { log } = fakeLog();
+
+    const result = await refreshDueProviderMetadata({
+      log,
+      fetchImpl: (async () => {
+        throw 'boom';
+      }) as unknown as typeof fetch,
+    });
+
+    expect(result).toEqual({ fetched: 0, unchanged: 0, rejected: 1 });
+    const row = await prisma.provider.findUniqueOrThrow({ where: { address: CLINIC } });
+    expect(row.metadataStatus).toBe('failed');
+    expect(row.metadataError).toBe('fetch_failed');
+  });
+
   it('resolves an ipfs:// pointer through the configured gateway (#269)', async () => {
     const cid = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi';
     await clinicWithUri(`ipfs://${cid}`);

@@ -79,6 +79,11 @@ export const SERVICE_PRICE_CHANGED_EVENT = 'service.price_changed';
  * `examples/email-notifier/`), which must never forward beneficiary references.
  */
 export type VoucherWebhookEvent = {
+  /**
+   * On-chain event id, used only to make the outbox write idempotent: a replay
+   * of the same event reuses its delivery rows instead of notifying twice.
+   */
+  eventId?: string;
   /** Contract event name, e.g. `voucher_settled`. */
   event: string;
   voucherId: string;
@@ -96,6 +101,8 @@ export type VoucherWebhookEvent = {
 
 /** A clinic was registered, or its registry status changed. */
 export type ProviderWebhookEvent = {
+  /** On-chain event id, used to make a replay reuse the same outbox rows. */
+  eventId?: string;
   event: typeof PROVIDER_REGISTERED_EVENT | typeof PROVIDER_STATUS_CHANGED_EVENT;
   provider: string;
   /** Resulting registry status, e.g. `Active`. */
@@ -106,6 +113,8 @@ export type ProviderWebhookEvent = {
 
 /** A clinic's service price changed (including the first listing). */
 export type ServicePriceWebhookEvent = {
+  /** On-chain event id, used to make a replay reuse the same outbox rows. */
+  eventId?: string;
   event: typeof SERVICE_PRICE_CHANGED_EVENT;
   provider: string;
   serviceCode: number;
@@ -208,12 +217,32 @@ export function endpointWantsEvent(
 }
 
 /**
+ * Stable id for the outbox row of one event at one endpoint (#463).
+ *
+ * A replay of the same on-chain event must not queue a second notification,
+ * so the row id is derived from the event id and the endpoint URL rather
+ * than generated randomly. The value keeps the UUID shape receivers already
+ * see in `x-sci-delivery`, and a retry of the row reuses it unchanged.
+ *
+ * `randomUUID()` remains the fallback for callers that have no event id
+ * (hand-written tests and tooling), which keeps their behaviour unchanged.
+ */
+export function deliveryId(eventId: string, url: string): string {
+  const hex = createHash('sha256').update(`${eventId}\n${url}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
  * Queues one delivery per configured endpoint, inside `tx`.
  *
  * Running inside the caller's transaction is the whole point: if the
  * projection that produced the event rolls back, so does the notification.
  * A receiver can therefore trust that everything it is told about is in the
  * read model.
+ *
+ * An event with an `eventId` is queued idempotently: each row is upserted on
+ * its deterministic id, so replaying the same event leaves the outbox exactly
+ * as it was instead of notifying a receiver twice (#463).
  */
 export async function enqueueWebhook(
   tx: Prisma.TransactionClient,
@@ -224,9 +253,16 @@ export async function enqueueWebhook(
   // one clinic's `voucher_settled` does not get a row it will never be sent.
   const targets = endpoints.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
-  await tx.webhookDelivery.createMany({
-    data: targets.map((endpoint) => deliveryRow(endpoint.url, event)),
-  });
+  const payload = JSON.stringify(webhookPayload(event));
+  for (const endpoint of targets) {
+    const row = deliveryRow(endpoint.url, event);
+    const id = event.eventId !== undefined ? deliveryId(event.eventId, endpoint.url) : row.id;
+    await tx.webhookDelivery.upsert({
+      where: { id },
+      create: { ...row, id, payload },
+      update: {},
+    });
+  }
 }
 
 /** Exponential backoff in milliseconds for the given attempt count. */
@@ -686,7 +722,7 @@ export class WebhookDispatcher {
     let retryable = true;
     const startedAt = performance.now();
     // Hash the configured endpoint's numeric index, never its URL or credentials.
-    const endpointIndex = this.endpoints.findIndex((endpoint) => endpoint.url === row.url);
+    const endpointIndex = this.endpoints.findIndex((candidate) => candidate.url === row.url);
     const endpoint =
       endpointIndex < 0
         ? 'unknown'
