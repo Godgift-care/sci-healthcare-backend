@@ -9,7 +9,7 @@
     "request": "/metrics",
     "status": 200,
     "contentType": "text/plain; version=0.0.4; charset=utf-8",
-    "body": "# HELP api_key_requests_total HTTP requests handled by API key identity\n# HELP database_query_duration_seconds Duration of Prisma model operations in seconds\n# HELP events_applied_total Contract events projected into the read model\n# HELP events_skipped_total Contract events that failed to project and were recorded as failed\n# HELP http_request_duration_seconds HTTP request duration in seconds\n# HELP http_requests_total HTTP requests handled\n# HELP indexer_event_latency_seconds Seconds between ledger close and the event being projected in the read model\n# HELP indexer_gap Whether the indexer cursor has fallen outside RPC event retention\n# HELP indexer_lag_ledgers Ledgers between the chain tip and the indexer cursor after the last poll\n# HELP indexer_paused Whether the indexer is paused (1) or running (0)\n# HELP indexer_reconcile_duration_seconds Duration of scheduled read-model reconciliation passes\n# HELP indexer_reconcile_open_mismatches Open voucher mismatches found by the most recent reconciliation pass\n# HELP indexer_seconds_since_success Seconds since the last poll that completed without error\n# HELP reconcile_mismatches Reconciliation mismatches currently recorded against the read model\n# HELP stream_connections Server-sent event streams currently open in this process\n# HELP webhook_circuit_consecutive_failures Consecutive failed webhook deliveries per endpoint\n# HELP webhook_circuit_state Webhook circuit breaker state per endpoint (0 closed, 1 half-open, 2 open)\n# HELP webhook_deliveries_abandoned Webhook deliveries given up on after retries or a permanent response\n# HELP webhook_deliveries_pending Webhook deliveries queued but not yet delivered or abandoned\n# HELP webhook_deliveries_total Webhook HTTP delivery attempts by outcome\n# HELP webhook_delivery_duration_seconds Webhook HTTP delivery attempt duration in seconds\n# TYPE api_key_requests_total counter\n# TYPE database_query_duration_seconds histogram\n# TYPE events_applied_total counter\n# TYPE events_skipped_total counter\n# TYPE http_request_duration_seconds histogram\n# TYPE http_requests_total counter\n# TYPE indexer_event_latency_seconds histogram\n# TYPE indexer_gap gauge\n# TYPE indexer_lag_ledgers gauge\n# TYPE indexer_paused gauge\n# TYPE indexer_reconcile_duration_seconds histogram\n# TYPE indexer_reconcile_open_mismatches gauge\n# TYPE indexer_seconds_since_success gauge\n# TYPE reconcile_mismatches gauge\n# TYPE stream_connections gauge\n# TYPE webhook_circuit_consecutive_failures gauge\n# TYPE webhook_circuit_state gauge\n# TYPE webhook_deliveries_abandoned gauge\n# TYPE webhook_deliveries_pending gauge\n# TYPE webhook_deliveries_total counter\n# TYPE webhook_delivery_duration_seconds histogram\n"
+    "body": "# HELP api_key_requests_total HTTP requests handled by API key identity\n# HELP database_query_duration_seconds Duration of Prisma model operations in seconds\n# HELP events_applied_total Contract events projected into the read model\n# HELP events_skipped_total Contract events that failed to project and were recorded as failed\n# HELP http_request_duration_seconds HTTP request duration in seconds\n# HELP http_requests_total HTTP requests handled\n# HELP indexer_contract_upgrades_pending Detected contract upgrades whose new event types are not yet projected\n# HELP indexer_event_latency_seconds Seconds between ledger close and the event being projected in the read model\n# HELP indexer_gap Whether the indexer cursor has fallen outside RPC event retention\n# HELP indexer_lag_ledgers Ledgers between the chain tip and the indexer cursor after the last poll\n# HELP indexer_paused Whether the indexer is paused (1) or running (0)\n# HELP indexer_reconcile_duration_seconds Duration of scheduled read-model reconciliation passes\n# HELP indexer_reconcile_open_mismatches Open voucher mismatches found by the most recent reconciliation pass\n# HELP indexer_seconds_since_success Seconds since the last poll that completed without error\n# HELP reconcile_mismatches Reconciliation mismatches currently recorded against the read model\n# HELP stream_connections Server-sent event streams currently open in this process\n# HELP webhook_circuit_consecutive_failures Consecutive failed webhook deliveries per endpoint\n# HELP webhook_circuit_state Webhook circuit breaker state per endpoint (0 closed, 1 half-open, 2 open)\n# HELP webhook_deliveries_abandoned Webhook deliveries given up on after retries or a permanent response\n# HELP webhook_deliveries_pending Webhook deliveries queued but not yet delivered or abandoned\n# HELP webhook_deliveries_total Webhook HTTP delivery attempts by outcome\n# HELP webhook_delivery_duration_seconds Webhook HTTP delivery attempt duration in seconds\n# TYPE api_key_requests_total counter\n# TYPE database_query_duration_seconds histogram\n# TYPE events_applied_total counter\n# TYPE events_skipped_total counter\n# TYPE http_request_duration_seconds histogram\n# TYPE http_requests_total counter\n# TYPE indexer_contract_upgrades_pending gauge\n# TYPE indexer_event_latency_seconds histogram\n# TYPE indexer_gap gauge\n# TYPE indexer_lag_ledgers gauge\n# TYPE indexer_paused gauge\n# TYPE indexer_reconcile_duration_seconds histogram\n# TYPE indexer_reconcile_open_mismatches gauge\n# TYPE indexer_seconds_since_success gauge\n# TYPE reconcile_mismatches gauge\n# TYPE stream_connections gauge\n# TYPE webhook_circuit_consecutive_failures gauge\n# TYPE webhook_circuit_state gauge\n# TYPE webhook_deliveries_abandoned gauge\n# TYPE webhook_deliveries_pending gauge\n# TYPE webhook_deliveries_total counter\n# TYPE webhook_delivery_duration_seconds histogram\n"
   },
   "GET /schemas/provider-metadata.json": {
     "request": "/schemas/provider-metadata.json",
@@ -154,6 +154,7 @@
       "total": 1,
       "limit": 50,
       "offset": 0,
+      "nextCursor": null,
       "attesters": [
         {
           "address": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -530,6 +531,35 @@
           "changedAt": "2026-10-05T12:00:00.000Z"
         }
       ]
+    }
+  },
+  "GET /v1/providers/{address}/onboarding": {
+    "request": "/v1/providers/GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK/onboarding",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "address": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+      "name": "Ikeja General Clinic",
+      "status": "Active",
+      "verificationStatus": "verified",
+      "verified": true,
+      "ready": true,
+      "documents": [
+        {
+          "key": "metadata",
+          "label": "Clinic profile document",
+          "status": "received",
+          "reason": null
+        },
+        {
+          "key": "services",
+          "label": "Service catalogue",
+          "status": "received",
+          "reason": null
+        }
+      ],
+      "missingDocuments": [],
+      "nextSteps": []
     }
   },
   "GET /v1/providers/{address}/services": {

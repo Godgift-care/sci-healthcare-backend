@@ -715,6 +715,7 @@ const REQUESTS: ReadonlyArray<readonly [string, string]> = [
   ['GET /v1/providers/{address}/services', `/v1/providers/${CLINIC}/services`],
   ['GET /v1/providers/{address}/stats', `/v1/providers/${CLINIC}/stats`],
   ['GET /v1/providers/{address}/history', `/v1/providers/${CLINIC}/history`],
+  ['GET /v1/providers/{address}/onboarding', `/v1/providers/${CLINIC}/onboarding`],
   [
     'GET /v1/providers/{address}/services/{code}/history',
     `/v1/providers/${CLINIC}/services/101/history`,
