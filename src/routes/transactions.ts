@@ -17,6 +17,9 @@ export function transactionRoutes(app: FastifyInstance): void {
     },
     async (req) => {
       const { hash } = req.params as { hash: string };
+      // Defensive only: the params schema rejects a non-hex hash before the
+      // handler runs, so this branch cannot be reached through the API.
+      /* v8 ignore next 3 */
       if (!TX_HASH.test(hash)) {
         throw new ApiError(400, 'invalid_query', 'Invalid transaction hash');
       }

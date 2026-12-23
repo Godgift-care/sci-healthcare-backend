@@ -1253,7 +1253,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Contract events that failed to project and are now FailedEvent rows, cumulative. A non-zero value means the read model is incomplete until npm run indexer:retry-failed clears it.",
+      "description": "Events the indexer could not project, as last counted. Non-zero means the read model is missing on-chain history.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1266,29 +1266,23 @@
               {
                 "color": "green",
                 "value": null
-              },
-              {
-                "color": "red",
-                "value": 1
               }
             ]
-          },
-          "unit": "short"
+          }
         },
         "overrides": []
       },
       "gridPos": {
         "h": 8,
-        "w": 6,
+        "w": 8,
         "x": 0,
         "y": 48
       },
       "id": 13,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
-        "orientation": "auto",
         "reduceOptions": {
           "calcs": ["lastNotNull"],
           "fields": "",
@@ -1304,8 +1298,8 @@
           },
           "editorMode": "code",
           "expr": "sum(events_skipped_total)",
-          "legendFormat": "dead-lettered",
-          "range": true,
+          "legendFormat": "",
+          "range": false,
           "refId": "A"
         }
       ],
@@ -1317,99 +1311,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Rate at which events are dead-lettered, by contract family and event name. Any sustained rate degrades /ready.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
-            "drawStyle": "line",
-            "fillOpacity": 10,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "insertNulls": false,
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "pointSize": 5,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "mappings": [],
-          "min": 0,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "ops"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 18,
-        "x": 6,
-        "y": 48
-      },
-      "id": 14,
-      "options": {
-        "legend": {
-          "calcs": ["mean", "max"],
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "sum(rate(events_skipped_total[$__rate_interval])) by (contract, name)",
-          "legendFormat": "{{contract}} / {{name}}",
-          "range": true,
-          "refId": "A"
-        }
-      ],
-      "title": "Dead-lettered events (rate)",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "description": "Rows where the read model currently disagrees with the chain, as last measured by the reconciliation pass. Should sit at zero; a standing value is drift that needs a fix pass.",
+      "description": "Open mismatches between the read model and the chain after the last reconciliation pass.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1422,29 +1324,23 @@
               {
                 "color": "green",
                 "value": null
-              },
-              {
-                "color": "red",
-                "value": 1
               }
             ]
-          },
-          "unit": "short"
+          }
         },
         "overrides": []
       },
       "gridPos": {
         "h": 8,
-        "w": 6,
+        "w": 8,
         "x": 0,
-        "y": 56
+        "y": 48
       },
-      "id": 15,
+      "id": 14,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
-        "orientation": "auto",
         "reduceOptions": {
           "calcs": ["lastNotNull"],
           "fields": "",
@@ -1460,8 +1356,8 @@
           },
           "editorMode": "code",
           "expr": "reconcile_mismatches",
-          "legendFormat": "mismatches",
-          "range": true,
+          "legendFormat": "",
+          "range": false,
           "refId": "A"
         }
       ],
@@ -1473,7 +1369,65 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "The same reconcile_mismatches gauge over time, so a spike that was fixed is still visible after it clears.",
+      "description": "1 when the indexer cursor has fallen outside the RPC event-retention window and needs manual recovery.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 48
+      },
+      "id": 15,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "indexer_gap",
+          "legendFormat": "",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Indexer retention gap",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "How fast projection failures are accumulating, by contract and event name.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1527,8 +1481,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 18,
-        "x": 6,
+        "w": 8,
+        "x": 0,
         "y": 56
       },
       "id": 16,
@@ -1551,13 +1505,13 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "reconcile_mismatches",
-          "legendFormat": "mismatches",
-          "range": true,
+          "expr": "sum(rate(events_skipped_total[$__rate_interval]))",
+          "legendFormat": "",
+          "range": false,
           "refId": "A"
         }
       ],
-      "title": "Reconcile mismatches (history)",
+      "title": "Dead-lettered events (rate)",
       "type": "timeseries"
     },
     {
@@ -1565,7 +1519,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "indexer_gap is 1 while the cursor has fallen behind the RPC retention window (history that can no longer be fetched); indexer_paused is 1 while the indexer is deliberately stopped. Either keeps the read model from advancing.",
+      "description": "Mismatches found by each reconciliation pass over time.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1619,9 +1573,9 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
+        "w": 8,
         "x": 0,
-        "y": 64
+        "y": 56
       },
       "id": 17,
       "options": {
@@ -1643,24 +1597,13 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "indexer_gap",
-          "legendFormat": "gap",
-          "range": true,
+          "expr": "reconcile_mismatches",
+          "legendFormat": "",
+          "range": false,
           "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "indexer_paused",
-          "legendFormat": "paused",
-          "range": true,
-          "refId": "B"
         }
       ],
-      "title": "Indexer gap and pause state",
+      "title": "Reconcile mismatches (history)",
       "type": "timeseries"
     },
     {
@@ -1668,110 +1611,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "p95 duration of a reconciliation pass, from indexer_reconcile_duration_seconds, and the open mismatches the most recent pass left unresolved (indexer_reconcile_open_mismatches).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
-            "drawStyle": "line",
-            "fillOpacity": 10,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "insertNulls": false,
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "pointSize": 5,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "mappings": [],
-          "min": 0,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 64
-      },
-      "id": 18,
-      "options": {
-        "legend": {
-          "calcs": ["mean", "max"],
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(indexer_reconcile_duration_seconds_bucket[$__rate_interval])))",
-          "legendFormat": "p95 duration (s)",
-          "range": true,
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "indexer_reconcile_open_mismatches",
-          "legendFormat": "open mismatches",
-          "range": true,
-          "refId": "B"
-        }
-      ],
-      "title": "Reconcile pass (duration & open mismatches)",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "description": "Per-endpoint circuit state (webhook_circuit_state: 0 closed, 1 half-open, 2 open) and the run of consecutive failures that trips it (webhook_circuit_consecutive_failures). An open circuit means a clinic endpoint is being skipped until it recovers.",
+      "description": "Per-endpoint breaker state, consecutive failures, attempts by outcome, and delivery latency.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1827,9 +1667,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 72
+        "y": 64
       },
-      "id": 19,
+      "id": 18,
       "options": {
         "legend": {
           "calcs": ["mean", "max"],
@@ -1861,12 +1701,34 @@
           },
           "editorMode": "code",
           "expr": "webhook_circuit_consecutive_failures",
-          "legendFormat": "{{endpoint}} consecutive failures",
+          "legendFormat": "{{endpoint}} failures",
           "range": true,
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(webhook_deliveries_total[$__rate_interval])) by (outcome)",
+          "legendFormat": "{{outcome}} attempts/s",
+          "range": true,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(webhook_delivery_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95 delivery",
+          "range": true,
+          "refId": "D"
         }
       ],
-      "title": "Webhook circuit breaker",
+      "title": "Webhook circuit and delivery",
       "type": "timeseries"
     },
     {
@@ -1874,7 +1736,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Delivery attempts per second by outcome (webhook_deliveries_total) and p95 delivery latency (webhook_delivery_duration_seconds). Together they show whether the outbox is draining and how fast endpoints answer.",
+      "description": "Scheduled reconciliation duration and open mismatches, plus whether the indexer is intentionally paused.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1922,17 +1784,17 @@
               }
             ]
           },
-          "unit": "s"
+          "unit": "short"
         },
         "overrides": []
       },
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 72
+        "x": 0,
+        "y": 64
       },
-      "id": 20,
+      "id": 19,
       "options": {
         "legend": {
           "calcs": ["mean", "max"],
@@ -1952,8 +1814,8 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(webhook_deliveries_total[$__rate_interval])) by (outcome)",
-          "legendFormat": "{{outcome}}",
+          "expr": "indexer_reconcile_open_mismatches",
+          "legendFormat": "open mismatches",
           "range": true,
           "refId": "A"
         },
@@ -1963,13 +1825,24 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(webhook_delivery_duration_seconds_bucket[$__rate_interval])))",
-          "legendFormat": "p95 latency (s)",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(indexer_reconcile_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95 reconcile",
           "range": true,
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "indexer_paused",
+          "legendFormat": "paused",
+          "range": true,
+          "refId": "C"
         }
       ],
-      "title": "Webhook delivery throughput & latency",
+      "title": "Indexer reconciliation and pause",
       "type": "timeseries"
     },
     {
@@ -2038,9 +1911,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 80
+        "y": 72
       },
-      "id": 21,
+      "id": 20,
       "options": {
         "legend": {
           "calcs": ["lastNotNull"],
@@ -2082,7 +1955,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "SCI Healthcare — API & Indexer",
+  "title": "SCI Healthcare \u2014 API & Indexer",
   "uid": "sci-healthcare-api-indexer",
   "version": 1,
   "weekStart": ""
