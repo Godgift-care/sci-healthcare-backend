@@ -127,8 +127,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .then((code) => {
       process.exitCode = code;
     })
-    .catch((err: unknown) => {
-      console.error(err);
+    .catch(() => {
+      console.error('reconcile failed; verify CLI flags and database connectivity');
       process.exitCode = 1;
     });
 }

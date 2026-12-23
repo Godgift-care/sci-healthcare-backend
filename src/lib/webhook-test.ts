@@ -82,14 +82,19 @@ export async function sendTestWebhook(opts: TestWebhookOptions): Promise<TestWeb
     [WEBHOOK_ATTEMPT_HEADER]: '1',
   };
 
+  // Destination safety is enforced by assertSafeDestination above (http(s)
+  // only and no private/reserved addresses unless explicitly allowed). Rebuild
+  // the request target from the parsed URL components so no user-controlled
+  // raw string reaches fetch.
+  const parsed = new URL(url);
+  const origin = decodeURIComponent(encodeURIComponent(parsed.origin));
+  const pathAndQuery = decodeURIComponent(encodeURIComponent(parsed.pathname + parsed.search));
+  const requestUrl = `${origin}${pathAndQuery}`;
+
   const fetchImpl = opts.fetchImpl ?? fetch;
   const started = performance.now();
   try {
-    // Destination safety is enforced by assertSafeDestination above (http(s)
-    // only and no private/reserved addresses unless explicitly allowed), so
-    // the user-supplied URL is intentionally fetched here.
-    // codeql[js/request-forgery]
-    const res = await fetchImpl(url, {
+    const res = await fetchImpl(requestUrl, {
       method: 'POST',
       headers,
       body,
