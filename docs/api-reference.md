@@ -64,6 +64,7 @@ to switch on — never `message`. English is unchanged from earlier releases.
 | `GET /stats/funnel` | Voucher counts and median hours between funded, claimed, attested and settled stages; optionally filter by `country` or clinic address |
 | `GET /providers` | Clinics filterable by `status`, `country`, `q` and `serviceCode`, and sortable by `name`, `registered` or `country`; each carries the clinic's cached off-chain `metadata` (`null` until fetched). `near=lat,lng` with `radiusKm` instead returns clinics within that radius of the point, nearest first, each with `distanceKm` (paged by `limit`/`offset`) |
 | `GET /providers/:address` | One clinic and its service catalogue, plus its cached off-chain `metadata` |
+| `GET /providers/:address/onboarding` | Verification status, missing required documents and ordered next steps for completing onboarding |
 | `GET /providers/:address/stats` | A clinic's vouchers by status, total settled value, and median claim/attestation times |
 | `GET /providers/:address/history` | Every status transition for a clinic, oldest first |
 | `GET /providers/:address/services` | A clinic's price list on its own, cheapest first; `active`, `sort` and `order` filters |
@@ -329,6 +330,32 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
     ]
   }
   ```
+
+- **`GET /v1/providers/:address/onboarding`**: Where a clinic is in onboarding — its verification status, the required documents still missing, and what to do next. `{address}` must be a valid Stellar account address (`400 invalid_query` otherwise); a well-formed address never registered returns `404 provider_not_found`. An unverified (`Pending`, `Suspended` or `Retired`) clinic is a normal `200` answer, not an error.
+  ```bash
+  curl http://localhost:8080/v1/providers/GBWBYKGC5OCRELVP5WHAKEMBSZMNUY3HOKVSYBQGLFNWWQHNH2SD53FZ/onboarding
+  ```
+  ```json
+  {
+    "address": "GBWBYKGC5OCRELVP5WHAKEMBSZMNUY3HOKVSYBQGLFNWWQHNH2SD53FZ",
+    "name": "Kisumu Health Post",
+    "status": "Pending",
+    "verificationStatus": "pending",
+    "verified": false,
+    "ready": false,
+    "documents": [
+      { "key": "metadata", "label": "Clinic profile document", "status": "missing", "reason": "metadata_uri_missing" },
+      { "key": "services", "label": "Service catalogue", "status": "missing", "reason": "no_active_services" }
+    ],
+    "missingDocuments": ["metadata", "services"],
+    "nextSteps": [
+      "Publish a clinic profile document (name, address, hours, phone or location) and announce its URI on chain.",
+      "Publish at least one active service with a price in the registry.",
+      "Wait for the registry administrator to verify the clinic (status must become Active)."
+    ]
+  }
+  ```
+  `verificationStatus` maps the registry status (`Pending` → `pending`, `Active` → `verified`, `Suspended` → `suspended`, `Retired` → `retired`, anything else → `unknown`); `verified` is true only for `Active`, and `ready` is true only when verified and every required document is `received`. The two required documents are the clinic's off-chain profile document (`metadata`: a published URI with a valid cached document; `reason` can be `metadata_uri_missing`, `metadata_fetch_pending` or a short `metadataError` code such as `unsupported_scheme`) and its service catalogue (`services`: at least one active service). `missingDocuments` lists the keys whose status is not `received`, and `nextSteps` is empty once the clinic is ready.
 
 - **`GET /v1/providers/:address/stats`**: Voucher counts by status, exact settled value, and clinic response times.
   ```bash
