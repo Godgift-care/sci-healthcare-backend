@@ -75,6 +75,7 @@ export async function onProviderRegistered(
   // keeps whatever status the clinic already had. Queued in the same
   // transaction as the projection, like every other delivery.
   await enqueueWebhook(db, {
+    eventId: e.id,
     event: PROVIDER_REGISTERED_EVENT,
     provider: address,
     status: provider.status,
@@ -195,6 +196,7 @@ export async function onProviderStatus(db: Db, e: DecodedEvent): Promise<void> {
   // the row already has is a replay (or a no-op) and is not announced again.
   if (existing?.status !== status) {
     await enqueueWebhook(db, {
+      eventId: e.id,
       event: PROVIDER_STATUS_CHANGED_EVENT,
       provider: address,
       status,
@@ -261,6 +263,7 @@ export async function onServiceUpserted(db: Db, e: DecodedEvent): Promise<void> 
     // #266: a partner can refresh its cached price list without polling.
     // A first listing counts as a change from no price at all.
     await enqueueWebhook(db, {
+      eventId: e.id,
       event: SERVICE_PRICE_CHANGED_EVENT,
       provider: providerAddress,
       serviceCode: code,

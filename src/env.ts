@@ -222,6 +222,26 @@ const corsSchema = envShape
         message: error instanceof Error ? error.message : 'must contain valid API key hashes',
       });
     }
+  })
+  // Parse the webhook configuration once here so a malformed list fails as an
+  // ordinary environment error with the variable named, before any endpoint
+  // is used.
+  .superRefine((cfg, ctx) => {
+    try {
+      const secrets = parseWebhookSecrets(cfg.WEBHOOK_SECRETS, cfg.WEBHOOK_SECRET);
+      const endpoints = parseWebhookEndpoints(cfg.WEBHOOK_ENDPOINTS, secrets);
+      const urls = parseWebhookUrls(cfg.WEBHOOK_URLS);
+      if (endpoints.length === 0 && urls.length > 0 && secrets.length === 0) {
+        throw new Error('WEBHOOK_SECRETS (or WEBHOOK_SECRET) must be set when WEBHOOK_URLS is set');
+      }
+      for (const secret of secrets) validSecret(secret, 'WEBHOOK_SECRETS');
+    } catch (err) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['WEBHOOK_ENDPOINTS'],
+        message: (err as Error).message,
+      });
+    }
   });
 
 /**
@@ -410,30 +430,6 @@ function parseWebhookUrls(raw: string): string[] {
   }
   return urls;
 }
-
-/**
- * The complete environment rule: shape, CORS, and webhook configuration.
- * Exported so tests can drive it directly without touching `process.env`.
- */
-export const schema = corsSchema.superRefine((value, ctx) => {
-  // Parse once here so a malformed list fails as an ordinary environment
-  // error with the variable named, before any endpoint is used.
-  try {
-    const secrets = parseWebhookSecrets(value.WEBHOOK_SECRETS, value.WEBHOOK_SECRET);
-    const endpoints = parseWebhookEndpoints(value.WEBHOOK_ENDPOINTS, secrets);
-    const urls = parseWebhookUrls(value.WEBHOOK_URLS);
-    if (endpoints.length === 0 && urls.length > 0 && secrets.length === 0) {
-      throw new Error('WEBHOOK_SECRETS (or WEBHOOK_SECRET) must be set when WEBHOOK_URLS is set');
-    }
-    for (const secret of secrets) validSecret(secret, 'WEBHOOK_SECRETS');
-  } catch (err) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['WEBHOOK_ENDPOINTS'],
-      message: (err as Error).message,
-    });
-  }
-});
 
 function load(): Env {
   const parsed = schema.safeParse(process.env);
