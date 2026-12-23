@@ -24,7 +24,6 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | A database query taking longer than this many milliseconds is logged and counted as slow, without recording its arguments or any beneficiary reference |
 | `DATABASE_POOL_SIZE` | No | — | `5` | Maximum Postgres connection pool size; applied via `connection_limit` parameter on Postgres URLs, ignored on SQLite |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | No | — | `10000` | Maximum Postgres query execution time in milliseconds; applied via `statement_timeout` parameter on Postgres URLs, ignored on SQLite |
-| `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | A database query slower than this many milliseconds is logged as slow |
 | `IPFS_GATEWAY_URL` | No | `https://ipfs.io/ipfs` | `https://gateway.pinata.cloud/ipfs` | Base URL of the gateway used to resolve `ipfs://<cid>` provider metadata pointers. The CID and path are appended to it; only http(s) gateways are accepted |
 | `PROVIDER_METADATA_TTL_MS` | No | `86400000` | `86400000` | How long a cached provider metadata document is trusted before the refresh pass re-requests it. The request is conditional on the stored ETag, so an unchanged document costs one `304` |
 | `EVENT_RETENTION_DAYS` | No | `0` | `365` | Prune `ContractEvent` log rows older than this many days, in batches, for vouchers in a final status (`Settled`, `Refunded`) and for events that belong to no voucher. History of open vouchers is never pruned. `0` (default) keeps the log forever |
