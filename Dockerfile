@@ -18,7 +18,7 @@
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 # install first so a source-only change does not re-resolve dependencies.
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 
 FROM deps AS build
@@ -32,7 +32,7 @@ FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 # --ignore-scripts: the generated client is copied from the build stage below,
 # so @prisma/client's postinstall must not run (it would need the Prisma CLI,
 # which is a devDependency and is not installed here).
