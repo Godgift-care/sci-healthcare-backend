@@ -253,15 +253,16 @@ describe('the documented examples are the bodies the API sends', () => {
     expect(res.json()).toEqual(documented?.example);
   });
 
-  it('reports a lookup miss with no `message`, exactly as documented', async () => {
+  it('reports an events lookup miss in the full envelope, exactly as documented', async () => {
+    // #481: this route used to answer the miss directly with a bare
+    // `{ error }`; it now throws ApiError, so it has a (localised) message.
     const res = await app.inject({
       method: 'GET',
       url: `/v1/vouchers/${absentVoucherId()}/events`,
     });
     const documented = API_DOCS['GET /vouchers/{id}/events']?.errors?.['404'];
     expect(res.statusCode).toBe(404);
-    expect(Object.keys(res.json())).toEqual(['error']);
-    expect(Object.keys(documented?.example as object)).toEqual(['error']);
+    expect(res.json()).toEqual(documented?.example);
   });
 
   it('documents every field the provider routes send', async () => {

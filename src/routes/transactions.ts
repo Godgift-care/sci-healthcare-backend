@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { prisma } from '../db.js';
+import { ApiError } from '../lib/errors.js';
 
 /** A transaction hash is exactly 32 bytes, represented as 64 hexadecimal digits. */
 const TX_HASH = /^[0-9a-fA-F]{64}$/;
@@ -14,15 +15,13 @@ export function transactionRoutes(app: FastifyInstance): void {
         params: z.object({ hash: z.string().regex(TX_HASH) }),
       },
     },
-    async (req, reply) => {
+    async (req) => {
       const { hash } = req.params as { hash: string };
       // Defensive only: the params schema rejects a non-hex hash before the
       // handler runs, so this branch cannot be reached through the API.
-      /* v8 ignore next 5 */
+      /* v8 ignore next 3 */
       if (!TX_HASH.test(hash)) {
-        return reply
-          .code(400)
-          .send({ error: 'invalid_query', message: 'Invalid transaction hash' });
+        throw new ApiError(400, 'invalid_query', 'Invalid transaction hash');
       }
 
       const events = await prisma.contractEvent.findMany({
