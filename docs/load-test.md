@@ -102,6 +102,7 @@ seeded Postgres in CI via `npm run perf:check`.
 The check benchmarks key read routes against the committed baseline in
 `scripts/perf-baseline.json`:
 - Evaluates routes: `/v1/vouchers?status=Funded&limit=20`, `/v1/vouchers/:id`, `/v1/providers`, `/v1/stats`.
+- Warms up each route once before measuring, so connection-pool and JIT cold starts do not enter the samples.
 - Executes **three consecutive benchmark runs** per route and takes the **median** p95 latency. This ensures isolated network or virtualization noise does not cause flaky failures.
 - Compares each route's median p95 against its committed baseline plus tolerance (`baseline * (1 + tolerance)`).
 - If a change introduces an N+1 or other query degradation exceeding tolerance, CI fails with a detailed table indicating which routes regressed.

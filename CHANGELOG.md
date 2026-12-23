@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **PgBouncer mode is opt-in on Postgres URLs** (#491): `buildDatabaseUrl` no longer forces `pgbouncer=true` on every Postgres connection. It is set with `pgbouncer: true` or `?pgbouncer=true` on `DATABASE_URL`, for deployments behind a transaction pooler. Direct connections keep prepared statements, which removes the read-latency regression that failed the Postgres benchmark check. The benchmark also warms up each route before measuring, so cold-start noise does not skew the median.
 - Reconcile registry provider details and service prices/availability against chain state; add `--providers`, `--vouchers`, and `--repair` flags to the indexer reconciliation command. (#213)
 
 ### Added

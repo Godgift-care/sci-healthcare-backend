@@ -358,6 +358,20 @@ async function runRegressionCheck(base, baselineConfig) {
     const actualPath = routeKey.replace(':id', detailId(10));
     console.log(`\nTesting ${routeKey} (${actualPath})...`);
 
+    // Warm up the connection pool, Prisma engine and JIT before measuring.
+    // The first autocannon run otherwise pays for cold starts and skews the
+    // median on a fresh CI runner.
+    await autocannon({
+      url: base,
+      connections: 5,
+      duration: 1,
+      requests: Array.from({ length: 50 }, (_, i) => ({
+        method: 'GET',
+        path: actualPath,
+        headers: { 'x-forwarded-for': clientIp(500 + i) },
+      })),
+    });
+
     for (let r = 0; r < runsCount; r++) {
       // 300 distinct client IPs to eliminate rate-limiter impact
       const reqPaths = Array.from({ length: 300 }, (_, i) => ({
