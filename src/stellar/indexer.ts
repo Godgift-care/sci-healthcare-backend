@@ -30,7 +30,7 @@ import {
   type VoucherOptionsReader,
   type VoucherReader,
 } from './reconcile.js';
-import { pruneContractEvents, purgeExpiredOperationalData } from '../lib/retention.js';
+import { archiveContractEvents, purgeExpiredOperationalData } from '../lib/retention.js';
 import type { rpc } from '@stellar/stellar-sdk';
 import {
   type Db,
@@ -814,8 +814,8 @@ export class Indexer {
     this.lastRetentionCheckAt = now;
     try {
       await purgeExpiredOperationalData();
-      // No-op unless EVENT_RETENTION_DAYS is set (#275).
-      await pruneContractEvents();
+      // No-op unless EVENT_RETENTION_DAYS is set (#275, #457).
+      await archiveContractEvents();
     } catch (err) {
       this.log.warn({ err }, 'operational data retention cleanup failed');
     }
