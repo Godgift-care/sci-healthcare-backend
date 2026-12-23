@@ -83,6 +83,9 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  // Vouchers and services hold foreign keys to Provider, so rows another file
+  // left behind would otherwise make the provider delete fail.
+  await prisma.voucher.deleteMany();
   await prisma.service.deleteMany();
   await prisma.provider.deleteMany();
   await seed();

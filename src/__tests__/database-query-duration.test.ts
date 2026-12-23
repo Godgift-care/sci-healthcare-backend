@@ -20,9 +20,15 @@ describe('database query duration metrics (#218)', () => {
     expect(result[0]?.beneficiaryRef).toBe(sensitive);
     expect(warning).not.toHaveBeenCalled();
     const metric = await databaseQueryDuration.get();
-    expect(metric.labelNames).toEqual(['model', 'operation']);
+    // prom-client keeps the configured label names on the metric, not on get().
+    expect((databaseQueryDuration as unknown as { labelNames: string[] }).labelNames).toEqual([
+      'model',
+      'operation',
+    ]);
     expect(JSON.stringify(metric.values)).not.toContain(sensitive);
-    expect(metric.values.some((v) => v.labels.model === 'Voucher' && v.labels.operation === 'findMany')).toBe(true);
+    expect(
+      metric.values.some((v) => v.labels.model === 'Voucher' && v.labels.operation === 'findMany'),
+    ).toBe(true);
   });
 
   it('warns for a deliberately slow query without logging arguments or beneficiary references', async () => {
@@ -30,7 +36,14 @@ describe('database query duration metrics (#218)', () => {
     const warning = vi.fn();
     const clock = vi.fn().mockReturnValueOnce(0).mockReturnValueOnce(750);
     await expect(
-      observeDatabaseQuery('Voucher', 'findFirst', async () => ({ beneficiaryRef: sensitive }), 500, warning, clock),
+      observeDatabaseQuery(
+        'Voucher',
+        'findFirst',
+        async () => ({ beneficiaryRef: sensitive }),
+        500,
+        warning,
+        clock,
+      ),
     ).resolves.toEqual({ beneficiaryRef: sensitive });
     expect(warning).toHaveBeenCalledExactlyOnceWith({
       model: 'Voucher',
@@ -44,9 +57,16 @@ describe('database query duration metrics (#218)', () => {
     const warning = vi.fn();
     const clock = vi.fn().mockReturnValueOnce(0).mockReturnValueOnce(900);
     await expect(
-      observeDatabaseQuery('Voucher', 'findFirst', async () => {
-        throw new Error('beneficiaryRef=secret');
-      }, 500, warning, clock),
+      observeDatabaseQuery(
+        'Voucher',
+        'findFirst',
+        async () => {
+          throw new Error('beneficiaryRef=secret');
+        },
+        500,
+        warning,
+        clock,
+      ),
     ).rejects.toThrow('beneficiaryRef=secret');
     expect(warning).not.toHaveBeenCalled();
   });

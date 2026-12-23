@@ -183,11 +183,11 @@ const envShape = z.object({
 });
 
 /**
- * The CORS rule, applied after the shape parses. Kept off the object literal
+ * The CORS and API-key rules, applied after the shape parses. Kept off the object literal
  * so `env-docs.test.ts`, which reads the shape as text, stops at its closing
  * brace.
  */
-export const schema = envShape
+const corsSchema = envShape
   .refine((cfg) => corsViolation(cfg) === null, {
     error: (issue) => ({
       message:

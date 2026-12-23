@@ -26,4 +26,8 @@ Object.assign(process.env, {
   WEBHOOK_SECRET: 'test-webhook-secret-0123456789',
   API_KEY_HASHES: `test:${createHash('sha256').update('test-api-key-for-rate-limit-tests').digest('hex')}`,
   RATE_LIMIT_KEYED_MAX: '150',
+  // The metadata fixture server and the fake webhook host are local, so the
+  // destination guard is exercised explicitly where a test wants it rather
+  // than turning every existing fixture into a refused address.
+  WEBHOOK_ALLOW_PRIVATE: 'true',
 });

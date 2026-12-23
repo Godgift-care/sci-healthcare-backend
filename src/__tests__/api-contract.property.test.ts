@@ -54,7 +54,12 @@ describe('cursor pagination properties (#146)', () => {
         fc.array(fc.integer({ min: 0, max: 4 }), { minLength: 1, maxLength: 16 }),
         fc.integer({ min: 1, max: 7 }),
         async (timestampBuckets, limit) => {
-          await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
+          // The ids are small integers, so a voucher another file left behind
+          // can hold one of them: clear those as well as this file's own rows.
+          const ids = timestampBuckets.map((_, index) => String(index + 1));
+          await prisma.voucher.deleteMany({
+            where: { OR: [{ funder: PROPERTY_FUNDER }, { id: { in: ids } }] },
+          });
           await prisma.voucher.createMany({
             data: timestampBuckets.map((bucket, index) => {
               const id = String(index + 1);
