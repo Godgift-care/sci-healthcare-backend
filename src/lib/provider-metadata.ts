@@ -114,6 +114,66 @@ export class MetadataFetchError extends Error {
   }
 }
 
+/** The three states served beside a clinic's cached document (#271). */
+export const METADATA_STATUSES = ['pending', 'ok', 'failed'] as const;
+export type MetadataStatus = (typeof METADATA_STATUSES)[number];
+
+/**
+ * Short, stable codes for why a fetch was rejected (#271, #272).
+ *
+ * These are what the API exposes; the remote body, a status line or a raw
+ * `Error.message` never is. A clinic reads the code to fix its link, and an
+ * operator alerts on it without parsing prose.
+ */
+export const METADATA_ERROR_CODES = [
+  'invalid_url',
+  'unsupported_scheme',
+  'invalid_gateway',
+  'timeout',
+  'fetch_failed',
+  'http_error',
+  'too_large',
+  'invalid_json',
+  'invalid_document',
+  'unknown',
+] as const;
+export type MetadataErrorCode = (typeof METADATA_ERROR_CODES)[number];
+
+/**
+ * A failure a retry cannot fix: a malformed URI or a scheme this service
+ * does not fetch. Re-fetching it on every refresh pass would be load for
+ * nothing, so these rows are left alone until an event announces a new URI
+ * (#269). Every other failure is retried after the TTL.
+ */
+export const PERMANENT_METADATA_ERRORS: readonly MetadataErrorCode[] = [
+  'invalid_url',
+  'unsupported_scheme',
+  'invalid_gateway',
+];
+
+/** True when `code` names a failure that a later refresh cannot repair. */
+export function isPermanentMetadataError(code: string | null | undefined): boolean {
+  return (
+    code !== null &&
+    code !== undefined &&
+    PERMANENT_METADATA_ERRORS.includes(code as MetadataErrorCode)
+  );
+}
+
+/**
+ * A rejected metadata fetch, carrying the short code stored on the provider
+ * row. The message stays for logs; callers serve `code`, never `message`.
+ */
+export class MetadataFetchError extends Error {
+  readonly code: MetadataErrorCode;
+
+  constructor(code: MetadataErrorCode, message: string) {
+    super(message);
+    this.name = 'MetadataFetchError';
+    this.code = code;
+  }
+}
+
 /** Latitude/longitude as JSON numbers, bounded to the valid ranges. */
 const geoSchema = z.object({
   lat: z.number().finite().min(-90).max(90),
@@ -392,17 +452,16 @@ export async function fetchProviderMetadata(
   const timeoutMs = opts.timeoutMs ?? METADATA_FETCH_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? METADATA_MAX_BYTES;
   const allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
-  // Resolve ipfs:// to the configured gateway and validate the scheme/CID (#269).
-  const target = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
+
+  // Resolve ipfs pointers through the configured gateway and keep the
+  // scheme/length rules in one place (#269).
+  const current = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
 
   let res: Response;
-  let current = target;
-  // Redirects are followed by hand (`redirect: 'manual'`) so each hop's host
-  // is SSRF-checked too: an https URL that redirects to 169.254.169.254 must
-  // not be fetched just because its first hop looked public (#264).
+  let target = current;
   for (let redirects = 0; ; redirects += 1) {
     try {
-      await assertSafeDestination(current, {
+      await assertSafeDestination(target, {
         allowPrivate,
         ...(opts.resolveHost ? { resolve: opts.resolveHost } : {}),
       });
@@ -414,7 +473,7 @@ export async function fetchProviderMetadata(
     }
 
     try {
-      res = await fetchImpl(current.toString(), {
+      res = await fetchImpl(target.toString(), {
         method: 'GET',
         headers: {
           accept: 'application/json',
@@ -437,12 +496,11 @@ export async function fetchProviderMetadata(
     if (!isRedirect(res.status)) break;
 
     const location = res.headers.get('location');
-    if (!location) {
+    if (!location)
       throw new MetadataFetchError(
         'fetch_failed',
         `metadata redirect returned HTTP ${res.status} without a Location`,
       );
-    }
     if (redirects >= METADATA_MAX_REDIRECTS) {
       throw new MetadataFetchError(
         'fetch_failed',
@@ -450,10 +508,11 @@ export async function fetchProviderMetadata(
       );
     }
     try {
-      current = new URL(location, current);
+      next = new URL(location, target);
     } catch {
       throw new MetadataFetchError('fetch_failed', 'metadata redirect Location is not a valid URL');
     }
+    target = next;
   }
 
   const etag = res.headers.get('etag');
@@ -546,6 +605,8 @@ export type RefreshOptions = {
   batchSize?: number;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Overrides `IPFS_GATEWAY_URL` for this pass (tests, scripts). */
+  ipfsGatewayUrl?: string;
   /** How old a document may get before it is re-requested (#270). */
   refreshMs?: number;
   ipfsGatewayUrl?: string;
