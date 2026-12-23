@@ -3428,5 +3428,28 @@
         }
       }
     }
+  },
+  "GET /transactions/{hash}/events": {
+    "ok": {
+      "description": "Every projected event in one transaction, in ledger order. An unknown hash returns an empty list rather than 404.",
+      "example": {
+        "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+        "total": 1,
+        "events": [
+          {
+            "id": "demo-settled-9100000000002",
+            "contract": "receipt",
+            "name": "voucher_settled",
+            "ledger": 2140512,
+            "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+            "closedAt": "2026-11-18T16:23:09.725Z",
+            "data": {
+              "voucher_id": "9100000000002",
+              "amount": "25000000"
+            }
+          }
+        ]
+      }
+    }
   }
 }

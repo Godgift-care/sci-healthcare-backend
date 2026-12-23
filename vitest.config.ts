@@ -16,7 +16,16 @@ export default defineConfig({
       // show which handlers and routes the suite misses (issue #65).
       all: true,
       include: ['src/**/*.ts'],
-      exclude: ['src/__tests__/**'],
+      // CLI entry points and process bootstraps run as separate processes (and
+      // several call process.exit); their logic lives in src/lib and is covered
+      // there. Count them nowhere so the report measures the served code.
+      exclude: [
+        'src/__tests__/**',
+        'src/scripts/**',
+        'src/index.ts',
+        'src/api.ts',
+        'src/worker.ts',
+      ],
       reporter: ['text'],
       // Thresholds are today's measured values (issue #65): 88.52/88.48/
       // 90.30/88.52 for statements/branches/functions/lines across the
