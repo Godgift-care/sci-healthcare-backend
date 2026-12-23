@@ -1,10 +1,8 @@
-import pino from 'pino';
-
 import { disconnect, prisma } from '../db.js';
-import { env } from '../env.js';
+import { createLogger } from '../lib/logger.js';
 import { verifyReferentialIntegrity } from '../lib/referential-integrity.js';
 
-const log = pino({ level: env.LOG_LEVEL });
+const log = createLogger();
 
 async function main(): Promise<void> {
   const report = await verifyReferentialIntegrity(prisma);

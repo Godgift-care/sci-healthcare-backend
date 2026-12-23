@@ -50,7 +50,11 @@
     "fixtures:capture": "tsx src/scripts/capture-testnet-fixtures.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
-    "db:migrate": "node dist/scripts/wait-for-database.js && prisma migrate deploy",
+    "db:migrate": "node dist/scripts/wait-for-database.js && node dist/scripts/migrate.js",
+    "db:migrate:dry-run": "node dist/scripts/migrate.js --dry-run",
+    "db:migrate:dry-run:dev": "tsx src/scripts/migrate.ts --dry-run",
+    "db:maintenance": "node dist/scripts/db-maintenance.js",
+    "db:maintenance:dev": "tsx src/scripts/db-maintenance.ts",
     "db:seed": "prisma db seed",
     "apikey:new": "tsx scripts/new-api-key.ts",
     "loadtest": "node scripts/loadtest.mjs",
@@ -101,6 +105,7 @@
     "tsx": "4.23.15",
     "typescript": "5.7.3",
     "typescript-eslint": "8.71.1",
+    "vite": "^8.4.1",
     "vitest": "5.1.1"
   },
   "lint-staged": {

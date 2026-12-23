@@ -1,10 +1,8 @@
 import { parseArgs } from 'node:util';
 
-import pino from 'pino';
-
 import { disconnect, prisma } from '../db.js';
+import { createLogger } from '../lib/logger.js';
 import { reconcileRegistry } from '../stellar/reconcile-registry.js';
-import { env } from '../env.js';
 import {
   readVoucherFromChain,
   readVoucherOptionsFromChain,
@@ -42,7 +40,7 @@ if (!Number.isInteger(sample) || sample < 0) {
   process.exit(1);
 }
 
-const log = pino({ level: env.LOG_LEVEL });
+const log = createLogger();
 
 async function main(): Promise<void> {
   const fix = values.fix || values.repair;

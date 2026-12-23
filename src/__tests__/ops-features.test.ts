@@ -1,0 +1,281 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import pino from 'pino';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { buildApp } from '../app.js';
+import {
+  isWithinMaintenanceWindow,
+  maintenanceStatements,
+  parseMaintenanceTables,
+  parseMaintenanceWindows,
+  startDatabaseMaintenanceScheduler,
+} from '../lib/db-maintenance.js';
+import { beginDraining, isDraining, resetDraining, waitForDrain } from '../lib/draining.js';
+import {
+  DEFAULT_REDACT_FIELDS,
+  logRedactionOptions,
+  parseRedactFields,
+  redactBeneficiaryRef,
+  redactLogObject,
+  redactUrl,
+} from '../lib/log-redaction.js';
+import {
+  dryRunMigrations,
+  listMigrationDirs,
+  parseMigrateArgs,
+  pendingMigrations,
+} from '../scripts/migrate.js';
+
+describe('configurable log redaction (#448)', () => {
+  it('parses a field list, dropping blanks and duplicates', () => {
+    expect(parseRedactFields(' beneficiaryRef, patientName ,,beneficiaryRef ')).toEqual([
+      'beneficiaryRef',
+      'patientName',
+    ]);
+    expect(parseRedactFields('')).toEqual([]);
+    expect(DEFAULT_REDACT_FIELDS).toContain('beneficiaryRef');
+    expect(DEFAULT_REDACT_FIELDS).toContain('beneficiaryAddress');
+  });
+
+  it('masks configured fields in URLs and leaves other parameters alone', () => {
+    const fields = ['beneficiaryRef', 'patientEmail'];
+    expect(redactUrl('/v?beneficiaryRef=abc&limit=10&patientEmail=a@b.c', fields)).toBe(
+      '/v?beneficiaryRef=%5Bredacted%5D&limit=10&patientEmail=%5Bredacted%5D',
+    );
+    expect(redactUrl('/v?limit=10', fields)).toBe('/v?limit=10');
+  });
+
+  it('keeps the single-field helper compatible', () => {
+    expect(redactBeneficiaryRef('/vouchers?beneficiaryRef=secret')).toBe(
+      '/vouchers?beneficiaryRef=%5Bredacted%5D',
+    );
+  });
+
+  it('deep-redacts structured objects, including nested and array values', () => {
+    const input = {
+      beneficiaryAddress: 'GABC',
+      nested: { patientName: 'Ada', ok: true },
+      list: [{ patientEmail: 'a@b.c' }],
+      url: '/v?beneficiaryRef=secret',
+    };
+    expect(redactLogObject(input, DEFAULT_REDACT_FIELDS)).toEqual({
+      beneficiaryAddress: '[redacted]',
+      nested: { patientName: '[redacted]', ok: true },
+      list: [{ patientEmail: '[redacted]' }],
+      url: '/v?beneficiaryRef=%5Bredacted%5D',
+    });
+  });
+
+  it('honours a custom field list through pino', () => {
+    const lines: string[] = [];
+    const log = pino(
+      {
+        ...logRedactionOptions(['customSecret']),
+        level: 'info',
+      },
+      {
+        write(chunk: string) {
+          lines.push(chunk);
+        },
+      } as never,
+    );
+    log.info(
+      { customSecret: 'top-secret', nested: { customSecret: 'inner-secret' }, safe: 'ok' },
+      'hello',
+    );
+    const all = lines.join('');
+    expect(all).not.toContain('top-secret');
+    expect(all).not.toContain('inner-secret');
+    expect(all).toContain('safe');
+  });
+});
+
+describe('rolling-restart draining (#449)', () => {
+  let app: Awaited<ReturnType<typeof buildApp>>;
+
+  beforeAll(async () => {
+    app = await buildApp({ logger: false });
+  });
+
+  afterAll(async () => {
+    resetDraining();
+    await app.close();
+  });
+
+  it('reports /ready as draining with 503 once shutdown starts', async () => {
+    resetDraining();
+    expect(isDraining()).toBe(false);
+    beginDraining();
+    expect(isDraining()).toBe(true);
+
+    const res = await app.inject({ method: 'GET', url: '/ready' });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ status: 'draining', checks: { draining: true } });
+
+    resetDraining();
+  });
+
+  it('waits for the configured drain window', async () => {
+    await expect(waitForDrain(0)).resolves.toBeUndefined();
+    const started = Date.now();
+    await waitForDrain(10);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe('database maintenance (#450)', () => {
+  it('parses windows and handles overnight ranges', () => {
+    const windows = parseMaintenanceWindows('02:00-04:00,23:00-01:00');
+    expect(windows).toEqual([
+      { start: 120, end: 240 },
+      { start: 1380, end: 60 },
+    ]);
+    expect(isWithinMaintenanceWindow(new Date('2026-01-01T03:00:00Z'), windows)).toBe(true);
+    expect(isWithinMaintenanceWindow(new Date('2026-01-01T05:00:00Z'), windows)).toBe(false);
+    expect(isWithinMaintenanceWindow(new Date('2026-01-01T23:30:00Z'), windows)).toBe(true);
+    expect(isWithinMaintenanceWindow(new Date('2026-01-01T00:30:00Z'), windows)).toBe(true);
+    expect(isWithinMaintenanceWindow(new Date('2026-01-01T01:30:00Z'), windows)).toBe(false);
+  });
+
+  it('rejects malformed windows and unsafe table names', () => {
+    expect(() => parseMaintenanceWindows('2:00-4:00')).toThrow(/Invalid DB_MAINTENANCE_WINDOWS/);
+    expect(() => parseMaintenanceTables('Voucher; DROP TABLE x')).toThrow(
+      /Invalid DB_MAINTENANCE_REINDEX_TABLES/,
+    );
+  });
+
+  it('builds the expected statements', () => {
+    expect(parseMaintenanceTables('Voucher, Receipt, Voucher')).toEqual(['Voucher', 'Receipt']);
+    expect(maintenanceStatements('vacuum')).toEqual(['VACUUM (ANALYZE)']);
+    expect(maintenanceStatements('reindex', ['Voucher'])).toEqual(['REINDEX TABLE "Voucher"']);
+    expect(maintenanceStatements('reindex')).toEqual(['REINDEX SCHEMA public']);
+  });
+
+  it('runs due jobs only inside a window and respects the interval', async () => {
+    const executed: string[] = [];
+    const logs: string[] = [];
+    const log = {
+      info: (...args: unknown[]) => logs.push(JSON.stringify(args)),
+      warn: () => {},
+      error: (...args: unknown[]) => logs.push(JSON.stringify(args)),
+    };
+    let now = new Date('2026-01-01T02:00:00Z');
+    const scheduler = startDatabaseMaintenanceScheduler({
+      log: log as never,
+      enabled: true,
+      windows: '02:00-04:00',
+      vacuumIntervalMs: 60_000,
+      reindexIntervalMs: 60_000,
+      tables: '',
+      tickMs: 999_999,
+      now: () => now,
+      postgres: true,
+      client: {
+        $executeRawUnsafe: async (sql: string) => {
+          executed.push(sql);
+          return 1;
+        },
+        $queryRawUnsafe: async () => [{ locked: true }],
+      } as never,
+    });
+    try {
+      // The scheduler starts with last-run = now, so nothing is due yet.
+      await scheduler.tick(now);
+      expect(executed).toEqual([]);
+
+      now = new Date('2026-01-01T02:02:00Z');
+      await scheduler.tick(now);
+      expect(executed).toContain('VACUUM (ANALYZE)');
+      expect(executed).toContain('REINDEX SCHEMA public');
+
+      executed.length = 0;
+      await scheduler.tick(new Date('2026-01-01T05:00:00Z'));
+      expect(executed).toEqual([]);
+    } finally {
+      scheduler.stop();
+    }
+    expect(logs.length).toBeGreaterThan(0);
+  });
+});
+
+describe('migration runner dry-run (#447)', () => {
+  it('parses --dry-run and rejects unknown flags', () => {
+    expect(parseMigrateArgs([])).toEqual({ dryRun: false });
+    expect(parseMigrateArgs(['--dry-run'])).toEqual({ dryRun: true });
+    expect(() => parseMigrateArgs(['--nope'])).toThrow();
+  });
+
+  it('lists migrations in order and selects only pending ones', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'migrations-'));
+    try {
+      for (const name of ['20260102000000_b', '20260101000000_a']) {
+        mkdirSync(join(dir, name));
+        writeFileSync(join(dir, name, 'migration.sql'), `SELECT '${name}';`);
+      }
+      mkdirSync(join(dir, '00000000000000_empty'));
+      expect(listMigrationDirs(dir)).toEqual(['20260101000000_a', '20260102000000_b']);
+      expect(pendingMigrations(listMigrationDirs(dir), new Set(['20260101000000_a']))).toEqual([
+        '20260102000000_b',
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('prints the pending SQL without applying it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'migrations-'));
+    try {
+      mkdirSync(join(dir, '20260101000000_init'));
+      writeFileSync(
+        join(dir, '20260101000000_init', 'migration.sql'),
+        'CREATE TABLE t (id int);\n',
+      );
+      const lines: string[] = [];
+      const pending = await dryRunMigrations(
+        {
+          $queryRawUnsafe: async () => {
+            throw Object.assign(new Error('relation "_prisma_migrations" does not exist'), {
+              code: 'P2021',
+            });
+          },
+        } as never,
+        dir,
+        (line) => lines.push(line),
+      );
+      expect(pending).toEqual(['20260101000000_init']);
+      const output = lines.join('\n');
+      expect(output).toContain('-- Migration: 20260101000000_init');
+      expect(output).toContain('CREATE TABLE t (id int);');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reports no pending migrations when all are applied', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'migrations-'));
+    try {
+      mkdirSync(join(dir, '20260101000000_init'));
+      writeFileSync(join(dir, '20260101000000_init', 'migration.sql'), 'SELECT 1;');
+      const lines: string[] = [];
+      await dryRunMigrations(
+        {
+          $queryRawUnsafe: async () => [
+            {
+              migration_name: '20260101000000_init',
+              finished_at: '2026-01-01',
+              rolled_back_at: null,
+            },
+          ],
+        } as never,
+        dir,
+        (line) => lines.push(line),
+      );
+      expect(lines).toEqual(['No pending migrations.']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

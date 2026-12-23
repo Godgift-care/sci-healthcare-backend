@@ -5,6 +5,8 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
+import { beginDraining, waitForDrain } from './lib/draining.js';
+import { startDatabaseMaintenanceScheduler } from './lib/db-maintenance.js';
 import { startTracingIfConfigured } from './tracing.js';
 
 /**
@@ -25,12 +27,37 @@ export async function start(opts: ApiOptions = {}): Promise<FastifyInstance> {
   startTracingIfConfigured();
 
   const app = await buildApp();
+  const maintenance = startDatabaseMaintenanceScheduler({ log: app.log });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
-    app.log.info({ signal }, 'shutting down api');
-    await app.close();
-    await disconnect();
-    process.exit(0);
+    if (shuttingDown) return;
+    shuttingDown = true;
+    beginDraining();
+    maintenance.stop();
+    app.log.info(
+      { signal, drainMs: env.SHUTDOWN_DRAIN_MS },
+      'draining connections before closing api',
+    );
+    const hardExit = setTimeout(
+      () => {
+        app.log.error({ signal }, 'api shutdown did not complete in time; exiting forcefully');
+        process.exit(1);
+      },
+      env.SHUTDOWN_TIMEOUT_MS + env.SHUTDOWN_DRAIN_MS + 5_000,
+    );
+    hardExit.unref();
+    try {
+      await waitForDrain(env.SHUTDOWN_DRAIN_MS);
+      await app.close();
+      await disconnect();
+      clearTimeout(hardExit);
+      app.log.info({ signal }, 'api shutdown complete');
+      process.exit(0);
+    } catch (err) {
+      app.log.error({ err, signal }, 'api shutdown failed; exiting');
+      process.exit(1);
+    }
   };
   process.once('SIGTERM', () => void shutdown('SIGTERM'));
   process.once('SIGINT', () => void shutdown('SIGINT'));

@@ -1,11 +1,9 @@
-import pino from 'pino';
-
 import { disconnect } from '../db.js';
-import { env } from '../env.js';
+import { createLogger } from '../lib/logger.js';
 import { retryFailed } from '../stellar/failed.js';
 import { Indexer } from '../stellar/indexer.js';
 
-const log = pino({ level: env.LOG_LEVEL });
+const log = createLogger();
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);

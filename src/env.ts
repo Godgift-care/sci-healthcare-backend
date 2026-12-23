@@ -50,6 +50,13 @@ const envShape = z.object({
   PORT: z.coerce.number().int().positive().default(8080),
   HOST: z.string().default('0.0.0.0'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  /**
+   * Comma-separated field names whose values never reach a structured log
+   * (#448). Query parameters of the same names are masked in request URLs.
+   */
+  LOG_REDACT_FIELDS: z
+    .string()
+    .default('beneficiaryRef,beneficiaryAddress,patientName,patientEmail,patientPhone'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   /**
    * When 'true', every data route answers 503 Service Unavailable with
@@ -57,6 +64,12 @@ const envShape = z.object({
    */
   MAINTENANCE_MODE: z.enum(['true', 'false']).default('false'),
   READY_MAX_LAG_LEDGERS: z.coerce.number().int().nonnegative().default(120),
+  /**
+   * How long a graceful shutdown keeps answering after `/ready` starts
+   * returning 503 (#449), so load balancers stop sending new traffic before
+   * the listener closes and in-flight requests finish.
+   */
+  SHUTDOWN_DRAIN_MS: z.coerce.number().int().nonnegative().default(5000),
   /**
    * How long a webhook delivery may stay pending before `/ready` reports the
    * backlog. Every retry finishes inside the backoff ceiling (six attempts
@@ -72,6 +85,15 @@ const envShape = z.object({
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
   DATABASE_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   DATABASE_SLOW_QUERY_MS: z.coerce.number().int().nonnegative().default(500),
+  /**
+   * Background VACUUM ANALYZE / REINDEX schedule (#450). Off by default;
+   * windows are UTC `HH:MM-HH:MM` ranges, and an overnight range is allowed.
+   */
+  DB_MAINTENANCE_ENABLED: z.enum(['true', 'false']).default('false'),
+  DB_MAINTENANCE_WINDOWS: z.string().default('02:00-04:00'),
+  DB_MAINTENANCE_VACUUM_INTERVAL_MS: z.coerce.number().int().positive().default(86_400_000),
+  DB_MAINTENANCE_REINDEX_INTERVAL_MS: z.coerce.number().int().positive().default(604_800_000),
+  DB_MAINTENANCE_REINDEX_TABLES: z.string().default(''),
   // Prune ContractEvent rows older than this many days, for settled/refunded
   // vouchers only (#275). 0 or unset keeps the full log forever.
   EVENT_RETENTION_DAYS: z.coerce.number().int().nonnegative().default(0),
@@ -183,11 +205,12 @@ const envShape = z.object({
 });
 
 /**
- * The CORS rule, applied after the shape parses. Kept off the object literal
- * so `env-docs.test.ts`, which reads the shape as text, stops at its closing
- * brace.
+ * The shape plus the CORS and API-key-hash rules, applied after the object
+ * parses. Kept off the object literal so `env-docs.test.ts`, which reads the
+ * shape as text, stops at its closing brace. The webhook rule is layered on
+ * top of this in `schema` below.
  */
-export const schema = envShape
+const corsSchema = envShape
   .refine((cfg) => corsViolation(cfg) === null, {
     error: (issue) => ({
       message:
