@@ -121,7 +121,7 @@ The image runs as the unprivileged `node` user. Override any environment value
 
 | Read it when | |
 | --- | --- |
-| You are calling the API | [API reference and endpoint list](docs/api-reference.md) · [Webhooks](docs/webhooks.md) |
+| You are calling the API | [API reference](docs/api-reference.md) · [Webhooks](docs/webhooks.md) |
 | You are deploying or configuring an instance | [Environment](docs/environment.md) · [Deployment and operations runbook](docs/RUNBOOK.md) |
 | You are reading or changing the read model | [Architecture](docs/architecture.md) · [Data dictionary](docs/data-dictionary.md) |
 | You are tracing a slow request or cycle | [Tracing (OpenTelemetry)](docs/tracing.md) |
@@ -194,7 +194,6 @@ tier spins the process down after ~15 minutes idle.
 
 ## Operations
 
-- **Rate limiting**: every IP is allowed 120 requests per minute on cheap routes and 30 per minute on list routes. Each response carries the IETF draft RateLimit headers (`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`) so clients can throttle themselves before hitting the limit. The headers are exposed via CORS so browser clients can read them. `GET /metrics` is exempt from rate limiting. A request carrying a recognized `x-api-key` is limited per key instead, at `RATE_LIMIT_KEYED_MAX` per minute (see [Environment](docs/environment.md)).
 - **Metrics**: `GET /metrics` is Prometheus text (not rate limited). `api_key_requests_total` tracks requests by an anonymous label or the first eight hex characters of a configured key hash. `ops/grafana-dashboard.json` is a ready-made Grafana dashboard (import it, pick your Prometheus datasource) with panels for request rate, latency, error rate, indexer lag, seconds since the last successful poll, events applied/skipped and the webhook backlog; a test keeps it in sync with `src/lib/metrics.ts`. Alert on `indexer_lag_ledgers` and `indexer_seconds_since_success`; both are set by the process running the indexer. `stream_connections` is the number of `GET /stream` clients this process is holding, so `rate-limited`-looking `503 stream_full` responses can be seen before they happen; it only moves in the process that serves the streams (combined mode, or the API in a split deployment). `webhook_deliveries_pending` and `webhook_deliveries_abandoned` are the outbox backlog, refreshed by the process running the delivery loop, and are the series `/ready` reports as `checks.webhooks`.
 - **Alerts**: `ops/alerts.yml` holds the Prometheus rules that should page someone — indexer lag past `READY_MAX_LAG_LEDGERS`, an indexer that has not completed a poll in five minutes, failed projections, a 5xx rate above 5%, and a webhook backlog that never drains. Load it with `rule_files:` in Prometheus (or as a `PrometheusRule`); CI validates it with `promtool check rules` in the `alerts` job, and `src/__tests__/alerts.test.ts` fails if a rule references a metric the service does not serve. Thresholds and what each alert means are commented in the file.
 - **Logs**: Render's log explorer keeps a short window, so incident forensics need a stream to somewhere searchable. See [docs/logging.md](docs/logging.md) for the fields worth indexing, the Better Stack and Axiom recipes, and an end-to-end check that one request is one line.

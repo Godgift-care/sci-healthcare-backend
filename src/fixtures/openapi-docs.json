@@ -11,7 +11,7 @@
     },
     "errors": {
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -71,7 +71,7 @@
     },
     "errors": {
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -146,7 +146,7 @@
     },
     "errors": {
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -183,7 +183,7 @@
         }
       },
       "503": {
-        "description": "Degraded, and `checks` says why: a database error string instead of `ok`, `failedEvents` above 0, `webhooks.state: backlog`, an `indexer` of `lagging`, `gap` or `paused`, or an `rpc` error. This is the route’s own diagnosis, not the shared error envelope, because a failed check is an answer rather than a rejected request.",
+        "description": "Degraded, and `checks` says why: a database error string instead of `ok`, `failedEvents` above 0, `webhooks.state: backlog`, an `indexer` of `lagging`, `gap` or `paused`, or an `rpc` error. This is the route\u2019s own diagnosis, not the shared error envelope, because a failed check is an answer rather than a rejected request.",
         "example": {
           "status": "degraded",
           "checks": {
@@ -228,7 +228,7 @@
     },
     "errors": {
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -236,22 +236,30 @@
         "headers": {
           "retry-after": {
             "description": "Seconds until the budget refills.",
-            "schema": { "type": "integer" },
+            "schema": {
+              "type": "integer"
+            },
             "example": 29
           },
           "x-ratelimit-limit": {
             "description": "Requests allowed for this route in the window.",
-            "schema": { "type": "integer" },
+            "schema": {
+              "type": "integer"
+            },
             "example": 120
           },
           "x-ratelimit-remaining": {
             "description": "Requests left in the current window.",
-            "schema": { "type": "integer" },
+            "schema": {
+              "type": "integer"
+            },
             "example": 0
           },
           "x-ratelimit-reset": {
             "description": "Seconds until the window restarts.",
-            "schema": { "type": "integer" },
+            "schema": {
+              "type": "integer"
+            },
             "example": 29
           }
         }
@@ -275,7 +283,7 @@
     },
     "errors": {
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -312,7 +320,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -350,7 +358,7 @@
     },
     "errors": {
       "400": {
-        "description": "`error: bad_request`. This route is the one place Fastify validates the querystring from the schema, so `details` holds Fastify’s issue objects (`keyword`, `instancePath`, `params`) rather than the Zod issues the routes that call `safeParse` report under `invalid_query`.",
+        "description": "`error: bad_request`. This route is the one place Fastify validates the querystring from the schema, so `details` holds Fastify\u2019s issue objects (`keyword`, `instancePath`, `params`) rather than the Zod issues the routes that call `safeParse` report under `invalid_query`.",
         "example": {
           "error": "bad_request",
           "message": "querystring/country Too big: expected string to have exactly 2 characters",
@@ -371,7 +379,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -408,7 +416,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -485,7 +493,7 @@
     },
     "errors": {
       "400": {
-        "description": "`error: invalid_query` for a `days` value outside 1–365, a `granularity` other than `day`, `week` or `month`, or a `fill` other than `true` or `false`. Note the key: this route reports the failing parameters under `issues`, where every other route uses `details`.",
+        "description": "`error: invalid_query` for a `days` value outside 1\u2013365, a `granularity` other than `day`, `week` or `month`, or a `fill` other than `true` or `false`. Note the key: this route reports the failing parameters under `issues`, where every other route uses `details`.",
         "example": {
           "error": "invalid_query",
           "issues": [
@@ -501,7 +509,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -538,7 +546,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -630,7 +638,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -667,7 +675,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -755,7 +763,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -792,7 +800,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -865,7 +873,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -902,7 +910,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -980,7 +988,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -1017,7 +1025,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -1059,13 +1067,13 @@
     },
     "errors": {
       "404": {
-        "description": "`error: provider_not_found` — and no `message`: this route answers the miss directly instead of throwing `ApiError`, so the envelope arrives with only its required key.",
+        "description": "`error: provider_not_found` \u2014 and no `message`: this route answers the miss directly instead of throwing `ApiError`, so the envelope arrives with only its required key.",
         "example": {
           "error": "provider_not_found"
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -1102,7 +1110,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -1143,7 +1151,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -1180,7 +1188,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -1222,7 +1230,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -1259,7 +1267,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -1302,7 +1310,7 @@
     },
     "errors": {
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -1339,7 +1347,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -1461,7 +1469,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -1498,7 +1506,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -1583,7 +1591,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -1620,7 +1628,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -1639,7 +1647,7 @@
   },
   "GET /vouchers": {
     "ok": {
-      "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `refundableAt` and the two `is…` flags come from the same contract timing rules the app uses to choose which buttons to show.",
+      "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `refundableAt` and the two `is\u2026` flags come from the same contract timing rules the app uses to choose which buttons to show.",
       "example": {
         "total": 3,
         "limit": 2,
@@ -1730,7 +1738,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -1767,7 +1775,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -1792,14 +1800,14 @@
     },
     "errors": {
       "400": {
-        "description": "`error: invalid_query`, or `filter_required` when no filter is given — an unfiltered export of every care voucher is exactly the walk this route refuses.",
+        "description": "`error: invalid_query`, or `filter_required` when no filter is given \u2014 an unfiltered export of every care voucher is exactly the walk this route refuses.",
         "example": {
           "error": "filter_required",
           "message": "Provide at least one of: funder, provider, beneficiaryRef, status"
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -1836,7 +1844,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -1855,7 +1863,7 @@
   },
   "GET /vouchers/due": {
     "ok": {
-      "description": "Vouchers in `Funded`, `Claimed` or `Attested` whose refund or settle window opens by `within`, soonest first — the worklist for a funder and a clinic. Nothing is due until the contract will accept the call, which is why these are not simply the rows closest to expiry.",
+      "description": "Vouchers in `Funded`, `Claimed` or `Attested` whose refund or settle window opens by `within`, soonest first \u2014 the worklist for a funder and a clinic. Nothing is due until the contract will accept the call, which is why these are not simply the rows closest to expiry.",
       "example": {
         "total": 1,
         "vouchers": [
@@ -1902,7 +1910,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -1939,7 +1947,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2016,7 +2024,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2053,7 +2061,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2072,7 +2080,7 @@
   },
   "GET /vouchers/{id}/events": {
     "ok": {
-      "description": "The on-chain events projected into this voucher, in ledger order. This is where a voucher’s state came from, and what a `proof` refers to.",
+      "description": "The on-chain events projected into this voucher, in ledger order. This is where a voucher\u2019s state came from, and what a `proof` refers to.",
       "example": {
         "voucherId": "9100000000002",
         "total": 1,
@@ -2094,13 +2102,13 @@
     },
     "errors": {
       "404": {
-        "description": "`error: voucher_not_found` — with no `message`, because this route answers the miss directly rather than throwing `ApiError`.",
+        "description": "`error: voucher_not_found` \u2014 with no `message`, because this route answers the miss directly rather than throwing `ApiError`.",
         "example": {
           "error": "voucher_not_found"
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2137,7 +2145,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2197,7 +2205,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2234,7 +2242,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2273,7 +2281,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List and export routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List and export routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2310,7 +2318,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2329,7 +2337,7 @@
   },
   "GET /receipts/summary": {
     "ok": {
-      "description": "One patient’s care history in aggregate: visits, total spend and the clinics attended. The reference is an opaque HMAC, so this is only answerable by someone who already knows it.",
+      "description": "One patient\u2019s care history in aggregate: visits, total spend and the clinics attended. The reference is an opaque HMAC, so this is only answerable by someone who already knows it.",
       "example": {
         "count": 22,
         "total": "1189500000",
@@ -2461,7 +2469,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2498,7 +2506,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2535,14 +2543,14 @@
     },
     "errors": {
       "404": {
-        "description": "`error: receipt_not_found` — a voucher that has not settled, or a voucher id that does not exist. This route does not distinguish the two, and a client should not learn which it was.",
+        "description": "`error: receipt_not_found` \u2014 a voucher that has not settled, or a voucher id that does not exist. This route does not distinguish the two, and a client should not learn which it was.",
         "example": {
           "error": "receipt_not_found",
           "message": "Receipt not found"
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2579,7 +2587,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2598,7 +2606,7 @@
   },
   "GET /receipts/{voucherId}/proof": {
     "ok": {
-      "description": "The chain coordinates that back one receipt: the settling transaction, its ledger, the event id and the contract that emitted it — enough to re-check the claim against a public explorer or an RPC.",
+      "description": "The chain coordinates that back one receipt: the settling transaction, its ledger, the event id and the contract that emitted it \u2014 enough to re-check the claim against a public explorer or an RPC.",
       "example": {
         "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
         "ledger": 2140512,
@@ -2615,7 +2623,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2652,7 +2660,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2671,13 +2679,13 @@
   },
   "GET /feed.xml": {
     "ok": {
-      "description": "An Atom 1.0 document of the most recent settled vouchers and newly verified clinics — public chain data only, never a beneficiary reference. The example is abridged; a live feed carries up to 20 entries, and the feed’s `updated` is the newest entry’s `updated`.",
+      "description": "An Atom 1.0 document of the most recent settled vouchers and newly verified clinics \u2014 public chain data only, never a beneficiary reference. The example is abridged; a live feed carries up to 20 entries, and the feed\u2019s `updated` is the newest entry\u2019s `updated`.",
       "mediaType": "application/atom+xml",
-      "example": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>urn:sci-healthcare:activity</id>\n  <title>SCI Healthcare protocol activity</title>\n  <updated>2026-10-10T23:50:22.033Z</updated>\n  <link rel=\"self\" type=\"application/atom+xml\" href=\"/v1/feed.xml\"/>\n  <author><name>SCI Healthcare</name></author>\n  <entry>\n        <title>Voucher 9000000000640 settled at Kigali Heights Polyclinic</title>\n        <link rel=\"alternate\" type=\"application/json\" href=\"/v1/vouchers/9000000000640\"/>\n        <id>urn:sci-healthcare:voucher-settled:9000000000640</id>\n        <updated>2026-10-10T23:50:22.033Z</updated>\n        <content type=\"text\">Care voucher 9000000000640 settled at Kigali Heights Polyclinic, Malaria rapid test for 9750000 base units (0.9750000).</content>\n      </entry>\n  …\n</feed>\n"
+      "example": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>urn:sci-healthcare:activity</id>\n  <title>SCI Healthcare protocol activity</title>\n  <updated>2026-10-10T23:50:22.033Z</updated>\n  <link rel=\"self\" type=\"application/atom+xml\" href=\"/v1/feed.xml\"/>\n  <author><name>SCI Healthcare</name></author>\n  <entry>\n        <title>Voucher 9000000000640 settled at Kigali Heights Polyclinic</title>\n        <link rel=\"alternate\" type=\"application/json\" href=\"/v1/vouchers/9000000000640\"/>\n        <id>urn:sci-healthcare:voucher-settled:9000000000640</id>\n        <updated>2026-10-10T23:50:22.033Z</updated>\n        <content type=\"text\">Care voucher 9000000000640 settled at Kigali Heights Polyclinic, Malaria rapid test for 9750000 base units (0.9750000).</content>\n      </entry>\n  \u2026\n</feed>\n"
     },
     "errors": {
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2714,7 +2722,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2747,7 +2755,7 @@
     },
     "errors": {
       "429": {
-        "description": "This IP has spent the route’s request budget. Wait for `Retry-After` seconds before trying again.",
+        "description": "This IP has spent the route\u2019s request budget. Wait for `Retry-After` seconds before trying again.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2832,7 +2840,7 @@
     },
     "errors": {
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2869,7 +2877,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2906,7 +2914,7 @@
     },
     "errors": {
       "400": {
-        "description": "`error: invalid_query` for a `limit` outside 1–100, reported under `issues` rather than `details` (as in `GET /stats/daily`).",
+        "description": "`error: invalid_query` for a `limit` outside 1\u2013100, reported under `issues` rather than `details` (as in `GET /stats/daily`).",
         "example": {
           "error": "invalid_query",
           "issues": [
@@ -2922,7 +2930,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -2959,7 +2967,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -2995,7 +3003,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -3032,7 +3040,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -3051,7 +3059,7 @@
   },
   "GET /attesters/{address}/stats": {
     "ok": {
-      "description": "How an attester’s confirmations have held up: attestations, how many of those vouchers were later disputed, and the median seconds from claim to attestation (`null` before any timed attestation).",
+      "description": "How an attester\u2019s confirmations have held up: attestations, how many of those vouchers were later disputed, and the median seconds from claim to attestation (`null` before any timed attestation).",
       "example": {
         "address": "GCW3WSJQTT4CYF4VZ42IEVT6M4WYDFFMDYLRJVSALNPLVJOXVFU4GJCH",
         "active": true,
@@ -3068,7 +3076,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -3105,7 +3113,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -3124,13 +3132,13 @@
   },
   "GET /stream": {
     "ok": {
-      "description": "A server-sent event stream: one frame per committed voucher state change matching the filter, comment lines as heartbeats. A frame carries the on-chain event id in an `id:` line and a JSON object with `id`, `type`, `voucherId`, `providerAddress`, `status`, `ledger`, `txHash` and `at` — the same facts the JSON routes expose for that transition, and never a beneficiary reference. Send the last `id:` back as `Last-Event-ID` to replay up to 500 later events in order before going live; if the cursor is too old, one `event: reset` frame says to refetch. The example shows a first connect, one frame and a heartbeat.",
+      "description": "A server-sent event stream: one frame per committed voucher state change matching the filter, comment lines as heartbeats. A frame carries the on-chain event id in an `id:` line and a JSON object with `id`, `type`, `voucherId`, `providerAddress`, `status`, `ledger`, `txHash` and `at` \u2014 the same facts the JSON routes expose for that transition, and never a beneficiary reference. Send the last `id:` back as `Last-Event-ID` to replay up to 500 later events in order before going live; if the cursor is too old, one `event: reset` frame says to refetch. The example shows a first connect, one frame and a heartbeat.",
       "mediaType": "text/event-stream",
       "example": ": connected\n\nid: 0000000005612039-0000000001\ndata: {\"id\":\"0000000005612039-0000000001\",\"type\":\"voucher_settled\",\"voucherId\":\"9100000000002\",\"providerAddress\":\"GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU\",\"status\":\"Settled\",\"ledger\":5612039,\"txHash\":\"3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f\",\"at\":\"2026-11-18T22:31:04.000Z\"}\n\n: heartbeat\n\n"
     },
     "errors": {
       "400": {
-        "description": "`error: invalid_query` unless exactly one of `voucher` or `provider` is given. An unfiltered firehose of care-state transitions would turn a read-only API into a way to watch a clinic’s patient volume in real time, so there is no way to ask for one.",
+        "description": "`error: invalid_query` unless exactly one of `voucher` or `provider` is given. An unfiltered firehose of care-state transitions would turn a read-only API into a way to watch a clinic\u2019s patient volume in real time, so there is no way to ask for one.",
         "example": {
           "error": "invalid_query",
           "message": "Invalid query parameters",
@@ -3144,7 +3152,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -3285,7 +3293,7 @@
     },
     "errors": {
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -3322,7 +3330,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -3381,7 +3389,7 @@
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -3418,7 +3426,7 @@
         }
       },
       "503": {
-        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"
@@ -3437,20 +3445,21 @@
   },
   "GET /transactions/{hash}/events": {
     "ok": {
-      "description": "Every indexed contract event emitted by one Stellar transaction, in ledger order, whichever contract emitted it. The hash is matched case-insensitively and echoed back lower-cased; a hash this instance never indexed returns `total: 0` and an empty list rather than 404.",
+      "description": "Every contract event that shares this transaction hash, in ledger order.",
       "example": {
         "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
         "total": 1,
         "events": [
           {
-            "id": "demo-settled-9100000000002",
-            "contract": "receipt",
-            "name": "voucher_settled",
+            "id": "demo-created-9100000000002",
+            "contract": "voucher",
+            "name": "voucher_created",
             "ledger": 2140512,
             "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
             "closedAt": "2026-11-18T16:23:09.725Z",
             "data": {
               "voucher_id": "9100000000002",
+              "service_code": 101,
               "amount": "25000000"
             }
           }
@@ -3459,27 +3468,14 @@
     },
     "errors": {
       "400": {
-        "description": "`error: bad_request` when `hash` is not exactly 64 hexadecimal characters. `details` carries the schema validation failure.",
+        "description": "`error: invalid_query` \u2014 the hash is not 64 hexadecimal characters.",
         "example": {
-          "error": "bad_request",
-          "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-          "details": [
-            {
-              "keyword": "invalid_format",
-              "instancePath": "/hash",
-              "schemaPath": "#/hash/invalid_format",
-              "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-              "params": {
-                "origin": "string",
-                "format": "regex",
-                "pattern": "/^[0-9a-fA-F]{64}$/"
-              }
-            }
-          ]
+          "error": "invalid_query",
+          "message": "Invalid transaction hash"
         }
       },
       "429": {
-        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "description": "This IP has spent the route\u2019s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
         "example": {
           "error": "rate_limited",
           "message": "Too many requests"
@@ -3512,6 +3508,22 @@
               "type": "integer"
             },
             "example": 29
+          }
+        }
+      },
+      "503": {
+        "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "example": {
+          "error": "database_unavailable",
+          "message": "Database is unavailable, retry in 5 seconds"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds to wait before retrying.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 5
           }
         }
       }

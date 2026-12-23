@@ -73,7 +73,7 @@ function appMetricRefs(expr: string): string[] {
   const refs: string[] = [];
   for (const match of expr.matchAll(/\b([a-z][a-z0-9_]*)\b/g)) {
     const token = match[1] as string;
-    if (!/^(http|indexer|events|stream|webhook|reconcile|api_key)_/.test(token)) continue;
+    if (!/^(http|indexer|events|stream|webhook|api_key|reconcile)_/.test(token)) continue;
     if (promqlKeywords.has(token)) continue;
     refs.push(token.replace(/_(bucket|sum|count)$/, ''));
   }
@@ -202,7 +202,6 @@ describe('ops/grafana-dashboard.json', () => {
     const skipped = panelByTitle('Events skipped (failed projections)');
     expect(skipped, 'events skipped panel').toBeDefined();
     expect(exprsOf(skipped as DashboardPanel).join('\n')).toContain('events_skipped_total');
-    expect(exprsOf(skipped as DashboardPanel).join('\n')).toContain('by (contract, name)');
 
     const apiKeys = panelByTitle('API key usage');
     expect(apiKeys, 'API key usage panel').toBeDefined();

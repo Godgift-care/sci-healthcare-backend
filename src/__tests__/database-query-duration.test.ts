@@ -20,8 +20,7 @@ describe('database query duration metrics (#218)', () => {
     expect(result[0]?.beneficiaryRef).toBe(sensitive);
     expect(warning).not.toHaveBeenCalled();
     const metric = await databaseQueryDuration.get();
-    // prom-client keeps the configured label names on the metric, not on get().
-    expect((databaseQueryDuration as unknown as { labelNames: string[] }).labelNames).toEqual([
+    expect(Object.keys(metric.values[0]?.labels ?? {}).filter((label) => label !== 'le')).toEqual([
       'model',
       'operation',
     ]);
