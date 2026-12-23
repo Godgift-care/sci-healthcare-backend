@@ -7,6 +7,7 @@ import { env, WEBHOOKS_ENABLED } from '../env.js';
 import { clearLedgerMemos, lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { aggregateDailySeries, utcDateString } from '../lib/daily-stats.js';
 import { isPostgres } from '../lib/database.js';
+import { isDraining } from '../lib/draining.js';
 import { webhookBacklog, webhookCircuitSnapshot } from '../lib/webhooks.js';
 import { APP_VERSION, deployedCommit, STARTED_AT } from '../lib/version.js';
 import { server } from '../stellar/client.js';
@@ -458,6 +459,16 @@ export function healthRoutes(app: FastifyInstance): void {
       },
     },
     async (_req, reply) => {
+      // During a rolling restart the process stays alive to finish in-flight
+      // requests, but it must not receive new ones. Reporting 503 here is
+      // what makes the load balancer drain it before the listener closes.
+      if (isDraining()) {
+        return reply.code(503).send({
+          status: 'draining',
+          checks: { draining: true },
+        });
+      }
+
       const checks: Record<string, unknown> = {};
       let healthy = true;
 
