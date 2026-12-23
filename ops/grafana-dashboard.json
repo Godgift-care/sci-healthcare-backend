@@ -1911,10 +1911,7 @@
       "id": 20,
       "options": {
         "legend": {
-          "calcs": [
-            "mean",
-            "max"
-          ],
+          "calcs": ["mean", "max"],
           "displayMode": "table",
           "placement": "bottom",
           "showLegend": true
@@ -1965,12 +1962,7 @@
   ],
   "refresh": "30s",
   "schemaVersion": 39,
-  "tags": [
-    "sci-healthcare",
-    "api",
-    "indexer",
-    "prometheus"
-  ],
+  "tags": ["sci-healthcare", "api", "indexer", "prometheus"],
   "refresh": "30s",
   "schemaVersion": 39,
   "tags": ["sci-healthcare", "api", "indexer", "prometheus"],
