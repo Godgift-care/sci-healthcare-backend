@@ -8,35 +8,39 @@ import { ApiError } from '../lib/errors.js';
 const TX_HASH = /^[0-9a-fA-F]{64}$/;
 
 export function transactionRoutes(app: FastifyInstance): void {
-  app.get('/transactions/:hash/events', {
-    schema: {
-      params: z.object({ hash: z.string().regex(TX_HASH) }),
+  app.get(
+    '/transactions/:hash/events',
+    {
+      schema: {
+        params: z.object({ hash: z.string().regex(TX_HASH) }),
+      },
     },
-  }, async (req) => {
-    const { hash } = req.params as { hash: string };
-    if (!TX_HASH.test(hash)) {
-      throw new ApiError(400, 'invalid_query', 'Invalid transaction hash');
-    }
+    async (req) => {
+      const { hash } = req.params as { hash: string };
+      if (!TX_HASH.test(hash)) {
+        throw new ApiError(400, 'invalid_query', 'Invalid transaction hash');
+      }
 
-    const events = await prisma.contractEvent.findMany({
-      where: { txHash: hash.toLowerCase() },
-      orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
-    });
+      const events = await prisma.contractEvent.findMany({
+        where: { txHash: hash.toLowerCase() },
+        orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
+      });
 
-    return {
-      txHash: hash.toLowerCase(),
-      total: events.length,
-      events: events.map((event) => ({
-        id: event.id,
-        contract: event.contract,
-        name: event.name,
-        ledger: event.ledger,
-        txHash: event.txHash,
-        closedAt: event.closedAt,
-        data: parseEventData(event.data),
-      })),
-    };
-  });
+      return {
+        txHash: hash.toLowerCase(),
+        total: events.length,
+        events: events.map((event) => ({
+          id: event.id,
+          contract: event.contract,
+          name: event.name,
+          ledger: event.ledger,
+          txHash: event.txHash,
+          closedAt: event.closedAt,
+          data: parseEventData(event.data),
+        })),
+      };
+    },
+  );
 }
 
 function parseEventData(data: string): unknown {

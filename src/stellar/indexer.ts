@@ -80,6 +80,10 @@ export type { PendingSignal };
  */
 const IGNORED_EVENTS = new Set(['initialized', 'minter_changed']);
 
+/** Every label `contractLabelOf` can return. */
+const CONTRACT_LABELS = ['registry', 'voucher', 'receipt', 'faucet', 'sponsor'] as const;
+type ContractLabel = (typeof CONTRACT_LABELS)[number] | 'unknown';
+
 /**
  * Every event name `project` has a handler for. The contract-upgrade
  * migration (#483) asks this to decide whether a held event can be replayed
@@ -1025,11 +1029,18 @@ export class Indexer {
     }
   }
 
-  /** The metric and upgrade-record label for the contract that emitted `e`. */
-  private contractLabelOf(contractId: string): string {
+  /**
+   * The metric and upgrade-record label for the contract that emitted `e`.
+   *
+   * Always one of a fixed set of literals: the label is logged, and the
+   * deployment list it is looked up in is read from the environment, so the
+   * lookup result itself is never what gets written out.
+   */
+  private contractLabelOf(contractId: string): ContractLabel {
     if (contractId === env.FAUCET_CONTRACT_ID) return 'faucet';
     if (contractId === process.env.SPONSOR_CONTRACT_ID) return 'sponsor';
-    return contractName(contractId);
+    const name = contractName(contractId);
+    return CONTRACT_LABELS.find((label) => label === name) ?? 'unknown';
   }
 
   /** A monitored contract announced its own upgrade (#483). */

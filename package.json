@@ -111,5 +111,8 @@
     "src/**/*.{ts,js}": [
       "eslint --fix"
     ]
+  },
+  "overrides": {
+    "axios": "1.23.0"
   }
 }

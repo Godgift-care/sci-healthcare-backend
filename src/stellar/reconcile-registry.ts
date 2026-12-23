@@ -139,8 +139,7 @@ export async function reconcileRegistry({
       try {
         // Inactive services are omitted from get_services, not deleted.
         const chain =
-          activeByCode.get(service.code) ??
-          (await read.service(provider.address, service.code));
+          activeByCode.get(service.code) ?? (await read.service(provider.address, service.code));
         if (!chain) {
           result.errors++;
           continue;
