@@ -96,51 +96,6 @@ const testQueryEvents: { emit: 'event'; level: 'query' }[] = testInstrumentation
   ? [{ emit: 'event', level: 'query' }]
   : [];
 
-const client = new PrismaClient({
-  datasources: {
-    db: {
-      url: configuredDatabaseUrl,
-    },
-  },
-  log: [
-    ...(env.LOG_LEVEL === 'debug'
-      ? (['query', 'warn', 'error'] as const)
-      : (['warn', 'error'] as const)),
-    ...testQueryEvents,
-  ],
-});
-
-export const prisma = client.$extends({
-  query: {
-    $allModels: {
-      $allOperations: async ({ model, operation, query, args }) => {
-        if (testInstrumentation) queryStats.queries += 1;
-        return observeDatabaseQuery(
-          model,
-          operation,
-          async () => {
-            const result = await query(args);
-            return decimalColumns ? decimalsToStrings(result) : result;
-          },
-          env.DATABASE_SLOW_QUERY_MS,
-        );
-      },
-    },
-    voucher: {
-      create: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
-      createMany: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
-      update: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
-      updateMany: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
-      upsert: ({ args, query }) =>
-        query({
-          ...args,
-          create: withAmountKey(args.create),
-          update: withAmountKey(args.update),
-        }),
-    },
-  },
-}) as unknown as PrismaClient;
-
 /**
  * Subscribe to every statement this client runs; returns the unsubscribe.
  *
@@ -153,11 +108,65 @@ export const prisma = client.$extends({
  */
 const queryListeners = new Set<(sql: string) => void>();
 
-if (testInstrumentation) {
-  client.$on('query', (event) => {
-    for (const listener of queryListeners) listener(event.query);
+/**
+ * Creates a client with the same extensions as the default one, pointed at
+ * `databaseUrl`. Multi-network indexing uses one of these per isolated schema
+ * (#441) so handlers still get `amountKey` and Decimal normalisation.
+ */
+export function createPrismaClient(databaseUrl: string = configuredDatabaseUrl): PrismaClient {
+  const client = new PrismaClient({
+    datasources: {
+      db: {
+        url: databaseUrl,
+      },
+    },
+    log: [
+      ...(env.LOG_LEVEL === 'debug'
+        ? (['query', 'warn', 'error'] as const)
+        : (['warn', 'error'] as const)),
+      ...testQueryEvents,
+    ],
   });
+
+  if (testInstrumentation) {
+    client.$on('query', (event) => {
+      for (const listener of queryListeners) listener(event.query);
+    });
+  }
+
+  return client.$extends({
+    query: {
+      $allModels: {
+        $allOperations: async ({ model, operation, query, args }) => {
+          if (testInstrumentation) queryStats.queries += 1;
+          return observeDatabaseQuery(
+            model,
+            operation,
+            async () => {
+              const result = await query(args);
+              return decimalColumns ? decimalsToStrings(result) : result;
+            },
+            env.DATABASE_SLOW_QUERY_MS,
+          );
+        },
+      },
+      voucher: {
+        create: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
+        createMany: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
+        update: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
+        updateMany: ({ args, query }) => query({ ...args, data: withAmountKey(args.data) }),
+        upsert: ({ args, query }) =>
+          query({
+            ...args,
+            create: withAmountKey(args.create),
+            update: withAmountKey(args.update),
+          }),
+      },
+    },
+  }) as unknown as PrismaClient;
 }
+
+export const prisma = createPrismaClient();
 
 export function onQuery(listener: (sql: string) => void): () => void {
   queryListeners.add(listener);

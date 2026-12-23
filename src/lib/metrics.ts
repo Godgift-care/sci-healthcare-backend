@@ -46,6 +46,28 @@ export const indexerLagLedgers = new Gauge({
   registers: [registry],
 });
 
+/** Per-network indexer lag for multi-network deployments (#441). */
+export const indexerNetworkLagLedgers = new Gauge({
+  name: 'indexer_network_lag_ledgers',
+  help: 'Ledgers between the chain tip and the indexer cursor per network after the last poll',
+  labelNames: ['network'],
+  registers: [registry],
+});
+
+const lastLagByNetwork = new Map<string, number>();
+
+/**
+ * Records one network's lag and keeps the aggregate gauge at the worst lag,
+ * so the existing `indexer_lag_ledgers` alert still fires when any network
+ * falls behind in a parallel deployment.
+ */
+export function recordIndexerLag(network: string, lag: number): void {
+  const value = Math.max(0, lag);
+  lastLagByNetwork.set(network, value);
+  indexerNetworkLagLedgers.set({ network }, value);
+  indexerLagLedgers.set(Math.max(0, ...lastLagByNetwork.values()));
+}
+
 export const indexerSecondsSinceSuccess = new Gauge({
   name: 'indexer_seconds_since_success',
   help: 'Seconds since the last poll that completed without error',
@@ -119,7 +141,10 @@ export function recordIndexerPaused(paused: boolean): void {
 const KNOWN_EVENT_NAMES = new Set([...Object.keys(TOPIC_FIELDS), 'initialized', 'minter_changed']);
 const KNOWN_CONTRACTS = new Set(['registry', 'voucher', 'receipt', 'faucet', 'sponsor']);
 
-export function eventMetricLabels(contract: string, name: string): { contract: string; name: string } {
+export function eventMetricLabels(
+  contract: string,
+  name: string,
+): { contract: string; name: string } {
   return {
     contract: KNOWN_CONTRACTS.has(contract) ? contract : 'other',
     name: KNOWN_EVENT_NAMES.has(name) ? name : 'other',

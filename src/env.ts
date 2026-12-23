@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { parseApiKeyHashes } from './lib/api-keys.js';
+import { parseIndexerNetworks } from './stellar/networks.js';
 import {
   DEFAULT_WEBHOOK_RETRY,
   type WebhookBackoffStrategy,
@@ -96,6 +97,11 @@ const envShape = z.object({
     blankToUndefined,
     z.string().refine(isValidHttpUrl).optional(),
   ),
+  /**
+   * Optional JSON array of networks to index in parallel into isolated
+   * schemas (#441). Blank keeps the single STELLAR_NETWORK configuration.
+   */
+  INDEXER_NETWORKS: z.string().default(''),
   NETWORK_PASSPHRASE: z.string().min(1),
 
   REGISTRY_CONTRACT_ID: z.string().length(56),
@@ -500,6 +506,13 @@ function load(): Env {
         '  Set SOROBAN_RPC_URLS to a comma-separated list, or SOROBAN_RPC_URL to one endpoint.',
     );
   }
+
+  // Validate the multi-network list at boot alongside the other variables.
+  parseIndexerNetworks(config.INDEXER_NETWORKS, {
+    databaseUrl: config.DATABASE_URL,
+    pollMs: config.INDEXER_POLL_MS,
+    startLedger: config.INDEXER_START_LEDGER,
+  });
 
   return {
     ...config,

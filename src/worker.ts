@@ -7,6 +7,8 @@ import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
 import { WebhookDispatcher } from './lib/webhooks.js';
 import { Indexer } from './stellar/indexer.js';
+import { buildMultiNetworkIndexer, MultiNetworkIndexer } from './stellar/multi-network.js';
+import { parseIndexerNetworks } from './stellar/networks.js';
 import { startTracingIfConfigured } from './tracing.js';
 
 /**
@@ -21,13 +23,18 @@ export type WorkerOptions = {
   logger?: FastifyBaseLogger;
 };
 
-export async function start(opts: WorkerOptions = {}): Promise<Indexer> {
+export async function start(opts: WorkerOptions = {}): Promise<Indexer | MultiNetworkIndexer> {
   await waitForDatabase();
   // No-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set (#54).
   startTracingIfConfigured();
 
   const log: FastifyBaseLogger = opts.logger ?? pino({ level: env.LOG_LEVEL });
-  const indexer = new Indexer(log);
+  const networks = parseIndexerNetworks(env.INDEXER_NETWORKS, {
+    databaseUrl: env.DATABASE_URL,
+    pollMs: env.INDEXER_POLL_MS,
+    startLedger: env.INDEXER_START_LEDGER,
+  });
+  const indexer = networks.length > 0 ? buildMultiNetworkIndexer(log, networks) : new Indexer(log);
 
   const webhooks = new WebhookDispatcher(log);
   webhooks.start();

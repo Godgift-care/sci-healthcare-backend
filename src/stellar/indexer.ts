@@ -1,18 +1,24 @@
 import type { FastifyBaseLogger } from 'fastify';
 
 import { prisma } from '../db.js';
-import { contractName, env, getAllDeployments, INDEXED_CONTRACTS } from '../env.js';
+import {
+  contractName,
+  env,
+  getAllDeployments,
+  INDEXED_CONTRACTS,
+  type DeploymentEntry,
+} from '../env.js';
 import { refreshDueProviderMetadata } from '../lib/provider-metadata.js';
 import { hasStreamListeners, publishVoucherSignals, type VoucherSignal } from '../lib/event-bus.js';
 import {
   eventMetricLabels,
   eventsApplied,
   eventsSkipped,
-  indexerLagLedgers,
   indexerReconcileDuration,
   indexerReconcileOpenMismatches,
   markIndexerSuccess,
   recordEventLatency,
+  recordIndexerLag,
   recordIndexerPaused,
 } from '../lib/metrics.js';
 import { server, validateContractIds } from './client.js';
@@ -216,6 +222,22 @@ export type IndexerOptions = {
   backfillSource?: EventSource;
   /** Set false to queue gap jobs without processing them. */
   autoBackfill?: boolean;
+  /** Label for logs and per-network metrics; defaults to STELLAR_NETWORK. */
+  network?: string;
+  /** Contract ids this indexer subscribes to; defaults to the env contracts. */
+  contracts?: readonly string[];
+  /** Deployment rows this indexer tracks. */
+  deployments?: DeploymentEntry[];
+  /** Contract id -> contract family labels (registry/voucher/receipt/...). */
+  contractNames?: Readonly<Record<string, string>>;
+  faucetContractId?: string;
+  sponsorContractId?: string;
+  /** Initial cursor ledger when IndexerState is empty. */
+  startLedger?: number;
+  /** Poll interval in milliseconds for this network. */
+  pollMs?: number;
+  /** Disable metadata refresh in secondary network instances. */
+  enableMetadataRefresh?: boolean;
 };
 
 export class Indexer {
@@ -257,6 +279,15 @@ export class Indexer {
   private readonly db: typeof prisma;
   private readonly backfillSource: EventSource | undefined;
   private readonly autoBackfill: boolean;
+  private readonly network: string;
+  private readonly contracts: readonly string[];
+  private readonly deployments: DeploymentEntry[];
+  private readonly contractNames: ReadonlyMap<string, string>;
+  private readonly faucetContractId: string | undefined;
+  private readonly sponsorContractId: string | undefined;
+  private readonly startLedger: number;
+  private readonly pollMs: number;
+  private readonly enableMetadataRefresh: boolean;
 
   constructor(
     private readonly log: FastifyBaseLogger,
@@ -265,6 +296,32 @@ export class Indexer {
     this.db = opts.db ?? prisma;
     this.lease = opts.lease ?? new IndexerLease(undefined, this.db);
     this.autoBackfill = opts.autoBackfill ?? true;
+    this.network = opts.network ?? env.STELLAR_NETWORK;
+    this.deployments = opts.deployments ?? getAllDeployments();
+    this.faucetContractId = opts.faucetContractId ?? env.FAUCET_CONTRACT_ID;
+    this.sponsorContractId = opts.sponsorContractId ?? process.env.SPONSOR_CONTRACT_ID;
+    this.contracts = opts.contracts ?? [
+      ...new Set([
+        ...INDEXED_CONTRACTS,
+        ...(this.sponsorContractId && !INDEXED_CONTRACTS.includes(this.sponsorContractId)
+          ? [this.sponsorContractId]
+          : []),
+      ]),
+    ];
+    const names = new Map<string, string>([
+      [env.REGISTRY_CONTRACT_ID, 'registry'],
+      [env.VOUCHER_CONTRACT_ID, 'voucher'],
+      [env.RECEIPT_CONTRACT_ID, 'receipt'],
+      ...this.deployments.map((deployment) => [deployment.contractId, deployment.type] as const),
+      ...(this.faucetContractId ? [[this.faucetContractId, 'faucet'] as const] : []),
+      ...(this.sponsorContractId ? [[this.sponsorContractId, 'sponsor'] as const] : []),
+    ]);
+    this.contractNames = opts.contractNames
+      ? new Map([...names, ...Object.entries(opts.contractNames)])
+      : names;
+    this.startLedger = opts.startLedger ?? env.INDEXER_START_LEDGER;
+    this.pollMs = opts.pollMs ?? env.INDEXER_POLL_MS;
+    this.enableMetadataRefresh = opts.enableMetadataRefresh ?? true;
     this.backfillSource =
       opts.backfillSource ??
       (this.autoBackfill && env.INDEXER_ARCHIVE_RPC_URL
@@ -284,12 +341,7 @@ export class Indexer {
     // Keep the normal test suite network-free; production starts always use
     // the RPC facade and fail before the indexer can silently do nothing.
     if (env.NODE_ENV !== 'test') {
-      const allContracts =
-        process.env.SPONSOR_CONTRACT_ID &&
-        !INDEXED_CONTRACTS.includes(process.env.SPONSOR_CONTRACT_ID)
-          ? [...INDEXED_CONTRACTS, process.env.SPONSOR_CONTRACT_ID]
-          : INDEXED_CONTRACTS;
-      await validateContractIds(allContracts);
+      await validateContractIds(this.contracts, this.rpcServer as never);
     }
     // Initialize deployment tracking table from DEPLOYMENTS config.
     await this.initializeDeployments();
@@ -297,8 +349,8 @@ export class Indexer {
     const state = await this.db.indexerState.findUnique({ where: { id: 1 } });
     if (!state) {
       const from =
-        env.INDEXER_START_LEDGER > 0
-          ? env.INDEXER_START_LEDGER
+        this.startLedger > 0
+          ? this.startLedger
           : (await withSpan('rpc.getLatestLedger', () => this.rpcServer.getLatestLedger()))
               .sequence;
       // upsert, not create: two instances booting together must not race to
@@ -319,7 +371,7 @@ export class Indexer {
    * This is idempotent: existing rows are left alone, new ones are added.
    */
   private async initializeDeployments(): Promise<void> {
-    const deployments = getAllDeployments();
+    const deployments = this.deployments;
     for (const dep of deployments) {
       await this.db.deployment.upsert({
         where: { contractId: dep.contractId },
@@ -457,8 +509,8 @@ export class Indexer {
     if (this.stopped) return;
     const delay =
       this.failures > 0
-        ? nextDelay(this.failures)
-        : nextPollDelay(this.hasMore && this.holdsLease, env.INDEXER_POLL_MS);
+        ? nextDelay(this.failures, this.pollMs)
+        : nextPollDelay(this.hasMore && this.holdsLease, this.pollMs);
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.cycle();
@@ -484,7 +536,7 @@ export class Indexer {
       this.log.error({ err }, msg);
     } else {
       this.log.debug(
-        { err, failures: this.failures, nextDelayMs: nextDelay(this.failures) },
+        { err, failures: this.failures, nextDelayMs: nextDelay(this.failures, this.pollMs) },
         `${msg} (retrying with backoff)`,
       );
     }
@@ -676,11 +728,12 @@ export class Indexer {
           );
         }
       }
+      recordIndexerLag(this.network, health.latestLedger - state.lastLedger);
       return 0;
     }
     if (startLedger > health.latestLedger) {
       // Caught up: nothing to read is still a poll that worked.
-      indexerLagLedgers.set(Math.max(0, health.latestLedger - state.lastLedger));
+      recordIndexerLag(this.network, health.latestLedger - state.lastLedger);
       markIndexerSuccess();
       return 0;
     }
@@ -688,11 +741,7 @@ export class Indexer {
     const { events, throughLedger, hasMore } = await withSpan('rpc.getContractEvents', () =>
       collectEvents(this.rpcServer, {
         startLedger,
-        contractIds:
-          process.env.SPONSOR_CONTRACT_ID &&
-          !INDEXED_CONTRACTS.includes(process.env.SPONSOR_CONTRACT_ID)
-            ? [...INDEXED_CONTRACTS, process.env.SPONSOR_CONTRACT_ID]
-            : INDEXED_CONTRACTS,
+        contractIds: this.contracts,
         pageSize: this.pageSize,
       }),
     );
@@ -727,14 +776,7 @@ export class Indexer {
               applied += 1;
               recordEventLatency(decoded.ledgerClosedAt);
               if (signal) pending.push(signal);
-              const labels = eventMetricLabels(
-                decoded.contractId === env.FAUCET_CONTRACT_ID
-                  ? 'faucet'
-                  : decoded.contractId === process.env.SPONSOR_CONTRACT_ID
-                    ? 'sponsor'
-                    : contractName(decoded.contractId),
-                decoded.name,
-              );
+              const labels = eventMetricLabels(this.contractType(decoded.contractId), decoded.name);
               const key = `${labels.contract}:${labels.name}`;
               appliedByName.set(key, (appliedByName.get(key) ?? 0) + 1);
             } catch (err) {
@@ -744,14 +786,7 @@ export class Indexer {
               // kept in FailedEvent so the gap in the read model is durable,
               // and the tx hash and ledger make it reproducible.
               await recordFailure(tx, raw as never, decoded, err);
-              const labels = eventMetricLabels(
-                decoded.contractId === env.FAUCET_CONTRACT_ID
-                  ? 'faucet'
-                  : decoded.contractId === process.env.SPONSOR_CONTRACT_ID
-                    ? 'sponsor'
-                    : contractName(decoded.contractId),
-                decoded.name,
-              );
+              const labels = eventMetricLabels(this.contractType(decoded.contractId), decoded.name);
               const key = `${labels.contract}:${labels.name}`;
               skippedByName.set(key, (skippedByName.get(key) ?? 0) + 1);
               this.log.warn(
@@ -792,7 +827,7 @@ export class Indexer {
       const [contract, name] = key.split(':') as [string, string];
       eventsSkipped.inc({ contract, name }, n);
     }
-    indexerLagLedgers.set(Math.max(0, health.latestLedger - advanceTo));
+    recordIndexerLag(this.network, health.latestLedger - advanceTo);
     markIndexerSuccess();
 
     await this.publishCommitted(pending);
@@ -831,15 +866,10 @@ export class Indexer {
     if (!this.autoBackfill || !this.backfillSource || this.backfillInFlight) return;
     this.backfillInFlight = true;
     try {
-      const sponsorContract = process.env.SPONSOR_CONTRACT_ID;
-      const contractIds =
-        sponsorContract && !INDEXED_CONTRACTS.includes(sponsorContract)
-          ? [...INDEXED_CONTRACTS, sponsorContract]
-          : INDEXED_CONTRACTS;
       const result = await runBackfillJobs({
         db: this.db,
         source: this.backfillSource,
-        contractIds,
+        contractIds: this.contracts,
         applyEvent: (event) => this.applyEvent(event),
         log: this.log,
         pageSize: this.pageSize,
@@ -863,6 +893,7 @@ export class Indexer {
    * convenience, and losing it must never look like an indexing failure.
    */
   private async refreshMetadataIfDue(): Promise<void> {
+    if (!this.enableMetadataRefresh) return;
     const now = Date.now();
     if (now - this.lastMetadataCheckAt < METADATA_CHECK_INTERVAL_MS) return;
     this.lastMetadataCheckAt = now;
@@ -1009,6 +1040,11 @@ export class Indexer {
     );
   }
 
+  /** Contract family label for a contract id, falling back to the env map. */
+  private contractType(contractId: string): string {
+    return this.contractNames.get(contractId) ?? contractName(contractId);
+  }
+
   /** Appends the event to the append-only log. Idempotent on the event id. */
   private async recordEvent(db: Db, e: DecodedEvent): Promise<void> {
     await db.contractEvent.upsert({
@@ -1016,7 +1052,7 @@ export class Indexer {
       create: {
         id: e.id,
         contractId: e.contractId,
-        contract: contractName(e.contractId),
+        contract: this.contractType(e.contractId),
         name: e.name,
         ledger: e.ledger,
         txHash: e.txHash,
