@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Voucher QR code endpoint** (#478): `GET /v1/vouchers/:id/qr` (and its legacy alias) returns a scannable QR code for the voucher's claim URL, SVG by default and PNG with `?format=png`. The encoded link is `<CLAIM_URL_BASE>/<url-encoded voucher id>` (default `http://localhost:3000/claim`), so deployments point it at their claim page. Unknown vouchers answer `404 voucher_not_found`, invalid `format` answers `400 invalid_query`, and the QR carries no beneficiary reference. Added `qrcode` with `@types/qrcode`; tests in `src/__tests__/voucher-qr.test.ts`, OpenAPI/client specs and docs updated.
+
 - Reconcile registry provider details and service prices/availability against chain state; add `--providers`, `--vouchers`, and `--repair` flags to the indexer reconciliation command. (#213)
 
 ### Added

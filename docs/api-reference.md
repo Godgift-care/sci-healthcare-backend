@@ -75,6 +75,7 @@ to switch on — never `message`. English is unchanged from earlier releases.
 | `GET /vouchers` | Vouchers by `funder`, `provider`, `beneficiaryRef` or `status`; `?include=receipt,provider` embeds related records |
 | `GET /vouchers/:id` | One voucher, with its care receipt if settled, attester and dispute outcome; `?include=receipt,provider` embeds the canonical forms |
 | `GET /vouchers/:id/events` | Every contract event for a voucher, oldest first, with transaction hashes |
+| `GET /vouchers/:id/qr` | QR code encoding the voucher claim URL (`CLAIM_URL_BASE/<id>`); SVG by default, `?format=png` for PNG |
 | `GET /transactions/:hash/events` | Contract events for a 64-hex transaction hash, in ledger order; unknown hashes return an empty list, invalid hashes return 400 |
 | `GET /receipts?beneficiaryRef=` | A patient's settled care history |
 | `GET /countries` | Countries with at least one active clinic and their clinic counts |
@@ -117,6 +118,8 @@ reference column**.
 `GET /attesters` lists only attesters who can attest today unless `?all=true` is passed, and reports how many vouchers each has confirmed. `/attesters/:address` is the same for one attester.
 
 `GET /vouchers/:id/events` is the receipt trail: each event the indexer processed for that voucher, in ledger order, with the transaction hash that proved it. Events are appended in the same transaction as the state they update and keyed by the RPC event id, so replaying a ledger never duplicates a row.
+
+`GET /vouchers/:id/qr` renders the voucher's public claim URL (`CLAIM_URL_BASE/<url-encoded id>`) as a QR code: SVG by default (`image/svg+xml`) or a 512 px PNG with `?format=png` (`image/png`). The QR carries only the voucher id in that claim link — never a beneficiary reference. An unknown voucher answers `404 voucher_not_found`, and any `format` other than `svg` or `png` answers `400 invalid_query`.
 
 `/receipts` requires an exact `beneficiaryRef` (or a `provider` for the clinic view). Because the reference is an HMAC under a key held by the patient, the endpoint cannot be walked to enumerate people. `from` and `to` bound `settledAt` for a reconciliation period: **`from` is inclusive and `to` is exclusive**, so adjacent months never double-count a receipt settled at exactly midnight. `order=asc|desc` walks the history oldest- or newest-first (default `desc`), and `nextCursor` is bound to that order — a cursor from the other order answers `400 invalid_cursor`. An unparseable date, or `from` later than `to`, is a `400 invalid_query`.
 
@@ -507,6 +510,11 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
     "createdAt": "2026-09-02T10:00:00.000Z",
     "expiresAt": "2026-09-09T10:00:00.000Z"
   }
+  ```
+- **`GET /v1/vouchers/:id/qr`**: QR code for a voucher's claim URL (SVG default, PNG with `format=png`).
+  ```bash
+  curl -o voucher-1.svg http://localhost:8080/v1/vouchers/1/qr
+  curl -o voucher-1.png "http://localhost:8080/v1/vouchers/1/qr?format=png"
   ```
 - **`GET /v1/vouchers/:id/events`**: Chronological event history for a voucher.
   ```bash

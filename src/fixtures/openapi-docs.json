@@ -3522,5 +3522,89 @@
         }
       }
     }
+  },
+  "GET /vouchers/{id}/qr": {
+    "ok": {
+      "description": "A QR code encoding the voucher claim URL (`CLAIM_URL_BASE/<url-encoded id>`). SVG by default; `?format=png` returns a 512 px PNG. The QR carries only the public voucher id and claim-page URL, never a beneficiary reference.",
+      "mediaType": "image/svg+xml",
+      "example": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 33 33\" shape-rendering=\"crispEdges\"><path fill=\"#ffffff\" d=\"M0 0h33v33H0z\"/><path stroke=\"#000000\" d=\"M2 2.5h7m4 0h3m1 0h1m2 0h3m1 0h7M2 3.5h1m5 0h1m5 0h4m1 0h2m1 0h1m1 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h3m1 0h2m1 0h1m3 0h2m1 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h1m1 0h1m3 0h2m1 0h1m1 0h1m2 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h2m2 0h1m2 0h5m2 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h5m2 0h1m6 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h1m2 0h2m1 0h2m2 0h1M2 10.5h1m1 0h5m4 0h1m3 0h1m1 0h1m2 0h1m1 0h5M5 11.5h1m4 0h1m4 0h3m2 0h2m1 0h4m3 0h1M2 12.5h1m1 0h3m1 0h3m1 0h1m1 0h4m2 0h1m2 0h2m1 0h1M6 13.5h2m1 0h2m4 0h1m1 0h1m5 0h1m1 0h1m3 0h1M3 14.5h4m1 0h2m3 0h1m2 0h2m1 0h1m2 0h1m4 0h2M2 15.5h1m10 0h2m2 0h1m1 0h3m1 0h4m1 0h1m1 0h1M3 16.5h1m2 0h1m1 0h2m1 0h1m1 0h1m3 0h1m2 0h1m3 0h3m1 0h1M2 17.5h1m7 0h1m3 0h1m1 0h2m6 0h1m1 0h1m2 0h1M5 18.5h2m1 0h1m1 0h2m1 0h2m2 0h1m1 0h1m2 0h1m5 0h1M2 19.5h1m8 0h2m2 0h3m1 0h3m2 0h5m1 0h1M2 20.5h1m1 0h1m1 0h3m2 0h2m2 0h3m4 0h2m1 0h1m1 0h2M2 21.5h1m2 0h2m6 0h3m1 0h1m3 0h1m2 0h1m1 0h1m2 0h1M2 22.5h1m2 0h1m2 0h1m1 0h1m1 0h3m1 0h2m1 0h2m1 0h5m1 0h3M10 23.5h1m1 0h1m4 0h1m1 0h4m3 0h5M2 24.5h7m5 0h1m2 0h1m1 0h1m1 0h2m1 0h1m1 0h3M2 25.5h1m5 0h1m1 0h1m1 0h3m1 0h1m1 0h1m3 0h1m3 0h2m1 0h1M2 26.5h1m1 0h3m1 0h1m1 0h1m2 0h2m5 0h1m1 0h5m1 0h1m1 0h1M2 27.5h1m1 0h3m1 0h1m1 0h2m1 0h1m2 0h2m4 0h1m4 0h2M2 28.5h1m1 0h3m1 0h1m1 0h1m2 0h2m1 0h1m1 0h1m1 0h1m1 0h1m1 0h3m2 0h1M2 29.5h1m5 0h1m3 0h2m2 0h1m1 0h1m1 0h3m2 0h1m1 0h1m1 0h1M2 30.5h7m1 0h1m1 0h1m1 0h1m1 0h5m2 0h1m1 0h1m2 0h1\"/></svg>\n"
+    },
+    "errors": {
+      "400": {
+        "description": "`error: invalid_query` when `format` is not `svg` or `png`.",
+        "example": {
+          "error": "invalid_query",
+          "message": "Invalid query parameters",
+          "details": [
+            {
+              "code": "invalid_value",
+              "values": ["svg", "png"],
+              "path": ["format"],
+              "message": "Invalid option: expected one of \"svg\"|\"png\""
+            }
+          ]
+        }
+      },
+      "404": {
+        "description": "`error: voucher_not_found` for an id the chain never minted.",
+        "example": {
+          "error": "voucher_not_found",
+          "message": "Voucher not found"
+        }
+      },
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 0
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 120
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          }
+        }
+      },
+      "503": {
+        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "example": {
+          "error": "database_unavailable",
+          "message": "Database is unavailable, retry in 5 seconds"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds to wait before retrying.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 5
+          }
+        }
+      }
+    }
   }
 }
