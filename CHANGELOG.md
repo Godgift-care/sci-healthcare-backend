@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **API response payload snapshots** (#485): `src/__tests__/api-response-snapshots.test.ts` calls every documented GET endpoint against one deterministic fixture and compares the full response (status, content type and payload) with `src/__tests__/snapshots/api-response-payloads.json`. It also checks every unversioned alias returns the same payload as `/v1`, exercises `/stream` over a real socket, and pins the hidden schema, `security.txt` and metrics metadata responses. Update intentionally with `npx vitest run src/__tests__/api-response-snapshots.test.ts -u`.
+
 - Reconcile registry provider details and service prices/availability against chain state; add `--providers`, `--vouchers`, and `--repair` flags to the indexer reconciliation command. (#213)
 
 ### Added
