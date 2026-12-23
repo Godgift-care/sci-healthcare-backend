@@ -117,23 +117,14 @@ The image runs as the unprivileged `node` user. Override any environment value
 
 ## Documentation
 
-- [API reference](docs/api-reference.md) — every route with examples; the
-  machine-readable contract is `openapi.json`, served at `/docs` and published
-  from the OpenAPI spec to GitHub Pages on every merge to main.
-- [Environment variables](docs/environment.md) — every variable the service
-  reads; the Zod schema in `src/env.ts` is the source of truth.
-- [Webhooks](docs/webhooks.md) — the delivery outbox, signatures, retries,
-  subscription-management endpoints and the test-delivery endpoint.
-- [Architecture](docs/architecture.md), [operations runbook](docs/RUNBOOK.md),
-  [tracing](docs/tracing.md), [self-hosting](docs/self-hosting.md) and the
-  [mainnet checklist](docs/mainnet-checklist.md).
-
-Pause and resume the indexer without redeploying with `npm run indexer:pause`
-and `npm run indexer:resume`; snapshot export/import use
-`npm run snapshot:export` and `npm run snapshot:import`. Behind a PgBouncer
-transaction pooler, add `?pgbouncer=true` to `DATABASE_URL`
-so Prisma disables session-bound prepared statements and connections can be
-reused safely. Direct Postgres connections should leave it off.
+| Read it when | |
+| --- | --- |
+| You are calling the API | [API reference](docs/api-reference.md) · [Webhooks](docs/webhooks.md) |
+| You are deploying or configuring an instance | [Environment](docs/environment.md) · [Deployment and operations runbook](docs/RUNBOOK.md) |
+| You are reading or changing the read model | [Architecture](docs/architecture.md) · [Data dictionary](docs/data-dictionary.md) |
+| You are tracing a slow request or cycle | [Tracing (OpenTelemetry)](docs/tracing.md) |
+| You want to know what data this holds | [Privacy policy](docs/privacy.md) · [API versioning policy](docs/api-policy.md) |
+| You are contributing | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ## Running the indexer and the API separately
 

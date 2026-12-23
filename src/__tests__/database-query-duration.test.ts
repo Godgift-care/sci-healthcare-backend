@@ -20,9 +20,10 @@ describe('database query duration metrics (#218)', () => {
     expect(result[0]?.beneficiaryRef).toBe(sensitive);
     expect(warning).not.toHaveBeenCalled();
     const metric = await databaseQueryDuration.get();
-    expect(
-      metric.values.some((v) => Object.keys(v.labels).sort().join(',') === 'model,operation'),
-    ).toBe(true);
+    expect(Object.keys(metric.values[0]?.labels ?? {}).filter((label) => label !== 'le')).toEqual([
+      'model',
+      'operation',
+    ]);
     expect(JSON.stringify(metric.values)).not.toContain(sensitive);
     expect(
       metric.values.some((v) => v.labels.model === 'Voucher' && v.labels.operation === 'findMany'),

@@ -3629,23 +3629,24 @@
         ],
         "responses": {
           "200": {
-            "description": "Every indexed contract event for one 64-hex transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is 400 `invalid_query`.",
+            "description": "Every contract event that shares this transaction hash, in ledger order.",
             "content": {
               "application/json": {
                 "example": {
-                  "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
                   "total": 1,
                   "events": [
                     {
-                      "id": "0000000000000000000-0000000000",
+                      "id": "demo-created-9100000000002",
                       "contract": "voucher",
                       "name": "voucher_created",
-                      "ledger": 4465529,
-                      "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                      "closedAt": "2026-09-02T10:00:00.000Z",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
                       "data": {
-                        "voucher_id": "1",
-                        "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK"
+                        "voucher_id": "9100000000002",
+                        "service_code": 101,
+                        "amount": "25000000"
                       }
                     }
                   ]
@@ -3665,7 +3666,7 @@
                 }
               }
             },
-            "description": "The hash is not 64 hexadecimal characters (`error: invalid_query`)."
+            "description": "`error: invalid_query` — the hash is not 64 hexadecimal characters."
           },
           "429": {
             "content": {
@@ -10490,6 +10491,166 @@
                   "type": "integer"
                 },
                 "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every contract event that shares this transaction hash, in ledger order.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-created-9100000000002",
+                      "contract": "voucher",
+                      "name": "voucher_created",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "service_code": 101,
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "`error: invalid_query` — the hash is not 64 hexadecimal characters."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/receipts": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Settled visits for exactly one beneficiary reference or one clinic, newest first by default. `from` is inclusive and `to` is exclusive on `settledAt`; `order=asc` walks the same history oldest-first. `totalSpend` is the whole filtered set, not the page.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "total": 1,
+                  "limit": 2,
+                  "offset": 0,
+                  "totalSpend": "24375000",
+                  "totalSpendDisplay": "2.4375000",
+                  "receipts": [
+                    {
+                      "voucherId": "9100000000002",
+                      "providerAddress": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+                      "provider": {
+                        "address": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+                        "name": "Kumasi Community Clinic",
+                        "country": "GH"
+                      },
+                      "serviceCode": 201,
+                      "serviceLabel": "Routine bloodwork",
+                      "amount": "24375000",
+                      "amountDisplay": "2.4375000",
+                      "settledAt": "2026-06-07T04:03:55.837Z"
+                    }
+                  ]
+                }
               }
             }
           }
