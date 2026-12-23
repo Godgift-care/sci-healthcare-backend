@@ -207,6 +207,16 @@ describe('#220 operational gauges', () => {
   });
 });
 
+describe('indexer lag gauge and alert (#440)', () => {
+  it('alerts when indexer_lag_ledgers crosses the readiness threshold', () => {
+    const rule = alertBlocks().find((alert) => alert.name === 'SciIndexerLagging');
+    expect(rule).toBeDefined();
+    const expr = exprOf(rule?.body ?? '');
+    expect(expr).toContain('indexer_lag_ledgers');
+    expect(expr).toMatch(/>\s*120/);
+    expect(rule?.body).toMatch(/severity: warning/);
+  });
+});
 
 describe('indexer retention gap alert (#219)', () => {
   let originalState: Awaited<ReturnType<typeof prisma.indexerState.findUnique>> = null;

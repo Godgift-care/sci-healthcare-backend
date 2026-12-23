@@ -46,7 +46,9 @@ groups:
 
       - alert: SciIndexerLagging
         # The same ledger gap at which GET /ready answers 503. Ten minutes
-        # of it, because a single slow cycle catches up on its own.
+        # of it, because a single slow cycle catches up on its own. In a
+        # multi-network deployment indexer_lag_ledgers is the worst lag across
+        # networks; indexer_network_lag_ledgers{network=...} has each one.
         expr: indexer_lag_ledgers > 120
         for: 10m
         labels:

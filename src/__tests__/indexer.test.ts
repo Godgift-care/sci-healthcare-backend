@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import { prisma } from '../db.js';
 import { env } from '../env.js';
+import { registry } from '../lib/metrics.js';
 import { server } from '../stellar/client.js';
 import { Indexer, nextDelay } from '../stellar/indexer.js';
 import { collectEvents } from '../stellar/paging.js';
@@ -129,6 +130,17 @@ describe('indexer logs', () => {
       }),
       'event skipped',
     );
+  });
+});
+
+describe('indexer lag metric (#440)', () => {
+  it('sets indexer_lag_ledgers to the chain tip minus the processed ledger', async () => {
+    stubEvents([], 150);
+    await new Indexer(fakeLog()).tick();
+
+    const metric = await registry.getSingleMetricAsString('indexer_lag_ledgers');
+    // getHealth stubs the tip at 1000 and the cycle processed through 150.
+    expect(metric).toMatch(/indexer_lag_ledgers 850/);
   });
 });
 
