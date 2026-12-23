@@ -552,8 +552,6 @@ export type RefreshOptions = {
   ipfsGatewayUrl?: string;
   /** How old a document may get before it is re-requested (#270). */
   refreshMs?: number;
-  /** Overrides `IPFS_GATEWAY_URL` for one pass (tests, scripts). */
-  ipfsGatewayUrl?: string;
   /** Allow loopback/private destinations; defaults to WEBHOOK_ALLOW_PRIVATE. */
   allowPrivate?: boolean;
   /** Resolver seam for tests. */

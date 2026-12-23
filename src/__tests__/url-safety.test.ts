@@ -165,7 +165,7 @@ describe('provider metadata redirects are checked hop by hop (#264)', () => {
       resolveHost: publicResolve,
     });
 
-    expect(result.metadata).toEqual({ name: 'Redirected Clinic' });
+    expect(metadata).toEqual({ name: 'Redirected Clinic' });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 

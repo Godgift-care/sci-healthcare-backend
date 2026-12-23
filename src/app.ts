@@ -21,8 +21,6 @@ import {
 } from 'fastify-type-provider-zod';
 
 import { env } from './env.js';
-import { openapiDocsTransform } from './lib/openapi.js';
-import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import {
   CACHE_CONTROL,
   cacheEtag,
@@ -288,7 +286,7 @@ export async function buildApp(
   });
 
   await app.register(cors, {
-    origin: env.CORS_ORIGIN.split(',').map((s: string) => s.trim()),
+    origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
     methods: ['GET'],
     // `Link` carries the RFC 8288 `rel="next"` page on list routes (#248), so
     // browser clients must be able to read it.

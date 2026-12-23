@@ -20,14 +20,10 @@ import {
   webhookDeliveriesTotal,
   webhookDeliveryDuration,
 } from './metrics.js';
-import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
-import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
 import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
 import { activeSubscriptionEndpoints } from './webhook-subscriptions.js';
-
-export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 
 export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 
@@ -252,7 +248,7 @@ export function deliveryId(eventId: string, url: string): string {
 export async function enqueueWebhook(
   tx: Prisma.TransactionClient,
   event: WebhookEvent,
-  endpoints: readonly WebhookEndpoint[] = WEBHOOK_ENDPOINTS,
+  endpoints?: readonly WebhookEndpoint[],
 ): Promise<void> {
   // Operators configure endpoints with environment variables; the management
   // UI adds active subscriptions in the database. Explicit endpoints (tests)
@@ -712,7 +708,10 @@ export class WebhookDispatcher {
   private async post(row: OutboxRow, attempts: number): Promise<Response> {
     const headers: Record<string, string> = {
       'content-type': 'application/json',
-      [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
+      [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(
+        row.payload,
+        await this.secretsFor(row.url),
+      ),
       [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
       [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
     };

@@ -126,6 +126,13 @@ The image runs as the unprivileged `node` user. Override any environment value
 | You want to know what data this holds | [Privacy policy](docs/privacy.md) · [API versioning policy](docs/api-policy.md) |
 | You are contributing | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
+Pause and resume the indexer without redeploying with `npm run indexer:pause`
+and `npm run indexer:resume`; snapshot export/import use
+`npm run snapshot:export` and `npm run snapshot:import`. Behind a PgBouncer
+transaction pooler, add `?pgbouncer=true` to `DATABASE_URL`
+so Prisma disables session-bound prepared statements and connections can be
+reused safely. Direct Postgres connections should leave it off.
+
 ## Running the indexer and the API separately
 
 One process runs both by default (`npm start`). That is the right shape for a
