@@ -23,6 +23,21 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
 
+  # SQL parameterisation audit (#476): database queries must use Prisma's
+  # parameterised tagged templates. The linter rejects the unsafe raw APIs and
+  # any SQL built with string concatenation or interpolation.
+  sql-lint:
+    name: sql parameterisation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint:sql
+
   typecheck:
     name: typecheck
     runs-on: ubuntu-latest
