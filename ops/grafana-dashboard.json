@@ -1222,10 +1222,7 @@
       "id": 12,
       "options": {
         "legend": {
-          "calcs": [
-            "mean",
-            "max"
-          ],
+          "calcs": ["mean", "max"],
           "displayMode": "table",
           "placement": "bottom",
           "showLegend": true
@@ -1861,7 +1858,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "SCI Healthcare — API & Indexer",
+  "title": "SCI Healthcare \u2014 API & Indexer",
   "uid": "sci-healthcare-api-indexer",
   "version": 1,
   "weekStart": ""
