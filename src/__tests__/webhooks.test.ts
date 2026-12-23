@@ -7,6 +7,7 @@ import { registry } from '../lib/metrics.js';
 import {
   backoffMs,
   endpointWantsEvent,
+  retryDelayMs,
   enqueueWebhook,
   signWebhook,
   webhookBacklog,
@@ -657,5 +658,81 @@ describe('WebhookDispatcher lifecycle', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('per-subscription retry policy (#443)', () => {
+  it('computes exponential, linear and fixed delays with the same cap', () => {
+    const policy = { baseMs: 1_000, maxMs: 5_000 };
+    expect(
+      [1, 2, 3, 4].map((n) => retryDelayMs(n, { ...policy, strategy: 'exponential' })),
+    ).toEqual([1_000, 2_000, 4_000, 5_000]);
+    expect([1, 2, 3, 4].map((n) => retryDelayMs(n, { ...policy, strategy: 'linear' }))).toEqual([
+      1_000, 2_000, 3_000, 4_000,
+    ]);
+    expect([1, 2, 3, 4].map((n) => retryDelayMs(n, { ...policy, strategy: 'fixed' }))).toEqual([
+      1_000, 1_000, 1_000, 1_000,
+    ]);
+    expect(backoffMs(3, 1_000, 5_000, 'linear')).toBe(3_000);
+    expect(backoffMs(3, 1_000, 5_000, 'fixed')).toBe(1_000);
+  });
+
+  it('uses the endpoint retry count and linear backoff for its deliveries', async () => {
+    const url = 'https://clinic.example/hooks';
+    const now = new Date('2026-12-23T00:00:00Z');
+    const fetchImpl = vi.fn(
+      async () => new Response('down', { status: 503 }),
+    ) as unknown as typeof fetch;
+    await prisma.webhookDelivery.create({
+      data: {
+        id: 'retry-policy-row',
+        url,
+        event: 'voucher_settled',
+        voucherId: '1',
+        status: 'Settled',
+        ledger: 1,
+        payload: '{}',
+        nextAttemptAt: now,
+      },
+    });
+    const dispatcher = dispatcherWith(fetchImpl, {
+      secret: SECRET,
+      now: () => now,
+      endpoints: [
+        {
+          url,
+          secrets: [SECRET],
+          events: null,
+          provider: null,
+          retry: { maxAttempts: 3, strategy: 'linear', baseMs: 1_000, maxMs: 10_000 },
+        },
+      ],
+    });
+
+    await dispatcher.deliverPending();
+    let row = await prisma.webhookDelivery.findUniqueOrThrow({ where: { id: 'retry-policy-row' } });
+    expect(row.attempts).toBe(1);
+    expect(row.abandonedAt).toBeNull();
+    expect(row.nextAttemptAt).toEqual(new Date(now.getTime() + 1_000));
+
+    // The second failure waits 2 * baseMs under linear backoff.
+    row = await prisma.webhookDelivery.update({
+      where: { id: 'retry-policy-row' },
+      data: { nextAttemptAt: now },
+    });
+    await dispatcher.deliverPending();
+    row = await prisma.webhookDelivery.findUniqueOrThrow({ where: { id: 'retry-policy-row' } });
+    expect(row.attempts).toBe(2);
+    expect(row.nextAttemptAt).toEqual(new Date(now.getTime() + 2_000));
+
+    // The third failure reaches maxAttempts and abandons the delivery.
+    await prisma.webhookDelivery.update({
+      where: { id: 'retry-policy-row' },
+      data: { nextAttemptAt: now },
+    });
+    await dispatcher.deliverPending();
+    row = await prisma.webhookDelivery.findUniqueOrThrow({ where: { id: 'retry-policy-row' } });
+    expect(row.attempts).toBe(3);
+    expect(row.abandonedAt).not.toBeNull();
   });
 });

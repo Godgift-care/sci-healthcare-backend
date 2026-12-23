@@ -22,7 +22,20 @@ import {
 } from './metrics.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
 import { signWebhook } from './webhook-signature.js';
+import {
+  DEFAULT_WEBHOOK_BACKOFF_STRATEGY,
+  DEFAULT_WEBHOOK_BASE_BACKOFF_MS,
+  DEFAULT_WEBHOOK_MAX_ATTEMPTS,
+  DEFAULT_WEBHOOK_MAX_BACKOFF_MS,
+  DEFAULT_WEBHOOK_RETRY,
+  retryDelayMs,
+  type WebhookBackoffStrategy,
+  type WebhookRetryPolicy,
+} from './webhook-retry.js';
 import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
+
+export type { WebhookBackoffStrategy, WebhookRetryPolicy } from './webhook-retry.js';
+export { retryDelayMs } from './webhook-retry.js';
 
 // Re-exported so callers and tests can reach the signer through the webhooks
 // barrel, the way they did before it moved into its own module.
@@ -61,11 +74,13 @@ export const WEBHOOK_DELIVERY_ID_HEADER = 'x-sci-delivery';
 export const WEBHOOK_ATTEMPT_HEADER = 'x-sci-attempt';
 
 /** Give up after this many failed attempts. */
-export const WEBHOOK_MAX_ATTEMPTS = 6;
+export const WEBHOOK_MAX_ATTEMPTS = DEFAULT_WEBHOOK_MAX_ATTEMPTS;
 /** First retry delay; doubles per attempt. */
-export const WEBHOOK_BASE_BACKOFF_MS = 5_000;
+export const WEBHOOK_BASE_BACKOFF_MS = DEFAULT_WEBHOOK_BASE_BACKOFF_MS;
 /** Ceiling on the retry delay. */
-export const WEBHOOK_MAX_BACKOFF_MS = 10 * 60_000;
+export const WEBHOOK_MAX_BACKOFF_MS = DEFAULT_WEBHOOK_MAX_BACKOFF_MS;
+/** Default strategy for endpoints that do not configure one. */
+export const WEBHOOK_BACKOFF_STRATEGY = DEFAULT_WEBHOOK_BACKOFF_STRATEGY;
 /** How often the delivery loop looks for due rows. */
 export const WEBHOOK_DELIVERY_INTERVAL_MS = 5_000;
 
@@ -243,14 +258,18 @@ export async function enqueueWebhook(
   });
 }
 
-/** Exponential backoff in milliseconds for the given attempt count. */
+/** Backoff in milliseconds for the given attempt count. Defaults to exponential. */
 export function backoffMs(
   attempt: number,
   base = WEBHOOK_BASE_BACKOFF_MS,
   max = WEBHOOK_MAX_BACKOFF_MS,
+  strategy: WebhookBackoffStrategy = WEBHOOK_BACKOFF_STRATEGY,
 ): number {
-  const exponent = Math.max(0, attempt - 1);
-  return Math.min(base * 2 ** exponent, max);
+  if (strategy === 'exponential') {
+    const exponent = Math.max(0, attempt - 1);
+    return Math.min(base * 2 ** exponent, max);
+  }
+  return retryDelayMs(attempt, { strategy, baseMs: base, maxMs: max });
 }
 
 /**
@@ -484,6 +503,8 @@ export type WebhookDispatcherOptions = {
   maxAttempts?: number;
   baseBackoffMs?: number;
   maxBackoffMs?: number;
+  /** Default backoff strategy when the endpoint does not set one (#443). */
+  backoffStrategy?: WebhookBackoffStrategy;
   batchSize?: number;
   now?: () => Date;
   /** Allow loopback/private destinations; defaults to WEBHOOK_ALLOW_PRIVATE. */
@@ -513,6 +534,7 @@ export class WebhookDispatcher {
   private readonly maxAttempts: number;
   private readonly baseBackoffMs: number;
   private readonly maxBackoffMs: number;
+  private readonly defaultRetry: WebhookRetryPolicy;
   private readonly batchSize: number;
   private readonly now: () => Date;
   private readonly allowPrivate: boolean;
@@ -539,6 +561,7 @@ export class WebhookDispatcher {
           secrets: this.secrets,
           events: configured?.events ?? null,
           provider: configured?.provider ?? null,
+          ...(configured?.retry ? { retry: configured.retry } : {}),
         };
       });
     }
@@ -548,6 +571,12 @@ export class WebhookDispatcher {
     this.maxAttempts = opts.maxAttempts ?? WEBHOOK_MAX_ATTEMPTS;
     this.baseBackoffMs = opts.baseBackoffMs ?? WEBHOOK_BASE_BACKOFF_MS;
     this.maxBackoffMs = opts.maxBackoffMs ?? WEBHOOK_MAX_BACKOFF_MS;
+    this.defaultRetry = {
+      maxAttempts: this.maxAttempts,
+      strategy: opts.backoffStrategy ?? DEFAULT_WEBHOOK_RETRY.strategy,
+      baseMs: this.baseBackoffMs,
+      maxMs: this.maxBackoffMs,
+    };
     this.batchSize = opts.batchSize ?? 50;
     this.now = opts.now ?? (() => new Date());
     this.allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
@@ -566,6 +595,12 @@ export class WebhookDispatcher {
   private secretsFor(url: string): readonly string[] {
     const endpoint = this.endpoints.find((candidate) => candidate.url === url);
     return endpoint !== undefined && endpoint.secrets.length > 0 ? endpoint.secrets : this.secrets;
+  }
+
+  /** Retry policy for one endpoint; the subscription's policy wins over defaults. */
+  retryPolicyFor(url: string): WebhookRetryPolicy {
+    const endpoint = this.endpoints.find((candidate) => candidate.url === url);
+    return endpoint?.retry ?? this.defaultRetry;
   }
 
   start(): void {
@@ -766,7 +801,8 @@ export class WebhookDispatcher {
       webhookDeliveriesTotal.inc({ endpoint, outcome });
     }
 
-    const abandoned = !retryable || attempts >= this.maxAttempts;
+    const policy = this.retryPolicyFor(row.url);
+    const abandoned = !retryable || attempts >= policy.maxAttempts;
     await prisma.webhookDelivery.update({
       where: { id: row.id },
       data: {
@@ -775,9 +811,7 @@ export class WebhookDispatcher {
         ...(abandoned
           ? { abandonedAt: this.now() }
           : {
-              nextAttemptAt: new Date(
-                this.now().getTime() + backoffMs(attempts, this.baseBackoffMs, this.maxBackoffMs),
-              ),
+              nextAttemptAt: new Date(this.now().getTime() + retryDelayMs(attempts, policy)),
             }),
       },
     });
@@ -789,6 +823,7 @@ export class WebhookDispatcher {
         attempts,
         error,
         abandoned,
+        retryPolicy: policy,
       },
       'webhook delivery failed',
     );

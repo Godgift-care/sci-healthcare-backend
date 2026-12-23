@@ -258,6 +258,49 @@ describe('WEBHOOK_ENDPOINTS parsing (#263)', () => {
     }
   });
 
+  it('parses per-subscription retry count and backoff strategy (#443)', () => {
+    const endpoints = parse(
+      JSON.stringify([
+        {
+          url: 'https://linear.example/hooks',
+          maxAttempts: 3,
+          backoff: { strategy: 'linear', baseMs: 1_000, maxMs: 5_000 },
+        },
+        {
+          url: 'https://fixed.example/hooks',
+          retryCount: 4,
+          backoffStrategy: 'fixed',
+          baseMs: 2_000,
+        },
+        { url: 'https://default.example/hooks' },
+      ]),
+    );
+
+    expect(endpoints[0]?.retry).toEqual({
+      maxAttempts: 3,
+      strategy: 'linear',
+      baseMs: 1_000,
+      maxMs: 5_000,
+    });
+    expect(endpoints[1]?.retry).toEqual({
+      maxAttempts: 4,
+      strategy: 'fixed',
+      baseMs: 2_000,
+      maxMs: 600_000,
+    });
+    expect(endpoints[2]?.retry).toBeUndefined();
+  });
+
+  it('rejects an invalid retry policy', () => {
+    expect(() => parse(JSON.stringify([{ url: 'https://x.example', maxAttempts: 0 }]))).toThrow();
+    expect(() =>
+      parse(JSON.stringify([{ url: 'https://x.example', backoff: { strategy: 'random' } }])),
+    ).toThrow();
+    expect(() =>
+      parse(JSON.stringify([{ url: 'https://x.example', baseMs: 5_000, maxMs: 1_000 }])),
+    ).toThrow(/maxMs/);
+  });
+
   it('lets WEBHOOK_ENDPOINTS replace the flat URL list', () => {
     const result = schema.safeParse({
       ...validBaseEnv,

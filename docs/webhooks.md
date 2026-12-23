@@ -76,6 +76,42 @@ cap only matters for callers that raise `WEBHOOK_MAX_ATTEMPTS`. A permanent
 response (any 4xx other than 408 and 429) skips the remaining attempts and
 abandons the row on the spot: a 404 will not become a 204 by waiting.
 
+## Per-subscription retry policy
+
+`WEBHOOK_ENDPOINTS` can override the retry count and backoff strategy for each
+subscription independently (#443). The optional `maxAttempts` field sets the
+total number of attempts before a delivery is abandoned, and the `backoff`
+object (or its flat aliases `backoffStrategy`, `baseMs`, `maxMs`) chooses the
+strategy:
+
+- `exponential` (default): `baseMs * 2^(attempt-1)`, capped at `maxMs`.
+- `linear`: `baseMs * attempt`, capped at `maxMs`.
+- `fixed`: `baseMs` for every retry, capped at `maxMs`.
+
+```json
+[
+  {
+    "url": "https://clinic-a.example/hooks",
+    "secret": "a-long-random-string",
+    "maxAttempts": 3,
+    "backoff": { "strategy": "linear", "baseMs": 10000, "maxMs": 60000 }
+  },
+  {
+    "url": "https://clinic-b.example/hooks",
+    "secret": "another-long-random-string",
+    "retryCount": 5,
+    "backoffStrategy": "fixed",
+    "baseMs": 30000
+  }
+]
+```
+
+The defaults stay `WEBHOOK_MAX_ATTEMPTS = 6`, `baseMs = 5000` and
+`maxMs = 600000` with the exponential strategy. A permanent 4xx (other than
+408 and 429) still abandons the delivery immediately regardless of the retry
+policy. Invalid values fail startup with the endpoint index named, and
+`maxMs` must be at least `baseMs`.
+
 ## Endpoint circuit breaker
 
 Numbers from `src/lib/webhooks.ts`: `WEBHOOK_BREAKER_FAILURE_THRESHOLD = 5`
