@@ -207,7 +207,6 @@ describe('#220 operational gauges', () => {
   });
 });
 
-
 describe('indexer retention gap alert (#219)', () => {
   let originalState: Awaited<ReturnType<typeof prisma.indexerState.findUnique>> = null;
 
