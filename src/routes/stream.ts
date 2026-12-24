@@ -9,8 +9,10 @@ import {
   acquireStreamSlot,
   releaseStreamSlot,
   subscribeVoucherSignals,
+  VOUCHER_EVENT_STATUS,
   type VoucherSignal,
 } from '../lib/event-bus.js';
+import { apiVersionFromPath } from '../lib/api-version.js';
 import { ApiError } from '../lib/errors.js';
 import { accountAddress } from '../lib/stellar-address.js';
 
@@ -23,14 +25,7 @@ import { accountAddress } from '../lib/stellar-address.js';
 const REPLAY_LIMIT = 500;
 
 /** The status each replayable event leaves the voucher in. */
-const REPLAY_STATUS: Readonly<Record<string, string>> = {
-  voucher_created: 'Funded',
-  voucher_claimed: 'Claimed',
-  voucher_attested: 'Attested',
-  voucher_disputed: 'Disputed',
-  voucher_settled: 'Settled',
-  voucher_refunded: 'Refunded',
-};
+const REPLAY_STATUS = VOUCHER_EVENT_STATUS;
 
 /** One SSE frame carrying a signal, with the contract event id to resume from. */
 function signalFrame(signal: VoucherSignal): string {
@@ -229,12 +224,18 @@ export function streamRoutes(app: FastifyInstance): void {
       const res = reply.raw;
       open.add(res);
 
-      // Hijacking also skips the legacy scope's `onSend` hook, so the
-      // unversioned alias has to mark itself as deprecated here like every
-      // other response on it does. Control characters are stripped before the
-      // URL is echoed into a header, as in `app.ts`.
+      // Hijacking also skips every scope's `onSend` hook, so the version and
+      // (for the unversioned alias) deprecation marking has to be carried
+      // here like every other response on those scopes does. Control
+      // characters are stripped before the URL is echoed into a header, as
+      // in `app.ts`. A `/v2` stream is a supported version, not an alias, so
+      // it carries its version and no deprecation.
       const aliasHeaders: Record<string, string> = {};
-      if (!req.url.startsWith('/v1/')) {
+      const version = apiVersionFromPath(req.url);
+      if (version !== null) {
+        aliasHeaders['x-api-version'] = String(version);
+      }
+      if (version === null) {
         const target = req.url.replace(/[\r\n]/g, '');
         aliasHeaders['deprecation'] = 'true';
         aliasHeaders['link'] = `</v1${target}>; rel="successor-version"`;

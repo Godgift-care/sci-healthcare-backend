@@ -54,7 +54,7 @@ beforeAll(async () => {
     Object.entries(pathItem).map(([method, operation]) => ({
       method: method.toUpperCase(),
       url,
-      key: `${method.toUpperCase()} ${url.startsWith('/v1') ? url.slice(3) : url}`,
+      key: `${method.toUpperCase()} ${url.replace(/^\/v[12](?=\/|$)/, '') || '/'}`,
       responses: operation.responses ?? {},
     })),
   );
@@ -182,9 +182,13 @@ describe('error responses for every route (#296)', () => {
       }
     }
     expect(wrong).toEqual([]);
+    // Three mounts answer each route — `/v1`, the legacy alias and `/v2`
+    // (#431) — so each route-declared error appears three times.
     expect(routeDeclared.sort()).toEqual([
       'GET /providers/{address}/services 404',
       'GET /providers/{address}/services 404',
+      'GET /providers/{address}/services 404',
+      'GET /providers/{address}/stats 404',
       'GET /providers/{address}/stats 404',
       'GET /providers/{address}/stats 404',
     ]);
