@@ -201,7 +201,6 @@ const providerStatsResponse = z.object({
 
 const providerStatsResponses = {
   200: providerStatsResponse,
-  404: z.object({ error: z.literal('provider_not_found') }),
 };
 
 const onboardingParams = z.object({ address: accountAddress });
@@ -552,7 +551,6 @@ export function providerRoutes(app: FastifyInstance): void {
           '`desc`. Equal prices always order by code ascending.',
         response: {
           200: clinicServicesResponse,
-          404: z.object({ error: z.literal('provider_not_found') }),
         },
       },
     },

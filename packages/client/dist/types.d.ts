@@ -444,19 +444,32 @@ export type ApiErrorDetail = {
  * the spec ever documents a code that is missing here, which is what keeps
  * the two in step.
  */
-export declare const API_ERROR_CODES: readonly ["bad_request", "invalid_query", "invalid_cursor", "invalid_code", "invalid_limit", "filter_required", "provider_not_found", "service_not_found", "voucher_not_found", "receipt_not_found", "attester_not_found", "route_not_found", "method_not_allowed", "rate_limited", "database_unavailable", "internal_error", "stream_full"];
+export declare const API_ERROR_CODES: readonly ["bad_request", "invalid_query", "invalid_cursor", "invalid_code", "invalid_limit", "unknown_fields", "filter_required", "provider_not_found", "service_not_found", "voucher_not_found", "receipt_not_found", "attester_not_found", "sponsor_not_found", "route_not_found", "method_not_allowed", "rate_limited", "database_unavailable", "maintenance_mode", "internal_error", "stream_full"];
 /** One of the documented `error` codes; see `API_ERROR_CODES`. */
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 /**
- * The one body every route answers a failure with.
+ * The one body every route answers a failure with: an RFC 9457 problem, sent
+ * as `application/problem+json`.
  *
- * `error` is the stable, never-localised code to switch on; `message` is
- * written for a human and follows the request `Accept-Language`, so it is
- * subject to change and is missing on the routes that answer a lookup failure
- * directly; `details` (or `issues`, on two routes) names the offending
- * parameter when the refusal has that information.
+ * `error` is the stable, never-localised code to switch on. `detail` (and
+ * `message`, the same text under its older name) is written for a human and
+ * follows the request `Accept-Language`, so it is subject to change. `details`
+ * names the offending parameters when the refusal has that information.
+ *
+ * Everything but `error` is optional here because a server older than this
+ * client may not send it.
  */
 export type ApiErrorEnvelope = {
+    /** Identifies the kind of problem and links to its documentation. */
+    type?: string;
+    /** The kind of problem in English, the same for every occurrence. */
+    title?: string;
+    /** The HTTP status code, repeated in the body. */
+    status?: number;
+    /** What went wrong this time, in the request's language. */
+    detail?: string;
+    /** The path that was refused, without its query string. */
+    instance?: string;
     error: string;
     message?: string;
     details?: unknown;

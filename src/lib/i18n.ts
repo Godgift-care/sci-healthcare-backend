@@ -1,9 +1,9 @@
 /**
  * Localised error messages, keyed by error code (#157).
  *
- * Every response body keeps the same `{ error, message, details? }` envelope
- * and the same machine-readable `error` code; only the human-readable
- * `message` changes with the request's `Accept-Language`. The app is being
+ * Every error body keeps the same shape (see `ProblemDetails`) and the same
+ * machine-readable `error` code; only the human-readable `detail` and
+ * `message` change with the request's `Accept-Language`. The app is being
  * translated into French and Swahili, and users see API errors through the
  * app, so the message they read should be in their language.
  *
