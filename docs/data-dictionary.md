@@ -1,6 +1,6 @@
 # Data dictionary
 
-Every table the indexer writes, every column in it, and where the value
+Every table in the database, every column in it, and where the value
 comes from. The schema in `prisma/schema.prisma` is the source of truth;
 this file is the readable translation of it.
 
@@ -281,6 +281,45 @@ visible.
 `npm run indexer:reconcile` and `npm run indexer:retry-failed` are the
 remediation commands.
 
+## `ContractUpgrade`
+
+A sign that a monitored contract was upgraded in place (#483). Written by the
+indexer in the same transaction as the event that revealed it, and closed by
+the contract-upgrade migration that runs on the first poll of every process
+(`src/stellar/upgrades.ts`). `indexer_contract_upgrades_pending` counts the
+open rows.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `String` | No | id of the event that revealed the upgrade | Primary key; a replayed range cannot record it twice |
+| `contractId` | `String` | No | event contract id | |
+| `contract` | `String` | No | contract role | `registry`, `voucher`, `receipt`, `faucet` or `sponsor` |
+| `kind` | `String` | No | how it was detected | `upgrade_event` (the contract announced it) or `new_event_type` (an event name with no handler arrived) |
+| `eventName` | `String?` | Yes | the unhandled event name | Set for `new_event_type` only; one row per name per contract |
+| `wasmHash` | `String?` | Yes | upgrade event's `new_wasm_hash` / `wasm_hash` field, hex | Set for `upgrade_event` when the event carries it |
+| `ledger` | `Int` | No | event ledger | |
+| `txHash` | `String` | No | event transaction hash | |
+| `status` | `String` | No | database default `pending` | `migrated` once the read model has caught up |
+| `detectedAt` | `DateTime` | No | database default `now()` | Ingest time, not ledger time |
+| `migratedAt` | `DateTime?` | Yes | the migration | |
+| `replayedEvents` | `Int` | No | database default `0` | Held events the migration replayed |
+
+## `UnhandledEvent`
+
+An event from a monitored contract whose name this build had no handler for
+(#483), held so a build that does can replay it instead of the event being
+dropped behind the cursor.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `String` | No | on-chain event id | Primary key |
+| `contractId` | `String` | No | event contract id | |
+| `name` | `String` | No | event name | |
+| `ledger` | `Int` | No | event ledger | Replay runs in ledger order |
+| `raw` | `String` | No | raw RPC event (topics and value as base64 XDR) | Re-decoded by the build that knows the event's topic names |
+| `firstSeen` | `DateTime` | No | database default `now()` | |
+| `replayedAt` | `DateTime?` | Yes | the contract-upgrade migration | Null while the event is still waiting for a handler |
+
 ## `IndexerState`
 
 Single-row table (`id = 1`) tracking how far the indexer has replayed the
@@ -457,3 +496,19 @@ not data.
 zero, so a gap in this table is not a gap in the API's output. It can aggregate
 these rows by day, ISO week (Monday start, UTC) or calendar month, and
 `fill=false` returns only periods that have at least one row.
+
+## `FeatureFlag`
+
+Operator-controlled rollout switches for new API features. Rows are written
+by an operator, not by the indexer, and are not part of the on-chain read
+model. A missing row means the feature is off. See
+[feature flags](feature-flags.md) for how a route uses one.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `key` | `String` | No | operator | Primary key; the identifier passed to `config.featureFlag` or `request.featureFlags.isEnabled(...)` |
+| `enabled` | `Boolean` | No | operator | Master switch; `false` disables the feature even at 100 percent |
+| `rolloutPercentage` | `Int` | No | operator | Percentage of rollout subjects (0-100) that see the feature; values outside the range are clamped |
+| `description` | `String?` | Yes | operator | Optional note for operators |
+| `createdAt` | `DateTime` | No | database default `now()` | When the row was created |
+| `updatedAt` | `DateTime` | No | Prisma `@updatedAt` | When the flag was last changed |

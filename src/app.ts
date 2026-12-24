@@ -30,7 +30,8 @@ import {
   NO_STORE,
 } from './lib/cache.js';
 import { errorEnvelope, MAINTENANCE_RETRY_AFTER_SECONDS } from './lib/errors.js';
-import { errorMessage, negotiateLanguage } from './lib/i18n.js';
+import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
+import { errorMessage, languageHeaders, negotiateLanguage } from './lib/i18n.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
@@ -226,6 +227,7 @@ export async function buildApp(
         .code(503)
         .header('retry-after', seconds)
         .header('cache-control', NO_STORE)
+        .headers(languageHeaders(language, reply.getHeader('vary')))
         .send({
           error: 'maintenance_mode',
           message: errorMessage(
@@ -255,6 +257,9 @@ export async function buildApp(
     req.apiKeyId = apiKeyIdForHeader(req.headers['x-api-key'], configuredApiKeys);
     done();
   });
+  // Context attaches onRequest after the API-key hook; the gate itself runs in
+  // preValidation, after the rate limiter.
+  registerFeatureFlagMiddleware(app);
 
   await app.register(swagger, {
     openapi: {
@@ -294,7 +299,22 @@ export async function buildApp(
   });
 
   await app.register(compress);
-  await app.register(helmet, { contentSecurityPolicy: false });
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        fontSrc: ["'self'", 'https:', 'data:'],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        imgSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        upgradeInsecureRequests: [],
+      },
+    },
+  });
   await app.register(rateLimit, {
     ...DEFAULT_RATE_LIMIT,
     enableDraftSpec: true,
@@ -354,6 +374,10 @@ export async function buildApp(
     // A database outage answers Retry-After with its 503 (#133); every other
     // error has none, so this is normally an empty loop.
     for (const [name, value] of Object.entries(headers ?? {})) reply.header(name, value);
+    // `errorEnvelope` negotiated the same header, so the body's message is in
+    // this language, whichever path produced it (#481).
+    const language = negotiateLanguage(req.headers['accept-language']);
+    reply.headers(languageHeaders(language, reply.getHeader('vary')));
     reply.code(statusCode).send(body);
   });
 
@@ -366,6 +390,7 @@ export async function buildApp(
   app.setNotFoundHandler((req, reply) => {
     const language = negotiateLanguage(req.headers['accept-language']);
     const path = req.url.split('?')[0]!.split('#')[0]!;
+    reply.headers(languageHeaders(language, reply.getHeader('vary')));
 
     // A known path called with a verb it does not serve is 405, not 404: the
     // endpoint exists, the method does not. `Allow` says which ones do.
