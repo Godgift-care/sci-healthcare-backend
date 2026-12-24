@@ -6,6 +6,7 @@ import { compareBaseUnits, fromBaseUnits, isBaseUnitAmount } from '../lib/amount
 import { lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { countParam } from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
+import { applyFields, parseFields } from '../lib/fields.js';
 import {
   serviceKey,
   serviceLabels,
@@ -52,6 +53,7 @@ const catalogueQuery = z
     sort: z.enum(CATALOGUE_SORTS).default('code'),
     order: z.enum(['asc', 'desc']).default('asc'),
     count: countParam,
+    fields: z.string().max(512).optional(),
   })
   .refine(
     (query) =>
@@ -60,6 +62,16 @@ const catalogueQuery = z
       BigInt(query.minPrice) <= BigInt(query.maxPrice),
     { message: 'minPrice must not exceed maxPrice', path: ['minPrice'] },
   );
+
+/** Top-level keys the service catalogue emits: the allow-list for `?fields=`. */
+const SERVICES_FIELDS = [
+  'code',
+  'label',
+  'providerAddress',
+  'price',
+  'upcomingPrice',
+  'upcomingFrom',
+] as const;
 
 type CatalogueEntry = {
   code: number;
@@ -172,7 +184,7 @@ export function serviceRoutes(app: FastifyInstance): void {
       if (!parsed.success) {
         throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
       }
-      const { q, minPrice, maxPrice, sort, order, count } = parsed.data;
+      const { q, minPrice, maxPrice, sort, order, fields, count } = parsed.data;
 
       const rows = await prisma.service.findMany({
         where: { active: true, provider: { status: 'Active' } },
@@ -223,9 +235,11 @@ export function serviceRoutes(app: FastifyInstance): void {
         .filter((entry) => matchesSearch(entry, q) && inPriceRange(entry, minPrice, maxPrice))
         .sort((a, b) => compareEntries(a, b, sort, order));
 
-      // #247: the catalogue is one page today, but its size is still only
-      // reported when the caller asks, matching the cursor list routes.
-      return { ...(count ? { total: services.length } : {}), services };
+      const fieldSet = parseFields(fields, SERVICES_FIELDS, 'GET /services');
+      const project = <T extends Record<string, unknown>>(rows: T[]): Partial<T>[] =>
+        fieldSet ? rows.map((r) => applyFields(r, fieldSet)) : rows;
+
+      return { ...(count ? { total: project(services).length } : {}), services: project(services) };
     },
   );
 
