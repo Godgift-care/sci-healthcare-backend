@@ -45,6 +45,7 @@ import { openapiDocsTransform } from './lib/openapi.js';
 import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
 import { attesterRoutes } from './routes/attesters.js';
+import { disputeRoutes } from './routes/disputes.js';
 import { feedRoutes } from './routes/feed.js';
 import { governanceRoutes } from './routes/governance.js';
 import { healthRoutes } from './routes/health.js';
@@ -183,6 +184,7 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
   await scope.register(providerRoutes);
   await scope.register(serviceRoutes);
   await scope.register(voucherRoutes);
+  await scope.register(disputeRoutes);
   await scope.register(transactionRoutes);
   await scope.register(receiptRoutes);
   await scope.register(feedRoutes);

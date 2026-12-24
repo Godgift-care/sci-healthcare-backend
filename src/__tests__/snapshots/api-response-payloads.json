@@ -238,6 +238,60 @@
       ]
     }
   },
+  "GET /v1/disputes/{id}/timeline": {
+    "request": "/v1/disputes/5/timeline",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "disputeId": "5",
+      "status": "Resolved",
+      "reason": 2,
+      "outcome": "Provider",
+      "resolvedAt": "2026-10-14T16:00:00.000Z",
+      "resolvedBy": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "total": 3,
+      "events": [
+        {
+          "id": "ce-5",
+          "contract": "voucher",
+          "name": "voucher_attested",
+          "ledger": 40,
+          "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+          "closedAt": "2026-10-14T06:00:00.000Z",
+          "data": {
+            "voucher_id": "5",
+            "attester": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "id": "ce-6",
+          "contract": "voucher",
+          "name": "voucher_disputed",
+          "ledger": 42,
+          "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+          "closedAt": "2026-10-14T11:00:00.000Z",
+          "data": {
+            "voucher_id": "5",
+            "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+            "reason_code": 2
+          }
+        },
+        {
+          "id": "ce-7",
+          "contract": "voucher",
+          "name": "dispute_resolved",
+          "ledger": 44,
+          "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+          "closedAt": "2026-10-14T16:00:00.000Z",
+          "data": {
+            "voucher_id": "5",
+            "admin": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "refunded_funder": false
+          }
+        }
+      ]
+    }
+  },
   "GET /v1/feed.xml": {
     "request": "/v1/feed.xml",
     "status": 200,

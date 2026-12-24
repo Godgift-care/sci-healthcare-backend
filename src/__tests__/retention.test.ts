@@ -1,7 +1,13 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { prisma } from '../db.js';
-import { pruneContractEvents, purgeExpiredOperationalData } from '../lib/retention.js';
+import { MAX_EVENT_RETENTION_DAYS } from '../env.js';
+import {
+  archiveContractEvents,
+  pruneContractEvents,
+  purgeExpiredOperationalData,
+} from '../lib/retention.js';
 import { recordFailure, retryFailed } from '../stellar/failed.js';
 
 describe('Operational data retention (#142)', () => {
@@ -249,6 +255,7 @@ describe('ContractEvent pruning (#275)', () => {
 
   beforeEach(async () => {
     await prisma.contractEvent.deleteMany({ where: ids('ret275-') });
+    await prisma.contractEventArchive.deleteMany({ where: ids('ret275-') });
     await prisma.voucher.deleteMany({ where: { providerAddress: PROVIDER } });
     await prisma.provider.upsert({
       where: { address: PROVIDER },
@@ -279,12 +286,17 @@ describe('ContractEvent pruning (#275)', () => {
 
   afterAll(async () => {
     await prisma.contractEvent.deleteMany({ where: ids('ret275-') });
+    await prisma.contractEventArchive.deleteMany({ where: ids('ret275-') });
     await prisma.voucher.deleteMany({ where: { providerAddress: PROVIDER } });
     await prisma.provider.deleteMany({ where: { address: PROVIDER } });
   });
 
   const remaining = async () =>
     (await prisma.contractEvent.findMany({ where: ids('ret275-'), select: { id: true } }))
+      .map((e) => e.id.replace('ret275-', ''))
+      .sort();
+  const archived = async () =>
+    (await prisma.contractEventArchive.findMany({ where: ids('ret275-'), select: { id: true } }))
       .map((e) => e.id.replace('ret275-', ''))
       .sort();
 
@@ -297,6 +309,7 @@ describe('ContractEvent pruning (#275)', () => {
       expect(res).toEqual({ enabled: false, deleted: 0, batches: 0, cutoff: null });
     }
     expect(await remaining()).toHaveLength(7);
+    expect(await archived()).toEqual([]);
   });
 
   it('prunes old events of final vouchers only, keeping open-voucher history', async () => {
@@ -304,6 +317,12 @@ describe('ContractEvent pruning (#275)', () => {
     expect(res.enabled).toBe(true);
     expect(res.deleted).toBe(4);
     expect(await remaining()).toEqual(['open-old', 'orphan-old', 'settled-recent']);
+    expect(await archived()).toEqual([
+      'none-old',
+      'refunded-old',
+      'settled-old-1',
+      'settled-old-2',
+    ]);
   });
 
   it('works in bounded batches and gives the same result', async () => {
@@ -311,9 +330,244 @@ describe('ContractEvent pruning (#275)', () => {
     expect(res.deleted).toBe(4);
     expect(res.batches).toBeGreaterThan(1);
     expect(await remaining()).toEqual(['open-old', 'orphan-old', 'settled-recent']);
+    expect(await archived()).toHaveLength(4);
     // A second run has nothing left to do.
     expect((await pruneContractEvents({ retentionDays: 30, now: NOW, batchSize: 2 })).deleted).toBe(
       0,
     );
+    expect(await archived()).toHaveLength(4);
+  });
+});
+
+describe('ContractEvent archival (#457)', () => {
+  const PROVIDER = 'GRETENTIONARCHIVE0000000000000000000000000000000000000';
+  const NOW = new Date('2026-06-01T00:00:00.000Z');
+  const DAY = 24 * 60 * 60 * 1000;
+  const prefix = 'ret457-';
+  const ids = () => ({ id: { startsWith: prefix } });
+
+  function event(id: string, closedAt: Date, voucherId: string | null, ledger = 1) {
+    return {
+      id: `${prefix}${id}`,
+      contractId: 'CARCHIVE',
+      contract: voucherId === null ? 'registry' : 'voucher',
+      name: voucherId === null ? 'provider_registered' : 'voucher_settled',
+      ledger,
+      txHash: `tx-${id}`,
+      closedAt,
+      voucherId,
+      data: JSON.stringify({ event: id, ledger }),
+    };
+  }
+
+  async function voucher(id: string, status: string) {
+    await prisma.voucher.create({
+      data: {
+        id: `${prefix}${id}`,
+        funder: 'GF',
+        beneficiaryRef: 'r'.repeat(64),
+        providerAddress: PROVIDER,
+        serviceCode: 1,
+        amount: '100',
+        status,
+        createdAt: new Date(NOW.getTime() - 100 * DAY),
+        expiresAt: NOW,
+      },
+    });
+  }
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    await prisma.contractEvent.deleteMany({ where: ids() });
+    await prisma.contractEventArchive.deleteMany({ where: ids() });
+    await prisma.voucher.deleteMany({ where: { providerAddress: PROVIDER } });
+    await prisma.provider.upsert({
+      where: { address: PROVIDER },
+      create: {
+        address: PROVIDER,
+        name: 'Archive Clinic',
+        country: 'NG',
+        status: 'Active',
+        registeredAt: new Date(NOW.getTime() - 100 * DAY),
+      },
+      update: {},
+    });
+    await voucher('final', 'Settled');
+    await voucher('open', 'Claimed');
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await prisma.contractEvent.deleteMany({ where: ids() });
+    await prisma.contractEventArchive.deleteMany({ where: ids() });
+    await prisma.voucher.deleteMany({ where: { providerAddress: PROVIDER } });
+    await prisma.provider.deleteMany({ where: { address: PROVIDER } });
+  });
+
+  const hotIds = async () =>
+    (await prisma.contractEvent.findMany({ where: ids(), select: { id: true } }))
+      .map((e) => e.id.slice(prefix.length))
+      .sort();
+  const coldIds = async () =>
+    (await prisma.contractEventArchive.findMany({ where: ids(), select: { id: true } }))
+      .map((e) => e.id.slice(prefix.length))
+      .sort();
+
+  /** A client whose atomic archive transaction fails at one step. */
+  function failingClient(step: 'copy' | 'delete'): PrismaClient {
+    const decorate = (tx: Prisma.TransactionClient): Prisma.TransactionClient => {
+      if (step === 'copy') {
+        const archive = tx.contractEventArchive;
+        return Object.assign(Object.create(tx) as Prisma.TransactionClient, {
+          contractEventArchive: Object.assign(Object.create(archive) as typeof archive, {
+            findMany: archive.findMany.bind(archive),
+            createMany: async () => {
+              throw new Error('archive write failed');
+            },
+          }),
+        });
+      }
+      const events = tx.contractEvent;
+      return Object.assign(Object.create(tx) as Prisma.TransactionClient, {
+        contractEvent: Object.assign(Object.create(events) as typeof events, {
+          deleteMany: async () => {
+            throw new Error('hot delete failed');
+          },
+        }),
+      });
+    };
+    return {
+      contractEvent: prisma.contractEvent,
+      contractEventArchive: prisma.contractEventArchive,
+      voucher: prisma.voucher,
+      $transaction: (fn: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: unknown) =>
+        prisma.$transaction(async (tx) => fn(decorate(tx)), options as never),
+    } as unknown as PrismaClient;
+  }
+
+  it('validates the configured window and treats non-positive values as disabled', async () => {
+    expect(MAX_EVENT_RETENTION_DAYS).toBe(365);
+    for (const days of [undefined, 0, -1, Number.NaN]) {
+      const res = await archiveContractEvents({
+        now: NOW,
+        ...(days === undefined ? {} : { retentionDays: days }),
+      });
+      expect(res).toEqual({ enabled: false, archived: 0, deleted: 0, batches: 0, cutoff: null });
+    }
+    await expect(
+      archiveContractEvents({ retentionDays: MAX_EVENT_RETENTION_DAYS + 1, now: NOW }),
+    ).rejects.toThrow(RangeError);
+    await expect(archiveContractEvents({ retentionDays: 1.5, now: NOW })).rejects.toThrow(
+      RangeError,
+    );
+    expect(await hotIds()).toEqual([]);
+    expect(await coldIds()).toEqual([]);
+  });
+
+  it('archives older eligible events with all their fields, leaving recent and open-voucher rows hot', async () => {
+    const old = new Date(NOW.getTime() - 10 * DAY);
+    const boundary = new Date(NOW.getTime() - 7 * DAY); // exactly N days old: not eligible
+    const recent = new Date(NOW.getTime() - 6 * DAY);
+    const original = event('old-final', old, `${prefix}final`, 42);
+    await prisma.contractEvent.createMany({
+      data: [
+        original,
+        event('old-none', old, null, 43),
+        event('old-open', old, `${prefix}open`, 44),
+        event('boundary-final', boundary, `${prefix}final`, 45),
+        event('recent-final', recent, `${prefix}final`, 46),
+      ],
+    });
+
+    const res = await archiveContractEvents({ retentionDays: 7, now: NOW });
+    expect(res.enabled).toBe(true);
+    expect(res.archived).toBe(2);
+    expect(res.deleted).toBe(2);
+    expect(res.cutoff).toEqual(boundary);
+    expect(await hotIds()).toEqual(['boundary-final', 'old-open', 'recent-final']);
+    expect(await coldIds()).toEqual(['old-final', 'old-none']);
+
+    const copy = await prisma.contractEventArchive.findUniqueOrThrow({
+      where: { id: original.id },
+    });
+    expect(copy).toEqual({ ...original, closedAt: old });
+  });
+
+  it('handles empty tables and runs with no eligible rows without touching anything', async () => {
+    const empty = await archiveContractEvents({ retentionDays: 30, now: NOW });
+    expect(empty).toEqual({
+      enabled: true,
+      archived: 0,
+      deleted: 0,
+      batches: 0,
+      cutoff: new Date(NOW.getTime() - 30 * DAY),
+    });
+
+    const old = new Date(NOW.getTime() - 40 * DAY);
+    await prisma.contractEvent.createMany({
+      data: [
+        event('recent-only', NOW, `${prefix}final`),
+        event('open-only', old, `${prefix}open`),
+        event('orphan-only', old, `${prefix}missing-voucher`),
+      ],
+    });
+    const none = await archiveContractEvents({ retentionDays: 30, now: NOW });
+    expect(none).toMatchObject({ enabled: true, archived: 0, deleted: 0, batches: 1 });
+    expect(await hotIds()).toEqual(['open-only', 'orphan-only', 'recent-only']);
+    expect(await coldIds()).toEqual([]);
+  });
+
+  it('is idempotent across repeated runs and with pre-existing archive copies', async () => {
+    const old = new Date(NOW.getTime() - 40 * DAY);
+    const original = event('duplicate', old, `${prefix}final`, 7);
+    await prisma.contractEvent.create({ data: original });
+    await prisma.contractEventArchive.create({ data: original });
+
+    const first = await archiveContractEvents({ retentionDays: 30, now: NOW });
+    expect(first).toMatchObject({ enabled: true, archived: 0, deleted: 1 });
+    expect(await hotIds()).toEqual([]);
+    expect(await coldIds()).toEqual(['duplicate']);
+    expect(
+      await prisma.contractEventArchive.findUniqueOrThrow({ where: { id: original.id } }),
+    ).toEqual(original);
+
+    const second = await archiveContractEvents({ retentionDays: 30, now: NOW });
+    expect(second).toMatchObject({ enabled: true, archived: 0, deleted: 0, batches: 0 });
+    expect(await coldIds()).toEqual(['duplicate']);
+  });
+
+  it('rolls back both copy and delete when either step fails, then succeeds on retry', async () => {
+    const old = new Date(NOW.getTime() - 40 * DAY);
+    const rows = [event('a', old, `${prefix}final`), event('b', old, null)];
+    await prisma.contractEvent.createMany({ data: rows });
+
+    for (const step of ['copy', 'delete'] as const) {
+      await expect(
+        archiveContractEvents({ retentionDays: 30, now: NOW, client: failingClient(step) }),
+      ).rejects.toThrow(step === 'copy' ? 'archive write failed' : 'hot delete failed');
+      // No partial state: both rows remain hot and neither was archived.
+      expect(await hotIds()).toEqual(['a', 'b']);
+      expect(await coldIds()).toEqual([]);
+    }
+
+    const res = await archiveContractEvents({ retentionDays: 30, now: NOW });
+    expect(res).toMatchObject({ enabled: true, archived: 2, deleted: 2 });
+    expect(await hotIds()).toEqual([]);
+    expect(await coldIds()).toEqual(['a', 'b']);
+  });
+
+  it('keeps pruneContractEvents as a backwards-compatible wrapper around archival', async () => {
+    const old = new Date(NOW.getTime() - 40 * DAY);
+    await prisma.contractEvent.create({ data: event('legacy', old, `${prefix}final`) });
+
+    const res = await pruneContractEvents({ retentionDays: 30, now: NOW });
+    expect(res).toEqual({
+      enabled: true,
+      deleted: 1,
+      batches: 1,
+      cutoff: new Date(NOW.getTime() - 30 * DAY),
+    });
+    expect(await hotIds()).toEqual([]);
+    expect(await coldIds()).toEqual(['legacy']);
   });
 });

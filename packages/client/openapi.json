@@ -4227,6 +4227,178 @@
         }
       }
     },
+    "/v1/disputes/{id}/timeline": {
+      "get": {
+        "summary": "Every event in a dispute's lifecycle, oldest first",
+        "tags": [
+          "disputes"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every event in one dispute's lifecycle, oldest first: the attestation that opened the dispute window, the dispute, the ruling, and the settlement or refund that followed. `{id}` is the voucher id, because a voucher is disputed at most once. `status` is `Open` until the dispute is ruled on, then `Resolved`; `outcome` is `Funder` when the funder was refunded, otherwise `Provider`. These fields come from the voucher, so they are still reported when old events have been pruned and `events` is short or empty.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "disputeId": "5",
+                  "status": "Resolved",
+                  "reason": 2,
+                  "outcome": "Provider",
+                  "resolvedAt": "2026-10-14T16:00:00.000Z",
+                  "resolvedBy": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                  "total": 3,
+                  "events": [
+                    {
+                      "id": "ce-5",
+                      "contract": "voucher",
+                      "name": "voucher_attested",
+                      "ledger": 40,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T06:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "attester": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                      }
+                    },
+                    {
+                      "id": "ce-6",
+                      "contract": "voucher",
+                      "name": "voucher_disputed",
+                      "ledger": 42,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T11:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+                        "reason_code": 2
+                      }
+                    },
+                    {
+                      "id": "ce-7",
+                      "contract": "voucher",
+                      "name": "dispute_resolved",
+                      "ledger": 44,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T16:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "admin": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                        "refunded_funder": false
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Not Found",
+                  "status": 404,
+                  "detail": "Dispute not found",
+                  "instance": "/v1/disputes/999999/timeline",
+                  "error": "dispute_not_found",
+                  "message": "Dispute not found"
+                }
+              }
+            },
+            "description": "`error: dispute_not_found`, for an unknown voucher and for one that was never disputed."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/disputes/999999/timeline",
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/disputes/999999/timeline",
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/transactions/{hash}/events": {
       "get": {
         "parameters": [
@@ -10258,6 +10430,178 @@
                   "status": 503,
                   "detail": "Database is unavailable, retry in 5 seconds",
                   "instance": "/v1/vouchers/999999/events",
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/disputes/{id}/timeline": {
+      "get": {
+        "summary": "Every event in a dispute's lifecycle, oldest first",
+        "tags": [
+          "disputes"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every event in one dispute's lifecycle, oldest first: the attestation that opened the dispute window, the dispute, the ruling, and the settlement or refund that followed. `{id}` is the voucher id, because a voucher is disputed at most once. `status` is `Open` until the dispute is ruled on, then `Resolved`; `outcome` is `Funder` when the funder was refunded, otherwise `Provider`. These fields come from the voucher, so they are still reported when old events have been pruned and `events` is short or empty.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "disputeId": "5",
+                  "status": "Resolved",
+                  "reason": 2,
+                  "outcome": "Provider",
+                  "resolvedAt": "2026-10-14T16:00:00.000Z",
+                  "resolvedBy": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                  "total": 3,
+                  "events": [
+                    {
+                      "id": "ce-5",
+                      "contract": "voucher",
+                      "name": "voucher_attested",
+                      "ledger": 40,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T06:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "attester": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                      }
+                    },
+                    {
+                      "id": "ce-6",
+                      "contract": "voucher",
+                      "name": "voucher_disputed",
+                      "ledger": 42,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T11:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+                        "reason_code": 2
+                      }
+                    },
+                    {
+                      "id": "ce-7",
+                      "contract": "voucher",
+                      "name": "dispute_resolved",
+                      "ledger": 44,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T16:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "admin": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                        "refunded_funder": false
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Not Found",
+                  "status": 404,
+                  "detail": "Dispute not found",
+                  "instance": "/v1/disputes/999999/timeline",
+                  "error": "dispute_not_found",
+                  "message": "Dispute not found"
+                }
+              }
+            },
+            "description": "`error: dispute_not_found`, for an unknown voucher and for one that was never disputed."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/disputes/999999/timeline",
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/disputes/999999/timeline",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
