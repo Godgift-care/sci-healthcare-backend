@@ -2,7 +2,14 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { prisma } from '../db.js';
-import { cursorParam, decodeCursor, encodeCursor, limitParam } from '../lib/cursor.js';
+import {
+  cursorParam,
+  decodeCursor,
+  deprecateOffset,
+  encodeCursor,
+  limitParam,
+  nextPageLink,
+} from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
 import { applyFields, parseFields } from '../lib/fields.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../lib/rate-limits.js';
@@ -66,7 +73,7 @@ export function sponsorRoutes(app: FastifyInstance): void {
           'rather than a failure — a directory of nobody is a truer answer than a 503.',
       },
     },
-    async (req) => {
+    async (req, reply) => {
       const parsed = listQuery.safeParse(req.query);
       if (!parsed.success) {
         throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
@@ -107,9 +114,12 @@ export function sponsorRoutes(app: FastifyInstance): void {
         const page = hasNext ? rows.slice(0, limit) : rows;
         const last = page[page.length - 1];
         const nextCursor = hasNext && last ? encodeCursor(last.firstSeenAt, last.address) : null;
+        const link = nextPageLink(req.url, nextCursor);
+        if (link) reply.header('link', link);
         return { limit, nextCursor, sponsors: project(page) };
       }
 
+      deprecateOffset(req.query, reply);
       const [sponsors, total] = await Promise.all([
         pageOf({}, limit + 1, offset),
         prisma.sponsor.count(),
@@ -118,6 +128,8 @@ export function sponsorRoutes(app: FastifyInstance): void {
       const page = hasNext ? sponsors.slice(0, limit) : sponsors;
       const last = page[page.length - 1];
       const nextCursor = hasNext && last ? encodeCursor(last.firstSeenAt, last.address) : undefined;
+      const link = nextPageLink(req.url, nextCursor);
+      if (link) reply.header('link', link);
 
       return { total, limit, offset, nextCursor, sponsors: project(page) };
     },

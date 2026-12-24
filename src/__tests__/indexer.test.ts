@@ -59,6 +59,10 @@ function stubEvents(events: ReturnType<typeof rawEvent>[], throughLedger: number
 
 beforeEach(async () => {
   vi.mocked(collectEvents).mockReset();
+  // A held unknown event opens a pending contract upgrade (#483), which the
+  // next indexer warns about on its first poll; each test starts without one.
+  await prisma.contractUpgrade.deleteMany();
+  await prisma.unhandledEvent.deleteMany();
   vi.spyOn(server, 'getHealth').mockResolvedValue({
     oldestLedger: 1,
     latestLedger: 1000,

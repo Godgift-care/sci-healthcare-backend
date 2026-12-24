@@ -499,6 +499,44 @@ The backfill guard and the `/version` / `/ready` checks were verified
 against the code (`npm run indexer:backfill` refuses a `--from` older than
 the RPC's oldest ledger). The switch itself was **not** performed against a
 live database: this run used a throwaway file.
+## A monitored contract was upgraded
+
+Soroban contracts upgrade in place: the contract id stays and the code changes,
+so nothing in the indexer's configuration moves. What it notices is the new
+code's events (#483). When an event name with no handler arrives, the event is
+held in `UnhandledEvent` (raw XDR, re-decodable) and a `ContractUpgrade` row is
+opened; a contract that announces its upgrade with `upgraded`,
+`contract_upgraded` or `executable_update` opens one too, with the new wasm
+hash when the event carries it. Nothing is dead-lettered and the cursor keeps
+moving.
+
+### Symptoms
+
+- `indexer_contract_upgrades_pending` above zero.
+- Indexer log: `unknown event held for replay: contract upgrade suspected`
+  (once per name per process) or `contract upgrade detected`, and on every
+  start while unresolved, `contract upgrades pending`.
+
+### What to do
+
+1. See what changed:
+   `SELECT "contract", "kind", "eventName", "wasmHash", "ledger", "txHash" FROM "ContractUpgrade" WHERE "status" = 'pending' ORDER BY "ledger";`
+2. If the new events matter to the read model, ship a build that handles them:
+   add the topic names to `TOPIC_FIELDS`, a handler and its `case` in
+   `project`, the name to `PROJECTED_EVENTS`, and any new table or column as a
+   Prisma migration.
+3. Deploy. The migration runs on the first poll of the new process: every
+   held event for a name the build now handles is replayed, oldest first,
+   through its handler; the upgrade is marked `migrated` and the gauge drops.
+   An announced upgrade closes once no new event type from that contract is
+   pending.
+4. If a held event will not project, the migration stops at it (later events
+   may depend on it), logs `contract upgrade migration stopped`, and retries
+   on the next start. Fix the handler and redeploy.
+
+If the new events are deliberately not projected, add their names to
+`IGNORED_EVENTS` instead and mark the rows migrated by hand.
+
 ## Webhook deliveries are stuck
 
 Webhooks are optional (`WEBHOOK_URLS`), and the outbox is separate from the

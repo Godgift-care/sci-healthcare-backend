@@ -7,6 +7,7 @@ import { env, WEBHOOKS_ENABLED } from '../env.js';
 import { decimalString } from '../lib/amounts.js';
 import { clearLedgerMemos, lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { aggregateDailySeries, utcDateString } from '../lib/daily-stats.js';
+import { ApiError } from '../lib/errors.js';
 import { isPostgres } from '../lib/database.js';
 import { webhookBacklog, webhookCircuitSnapshot } from '../lib/webhooks.js';
 import { APP_VERSION, deployedCommit, STARTED_AT } from '../lib/version.js';
@@ -697,10 +698,10 @@ export function healthRoutes(app: FastifyInstance): void {
    * returns only buckets that have a row. Amounts are exact base-unit
    * strings, summed with BigInt — never floats.
    */
-  app.get('/stats/daily', async (req, reply) => {
+  app.get('/stats/daily', async (req) => {
     const parsed = dailyQuery.safeParse(req.query);
     if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_query', issues: parsed.error.issues });
+      throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
     }
     const { days, granularity, fill } = parsed.data;
 

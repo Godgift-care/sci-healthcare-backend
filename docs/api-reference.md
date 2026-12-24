@@ -53,10 +53,15 @@ The API is read-only, so a known path called with another verb answers
 
 A path that does not exist stays a `404`, whatever the method.
 
-The `message` is human-readable and is localised: send `Accept-Language` (`fr`, `sw`, or a
-regional form such as `fr-CA`) and it is translated, falling back to English for anything
-unsupported or absent. `error` is the machine-readable code, is never translated, and is what
-to switch on — never `message`. English is unchanged from earlier releases.
+The `message` is human-readable and is localised: send `Accept-Language` (`fr`, `sw`,
+`pt`, `ha`, `yo`, `ig`, `ar`, or a regional form such as `fr-CA`) and it is translated,
+falling back to English for anything unsupported or absent. `error` is the machine-readable
+code, is never translated, and is what to switch on — never `message`. English is unchanged
+from earlier releases.
+
+Every error response says which language its `message` is in with `Content-Language` (`en`
+when the request asked for something unsupported), and carries `Vary: Accept-Language` so a
+shared cache never hands one client's French error to another who asked in Swahili.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -68,11 +73,12 @@ to switch on — never `message`. English is unchanged from earlier releases.
 | `GET /stats/funnel` | Voucher counts and median hours between funded, claimed, attested and settled stages; optionally filter by `country` or clinic address |
 | `GET /providers` | Clinics filterable by `status`, `country`, `q` and `serviceCode`, and sortable by `name`, `registered` or `country`; each carries the clinic's cached off-chain `metadata` (`null` until fetched). `near=lat,lng` with `radiusKm` instead returns clinics within that radius of the point, nearest first, each with `distanceKm` (paged by `limit`/`offset`) |
 | `GET /providers/:address` | One clinic and its service catalogue, plus its cached off-chain `metadata` |
+| `GET /providers/:address/onboarding` | Verification status, missing required documents and ordered next steps for completing onboarding |
 | `GET /providers/:address/stats` | A clinic's vouchers by status, total settled value, and median claim/attestation times |
 | `GET /providers/:address/history` | Every status transition for a clinic, oldest first |
 | `GET /providers/:address/services` | A clinic's price list on its own, cheapest first; `active`, `sort` and `order` filters |
 | `GET /providers/:address/services/:code/history` | Every observed price for a service, oldest first |
-| `GET /attesters` | Attesters trusted to confirm care; `?all=true` includes removed ones |
+| `GET /attesters` | Attesters trusted to confirm care; `?all=true` includes removed ones. Paged by `cursor` / `nextCursor` like the other lists |
 | `GET /attesters/:address` | One attester with its attestation count |
 | `GET /sponsors` | Sponsors of the matching-funding desk, most recently seen first, with what each has matched; empty while `SPONSOR_CONTRACT_ID` is unset |
 | `GET /sponsors/:address` | One sponsor: its terms, its last reported balance and its match totals |
@@ -118,7 +124,9 @@ with a cursor and streamed as an RFC 4180 download, so the export never has to
 fit in memory however many vouchers match. It deliberately has **no beneficiary
 reference column**.
 
-`GET /attesters` lists only attesters who can attest today unless `?all=true` is passed, and reports how many vouchers each has confirmed. `/attesters/:address` is the same for one attester.
+`GET /attesters` lists only attesters who can attest today unless `?all=true` is passed, and reports how many vouchers each has confirmed. It is ordered active first, then newest first, and pages by keyset cursor: pass the response's `nextCursor` back as `cursor` (or follow the `Link: rel="next"` header). `/attesters/:address` is the same for one attester.
+
+**Pagination.** Every list route — `/vouchers`, `/providers`, `/receipts`, `/sponsors` and `/attesters` — pages by keyset cursor (ADR-0002): each page carries `nextCursor` (and a `Link: <…>; rel="next"` header) until the last. `?offset=` is still answered so deployed clients keep working, but it is **deprecated**: a request that names `offset` gets `Deprecation: true`, and every offset page also carries `nextCursor` so a client can switch over mid-walk. `/providers?near=` is the one exception and still pages by offset, because a radius search ranks by distance rather than by a column a cursor can point into.
 
 `GET /vouchers/:id/events` is the receipt trail: each event the indexer processed for that voucher, in ledger order, with the transaction hash that proved it. Events are appended in the same transaction as the state they update and keyed by the RPC event id, so replaying a ledger never duplicates a row.
 
@@ -333,6 +341,32 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
     ]
   }
   ```
+
+- **`GET /v1/providers/:address/onboarding`**: Where a clinic is in onboarding — its verification status, the required documents still missing, and what to do next. `{address}` must be a valid Stellar account address (`400 invalid_query` otherwise); a well-formed address never registered returns `404 provider_not_found`. An unverified (`Pending`, `Suspended` or `Retired`) clinic is a normal `200` answer, not an error.
+  ```bash
+  curl http://localhost:8080/v1/providers/GBWBYKGC5OCRELVP5WHAKEMBSZMNUY3HOKVSYBQGLFNWWQHNH2SD53FZ/onboarding
+  ```
+  ```json
+  {
+    "address": "GBWBYKGC5OCRELVP5WHAKEMBSZMNUY3HOKVSYBQGLFNWWQHNH2SD53FZ",
+    "name": "Kisumu Health Post",
+    "status": "Pending",
+    "verificationStatus": "pending",
+    "verified": false,
+    "ready": false,
+    "documents": [
+      { "key": "metadata", "label": "Clinic profile document", "status": "missing", "reason": "metadata_uri_missing" },
+      { "key": "services", "label": "Service catalogue", "status": "missing", "reason": "no_active_services" }
+    ],
+    "missingDocuments": ["metadata", "services"],
+    "nextSteps": [
+      "Publish a clinic profile document (name, address, hours, phone or location) and announce its URI on chain.",
+      "Publish at least one active service with a price in the registry.",
+      "Wait for the registry administrator to verify the clinic (status must become Active)."
+    ]
+  }
+  ```
+  `verificationStatus` maps the registry status (`Pending` → `pending`, `Active` → `verified`, `Suspended` → `suspended`, `Retired` → `retired`, anything else → `unknown`); `verified` is true only for `Active`, and `ready` is true only when verified and every required document is `received`. The two required documents are the clinic's off-chain profile document (`metadata`: a published URI with a valid cached document; `reason` can be `metadata_uri_missing`, `metadata_fetch_pending` or a short `metadataError` code such as `unsupported_scheme`) and its service catalogue (`services`: at least one active service). `missingDocuments` lists the keys whose status is not `received`, and `nextSteps` is empty once the clinic is ready.
 
 - **`GET /v1/providers/:address/stats`**: Voucher counts by status, exact settled value, and clinic response times.
   ```bash
