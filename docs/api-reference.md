@@ -49,10 +49,15 @@ The API is read-only, so a known path called with another verb answers
 
 A path that does not exist stays a `404`, whatever the method.
 
-The `message` is human-readable and is localised: send `Accept-Language` (`fr`, `sw`, or a
-regional form such as `fr-CA`) and it is translated, falling back to English for anything
-unsupported or absent. `error` is the machine-readable code, is never translated, and is what
-to switch on — never `message`. English is unchanged from earlier releases.
+The `message` is human-readable and is localised: send `Accept-Language` (`fr`, `sw`,
+`pt`, `ha`, `yo`, `ig`, `ar`, or a regional form such as `fr-CA`) and it is translated,
+falling back to English for anything unsupported or absent. `error` is the machine-readable
+code, is never translated, and is what to switch on — never `message`. English is unchanged
+from earlier releases.
+
+Every error response says which language its `message` is in with `Content-Language` (`en`
+when the request asked for something unsupported), and carries `Vary: Accept-Language` so a
+shared cache never hands one client's French error to another who asked in Swahili.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -69,7 +74,7 @@ to switch on — never `message`. English is unchanged from earlier releases.
 | `GET /providers/:address/history` | Every status transition for a clinic, oldest first |
 | `GET /providers/:address/services` | A clinic's price list on its own, cheapest first; `active`, `sort` and `order` filters |
 | `GET /providers/:address/services/:code/history` | Every observed price for a service, oldest first |
-| `GET /attesters` | Attesters trusted to confirm care; `?all=true` includes removed ones |
+| `GET /attesters` | Attesters trusted to confirm care; `?all=true` includes removed ones. Paged by `cursor` / `nextCursor` like the other lists |
 | `GET /attesters/:address` | One attester with its attestation count |
 | `GET /sponsors` | Sponsors of the matching-funding desk, most recently seen first, with what each has matched; empty while `SPONSOR_CONTRACT_ID` is unset |
 | `GET /sponsors/:address` | One sponsor: its terms, its last reported balance and its match totals |
@@ -142,7 +147,9 @@ with a cursor and streamed as an RFC 4180 download, so the export never has to
 fit in memory however many vouchers match. It deliberately has **no beneficiary
 reference column**.
 
-`GET /attesters` lists only attesters who can attest today unless `?all=true` is passed, and reports how many vouchers each has confirmed. `/attesters/:address` is the same for one attester.
+`GET /attesters` lists only attesters who can attest today unless `?all=true` is passed, and reports how many vouchers each has confirmed. It is ordered active first, then newest first, and pages by keyset cursor: pass the response's `nextCursor` back as `cursor` (or follow the `Link: rel="next"` header). `/attesters/:address` is the same for one attester.
+
+**Pagination.** Every list route — `/vouchers`, `/providers`, `/receipts`, `/sponsors` and `/attesters` — pages by keyset cursor (ADR-0002): each page carries `nextCursor` (and a `Link: <…>; rel="next"` header) until the last. `?offset=` is still answered so deployed clients keep working, but it is **deprecated**: a request that names `offset` gets `Deprecation: true`, and every offset page also carries `nextCursor` so a client can switch over mid-walk. `/providers?near=` is the one exception and still pages by offset, because a radius search ranks by distance rather than by a column a cursor can point into.
 
 `GET /vouchers/:id/events` is the receipt trail: each event the indexer processed for that voucher, in ledger order, with the transaction hash that proved it. Events are appended in the same transaction as the state they update and keyed by the RPC event id, so replaying a ledger never duplicates a row.
 

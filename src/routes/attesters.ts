@@ -1,7 +1,10 @@
+import type { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { prisma } from '../db.js';
+import { cursorParam, deprecateOffset, limitParam, nextPageLink } from '../lib/cursor.js';
+import { ApiError } from '../lib/errors.js';
 
 const listQuery = z.object({
   // `?all=true` includes removed attesters; the default is only those who
@@ -10,9 +13,71 @@ const listQuery = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: cursorParam,
+  limit: limitParam,
+  /** Deprecated (#482): kept for clients already paging by offset. */
   offset: z.coerce.number().int().min(0).default(0),
 });
+
+/**
+ * Where one attester sits in the list order, as a keyset cursor (#482).
+ *
+ * The roster is ordered active first, then newest first, with the address
+ * as the tie-break, so all three are needed to say "strictly after this
+ * row". Like every cursor here it is opaque to the client: base64url JSON,
+ * handed back unchanged.
+ */
+type AttesterCursor = { active: boolean; addedAt: string; address: string };
+
+const ATTESTER_ORDER = [
+  { active: 'desc' },
+  { addedAt: 'desc' },
+  { address: 'desc' },
+] satisfies Prisma.AttesterOrderByWithRelationInput[];
+
+function encodeAttesterCursor(row: { active: boolean; addedAt: Date; address: string }): string {
+  const payload: AttesterCursor = {
+    active: row.active,
+    addedAt: row.addedAt.toISOString(),
+    address: row.address,
+  };
+  return Buffer.from(JSON.stringify(payload)).toString('base64url');
+}
+
+function decodeAttesterCursor(cursor: string): AttesterCursor | null {
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(cursor, 'base64url').toString('utf8'),
+    ) as Partial<AttesterCursor> | null;
+    if (
+      parsed !== null &&
+      typeof parsed.active === 'boolean' &&
+      typeof parsed.addedAt === 'string' &&
+      typeof parsed.address === 'string' &&
+      !Number.isNaN(new Date(parsed.addedAt).getTime())
+    ) {
+      return { active: parsed.active, addedAt: parsed.addedAt, address: parsed.address };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The rows strictly after `c` in `ATTESTER_ORDER`. `active` sorts
+ * descending, so every removed attester comes after any active cursor.
+ */
+function afterAttester(c: AttesterCursor): Prisma.AttesterWhereInput {
+  const addedAt = new Date(c.addedAt);
+  return {
+    OR: [
+      ...(c.active ? [{ active: false }] : []),
+      { active: c.active, addedAt: { lt: addedAt } },
+      { active: c.active, addedAt, address: { lt: c.address } },
+    ],
+  };
+}
 
 type AttesterRow = {
   address: string;
@@ -115,34 +180,52 @@ export function attesterRoutes(app: FastifyInstance): void {
   app.get('/attesters', async (req, reply) => {
     const parsed = listQuery.safeParse(req.query);
     if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_query', issues: parsed.error.issues });
+      throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
     }
-    const { all, limit, offset } = parsed.data;
+    const { all, cursor, limit, offset } = parsed.data;
 
-    const where = all ? {} : { active: true };
+    const where: Prisma.AttesterWhereInput = all ? {} : { active: true };
+
+    // One more row than the page, so "is there a next page" needs no count.
+    const page = async (rows: AttesterRow[]) => {
+      const hasNext = rows.length > limit;
+      const shown = hasNext ? rows.slice(0, limit) : rows;
+      const last = shown[shown.length - 1];
+      const nextCursor = hasNext && last ? encodeAttesterCursor(last) : null;
+      const link = nextPageLink(req.url, nextCursor);
+      if (link) reply.header('link', link);
+      const counts = await attestationCounts(shown.map((r) => r.address));
+      return {
+        nextCursor,
+        attesters: shown.map((a) => serialise(a, counts.get(a.address) ?? 0)),
+      };
+    };
+
+    if (cursor) {
+      const decoded = decodeAttesterCursor(cursor);
+      if (!decoded) throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
+      const rows = await prisma.attester.findMany({
+        where: { AND: [where, afterAttester(decoded)] },
+        orderBy: ATTESTER_ORDER,
+        take: limit + 1,
+      });
+      // Keyset pages look forward only, so `total` is not free and is not
+      // sent, as on every other cursor list (ADR-0002).
+      return { limit, ...(await page(rows)) };
+    }
+
+    deprecateOffset(req.query, reply);
     const [rows, total] = await Promise.all([
-      prisma.attester.findMany({
-        where,
-        orderBy: [{ active: 'desc' }, { addedAt: 'desc' }],
-        take: limit,
-        skip: offset,
-      }),
+      prisma.attester.findMany({ where, orderBy: ATTESTER_ORDER, take: limit + 1, skip: offset }),
       prisma.attester.count({ where }),
     ]);
-
-    const counts = await attestationCounts(rows.map((r) => r.address));
-    return {
-      total,
-      limit,
-      offset,
-      attesters: rows.map((a) => serialise(a, counts.get(a.address) ?? 0)),
-    };
+    return { total, limit, offset, ...(await page(rows)) };
   });
 
-  app.get('/attesters/:address', async (req, reply) => {
+  app.get('/attesters/:address', async (req) => {
     const { address } = req.params as { address: string };
     const attester = await prisma.attester.findUnique({ where: { address } });
-    if (!attester) return reply.code(404).send({ error: 'attester_not_found' });
+    if (!attester) throw new ApiError(404, 'attester_not_found', 'Attester not found');
 
     const attestations = await prisma.voucher.count({ where: { attestedBy: address } });
     return serialise(attester, attestations);
@@ -154,10 +237,10 @@ export function attesterRoutes(app: FastifyInstance): void {
    * from claim to attestation in seconds (`null` before any timed
    * attestation). Lets a funder judge an attester before trusting it.
    */
-  app.get('/attesters/:address/stats', async (req, reply) => {
+  app.get('/attesters/:address/stats', async (req) => {
     const { address } = req.params as { address: string };
     const attester = await prisma.attester.findUnique({ where: { address } });
-    if (!attester) return reply.code(404).send({ error: 'attester_not_found' });
+    if (!attester) throw new ApiError(404, 'attester_not_found', 'Attester not found');
 
     return { address, active: attester.active, ...(await attesterStats(address)) };
   });
