@@ -21,6 +21,7 @@ export const API_ERROR_CODES = [
     'invalid_cursor',
     'invalid_code',
     'invalid_limit',
+    'unknown_fields',
     'filter_required',
     // A lookup that found nothing, or an id the read model does not have.
     'provider_not_found',
@@ -29,11 +30,13 @@ export const API_ERROR_CODES = [
     'dispute_not_found',
     'receipt_not_found',
     'attester_not_found',
+    'sponsor_not_found',
     'route_not_found',
     'method_not_allowed',
     // Refusals that are about the server rather than the request.
     'rate_limited',
     'database_unavailable',
+    'maintenance_mode',
     'internal_error',
     'stream_full',
 ];

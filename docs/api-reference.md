@@ -18,18 +18,29 @@ validation); otherwise the server generates a UUID. The same value appears as
 `reqId` in the log line for the request, so an id from a user is enough to find
 the matching log entry.
 
-Errors all use one envelope, whatever layer rejected the request:
+Errors are all [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details with
+`Content-Type: application/problem+json`, whatever layer rejected the request:
 
 ```json
-{ "error": "invalid_query", "message": "Invalid query parameters", "details": [] }
+{
+  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+  "title": "Invalid query parameters",
+  "status": 400,
+  "detail": "Invalid query parameters",
+  "instance": "/v1/vouchers",
+  "error": "invalid_query",
+  "message": "Invalid query parameters",
+  "details": []
+}
 ```
 
 `details` is present only when there is something structured to add (for
-example the Zod issues for a bad query). Error codes: `invalid_query`,
-`filter_required`, `invalid_code`, `provider_not_found`, `service_not_found`,
-`voucher_not_found`, `dispute_not_found`, `receipt_not_found`, `route_not_found`, `method_not_allowed`,
-`rate_limited`, `stream_full`, `bad_request`, `internal_error`, `database_unavailable`.
-Any other 5xx is `internal_error`; the cause stays in the log, never in the response.
+example the Zod issues for a bad query). `error` and `message` predate the RFC format
+and stay for existing clients; `message` is always the same text as `detail`. Every code
+is listed with its meaning in the [error catalogue](errors.md). Any other 5xx is
+`internal_error`; the cause stays in the log, never in the response.
+
+The examples below show only the members that differ from one error to the next.
 
 When the database cannot be reached at all — the server is down, the connection pool is
 exhausted, a query timed out — the API answers `503 database_unavailable` with a
@@ -49,13 +60,13 @@ The API is read-only, so a known path called with another verb answers
 
 A path that does not exist stays a `404`, whatever the method.
 
-The `message` is human-readable and is localised: send `Accept-Language` (`fr`, `sw`,
+The `detail` (and `message`) is human-readable and is localised: send `Accept-Language` (`fr`, `sw`,
 `pt`, `ha`, `yo`, `ig`, `ar`, or a regional form such as `fr-CA`) and it is translated,
 falling back to English for anything unsupported or absent. `error` is the machine-readable
-code, is never translated, and is what to switch on — never `message`. English is unchanged
+code, is never translated, and is what to switch on — never `detail`. `title` stays in English. English is unchanged
 from earlier releases.
 
-Every error response says which language its `message` is in with `Content-Language` (`en`
+Every error response says which language its `detail` is in with `Content-Language` (`en`
 when the request asked for something unsupported), and carries `Vary: Accept-Language` so a
 shared cache never hands one client's French error to another who asked in Swahili.
 

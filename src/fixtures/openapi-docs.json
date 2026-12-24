@@ -1329,7 +1329,8 @@
         "description": "`error: invalid_code` when `code` is not a non-negative integer.",
         "example": {
           "error": "invalid_code",
-          "message": "code must be a non-negative integer"
+          "message": "code must be a non-negative integer",
+          "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services/abc/history"
         }
       },
       "404": {
@@ -1690,7 +1691,8 @@
         "description": "`error: invalid_code` when `code` is not a non-negative integer.",
         "example": {
           "error": "invalid_code",
-          "message": "code must be a non-negative integer"
+          "message": "code must be a non-negative integer",
+          "instance": "/v1/services/abc"
         }
       },
       "404": {
@@ -3694,10 +3696,24 @@
     },
     "errors": {
       "400": {
-        "description": "`error: invalid_query` \u2014 the hash is not 64 hexadecimal characters.",
+        "description": "`error: bad_request` \u2014 the hash is not 64 hexadecimal characters. Fastify validates it from the route schema, so `details` holds its issue objects.",
         "example": {
-          "error": "invalid_query",
-          "message": "Invalid transaction hash"
+          "error": "bad_request",
+          "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+          "instance": "/v1/transactions/not-a-hash/events",
+          "details": [
+            {
+              "keyword": "invalid_format",
+              "instancePath": "/hash",
+              "schemaPath": "#/hash/invalid_format",
+              "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+              "params": {
+                "origin": "string",
+                "format": "regex",
+                "pattern": "/^[0-9a-fA-F]{64}$/"
+              }
+            }
+          ]
         }
       },
       "429": {
