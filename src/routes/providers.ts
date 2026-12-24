@@ -17,6 +17,7 @@ import {
   encodeSortCursor,
   limitParam,
   nextPageLink,
+  deprecateOffset,
 } from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
 import { applyFields, columnSelect, includesField, parseFields } from '../lib/fields.js';
@@ -27,7 +28,14 @@ import {
   storedMetadataStatus,
 } from '../lib/provider-metadata.js';
 import { MAX_RADIUS_KM, parseNear, rankByDistance } from '../lib/geo.js';
+import {
+  ONBOARDING_DOCUMENT_STATUSES,
+  providerOnboarding,
+  REQUIRED_PROVIDER_DOCUMENTS,
+  VERIFICATION_STATUSES,
+} from '../lib/provider-onboarding.js';
 import { serialiseProviderDetail, openVoucherCounts } from '../lib/providers.js';
+import { accountAddress } from '../lib/stellar-address.js';
 import { formatServicePrice, type ScheduledPriceRow } from '../lib/services.js';
 
 /** The orderings `GET /providers` can page through (#237). */
@@ -280,6 +288,28 @@ const providerStatsResponses = {
   200: providerStatsResponse,
   404: z.object({ error: z.literal('provider_not_found') }),
 };
+
+const onboardingParams = z.object({ address: accountAddress });
+
+/** The onboarding status a clinic sees while getting ready to accept vouchers (#454). */
+const onboardingResponse = z.object({
+  address: z.string(),
+  name: z.string(),
+  status: z.string().describe('Raw registry status: Pending, Active, Suspended or Retired.'),
+  verificationStatus: z.enum(VERIFICATION_STATUSES),
+  verified: z.boolean().describe('True once the registry status is Active.'),
+  ready: z.boolean().describe('True when verified and every required document is received.'),
+  documents: z.array(
+    z.object({
+      key: z.enum(REQUIRED_PROVIDER_DOCUMENTS),
+      label: z.string(),
+      status: z.enum(ONBOARDING_DOCUMENT_STATUSES),
+      reason: z.string().nullable(),
+    }),
+  ),
+  missingDocuments: z.array(z.enum(REQUIRED_PROVIDER_DOCUMENTS)),
+  nextSteps: z.array(z.string()),
+});
 
 /**
  * One entry of `GET /providers/:address/services` (#314).
@@ -540,6 +570,7 @@ export function providerRoutes(app: FastifyInstance): void {
         };
       }
 
+      deprecateOffset(req.query, reply);
       const [rows, total] = await Promise.all([
         prisma.provider.findMany({
           where: filter,
@@ -586,6 +617,54 @@ export function providerRoutes(app: FastifyInstance): void {
     const openBy = await openVoucherCounts([address]);
     return serialiseProviderDetail(p, openBy.get(address) ?? 0);
   });
+
+  /**
+   * Where a clinic is in onboarding (#454): its registry verification state,
+   * the required documents still missing, and the steps to finish.
+   *
+   * Verification on chain and the off-chain documents are independent, so an
+   * unverified clinic is a normal 200 answer rather than an error. A malformed
+   * address is `400 invalid_query` and a well-formed address the registry has
+   * never seen is `404 provider_not_found`, matching the other error paths.
+   */
+  app.get(
+    '/providers/:address/onboarding',
+    {
+      schema: {
+        tags: ['providers'],
+        summary: 'Provider verification status, missing documents and next steps',
+        description:
+          'Reports `verificationStatus` derived from the registry status, `verified`, ' +
+          '`ready`, the state and reason of every required document, `missingDocuments` ' +
+          'and the ordered `nextSteps` to complete onboarding. A `Pending`, ' +
+          '`Suspended` or `Retired` provider is a valid 200 answer, not an error. ' +
+          'The `{address}` must be a valid Stellar account address.',
+        response: { 200: onboardingResponse },
+      },
+    },
+    async (req) => {
+      const parsed = onboardingParams.safeParse(req.params);
+      if (!parsed.success) {
+        throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
+      }
+      const { address } = parsed.data;
+      const provider = await prisma.provider.findUnique({
+        where: { address },
+        select: {
+          address: true,
+          name: true,
+          status: true,
+          metadataUri: true,
+          metadata: true,
+          metadataStatus: true,
+          metadataError: true,
+          services: { select: { active: true } },
+        },
+      });
+      if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
+      return providerOnboarding(provider);
+    },
+  );
 
   /**
    * A clinic's price list on its own (#314).
@@ -711,7 +790,7 @@ export function providerRoutes(app: FastifyInstance): void {
         },
       },
     },
-    async (req, reply) => {
+    async (req) => {
       const { address } = req.params as { address: string };
       const parsed = clinicServicesQuery.safeParse(req.query);
       if (!parsed.success) {
@@ -723,7 +802,7 @@ export function providerRoutes(app: FastifyInstance): void {
         where: { address },
         select: { address: true, name: true },
       });
-      if (!provider) return reply.code(404).send({ error: 'provider_not_found' });
+      if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
       const rows = await prisma.service.findMany({
         where: {
@@ -806,13 +885,13 @@ export function providerRoutes(app: FastifyInstance): void {
         }),
       },
     },
-    async (req, reply) => {
+    async (req) => {
       const { address } = req.params as { address: string };
       const provider = await prisma.provider.findUnique({
         where: { address },
         select: { address: true, name: true, status: true },
       });
-      if (!provider) return reply.code(404).send({ error: 'provider_not_found' });
+      if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
       const [grouped, settled, timings] = await Promise.all([
         prisma.voucher.groupBy({

@@ -31,8 +31,8 @@ export const DEFAULT_LANGUAGE: Language = 'en';
  * The keys are the `error` codes the API can emit: the envelope's own
  * (`internal_error`, `database_unavailable`, `rate_limited`, `bad_request`,
  * `route_not_found`, `method_not_allowed`) and every `ApiError` code thrown by
- * the routes. `{method}`, `{url}`, `{path}`, `{allowed}`, `{seconds}` and
- * `{filters}` are filled in by
+ * the routes. `{method}`, `{url}`, `{path}`, `{allowed}`, `{seconds}`,
+ * `{filters}` and `{fields}` are filled in by
  * `errorMessage`, so a localised message never loses the dynamic part. The
  * English catalogue exists for completeness — English responses use the
  * message the route threw (see `errorMessage`),
@@ -41,6 +41,10 @@ export const DEFAULT_LANGUAGE: Language = 'en';
  */
 const CATALOGUES: Record<Language, Record<string, string>> = {
   en: {
+    attester_not_found: 'Attester not found',
+    sponsor_not_found: 'Sponsor not found',
+    invalid_limit: 'limit must be an integer between 1 and 100',
+    unknown_fields: 'Unknown fields: {fields}',
     internal_error: 'Internal server error',
     database_unavailable: 'Database is unavailable, retry in {seconds} seconds',
     rate_limited: 'Too many requests',
@@ -58,6 +62,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     filter_required: 'Provide at least one of: {filters}',
   },
   fr: {
+    attester_not_found: 'Attestateur introuvable',
+    sponsor_not_found: 'Sponsor introuvable',
+    invalid_limit: 'limit doit être un entier compris entre 1 et 100',
+    unknown_fields: 'Champs inconnus : {fields}',
     internal_error: 'Erreur interne du serveur',
     database_unavailable: 'La base de données est indisponible, réessayez dans {seconds} secondes',
     maintenance_mode: 'Le service est en maintenance, réessayez dans {seconds} secondes',
@@ -77,6 +85,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     stream_full: 'Cette instance détient déjà trop de flux ouverts ; réessayez dans un instant.',
   },
   sw: {
+    attester_not_found: 'Mthibitishaji hayupatikani',
+    sponsor_not_found: 'Mfadhili hayupatikani',
+    invalid_limit: 'limit lazima iwe namba nzima kati ya 1 na 100',
+    unknown_fields: 'Sehemu zisizojulikana: {fields}',
     internal_error: 'Hitilafuo ya ndani ya seva',
     database_unavailable: 'Hifadhidata haipatikani, jaribu tena baada ya sekunde {seconds}',
     maintenance_mode: 'Huduma inafanyiwa matengenezo, jaribu tena baada ya sekunde {seconds}',
@@ -95,6 +107,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     stream_full: 'Kiolesura hiki kina mifumo mingi mno iliyowazi; jaribu tena baada ya muda mfupi.',
   },
   pt: {
+    attester_not_found: 'Atestador não encontrado',
+    sponsor_not_found: 'Patrocinador não encontrado',
+    invalid_limit: 'limit tem de ser um inteiro entre 1 e 100',
+    unknown_fields: 'Campos desconhecidos: {fields}',
     internal_error: 'Erro interno do servidor',
     database_unavailable: 'Base de dados indisponível, tente novamente em {seconds} segundos',
     maintenance_mode: 'O serviço está em manutenção, tente novamente em {seconds} segundos',
@@ -113,6 +129,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     stream_full: 'Esta instância já tem demasiados fluxos abertos; tente novamente em breve.',
   },
   ha: {
+    attester_not_found: 'Ba a samu mai tabbatarwa ba',
+    sponsor_not_found: 'Ba a samu mai ɗaukar nauyi ba',
+    invalid_limit: 'limit dole ta zama lamba tsakanin 1 da 100',
+    unknown_fields: 'Filaye da ba a sani ba: {fields}',
     internal_error: 'Kuskuren sabar na ciki',
     database_unavailable: 'Bayanan kula ba su samu ba, sake gwada bayan daƙiƙa {seconds}',
     rate_limited: 'Buƙatoci da yawa',
@@ -133,6 +153,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
       'Wannan misali yana riƙe da yawa na buɗaɗɗun matakai; sake gwada bayan ɗan lokaci.',
   },
   yo: {
+    attester_not_found: 'Ẹlẹ́rìí kò sí',
+    sponsor_not_found: 'Onígbọ̀wọ́ kò sí',
+    invalid_limit: 'limit gbọdọ̀ jẹ́ nọ́mbà odidi láàárín 1 sí 100',
+    unknown_fields: 'Àwọn pápá tí a kò mọ̀: {fields}',
     internal_error: 'Àṣìṣe ìmọ̀ ẹ̀rọ inú',
     database_unavailable: 'Àkójọpọ̀ dátà kò wà, gbìyànjú lẹ́ẹ̀kan sí lẹ́yìn ìṣẹ́jú {seconds}',
     rate_limited: 'Àwọn ìbéèrè pọ̀ jù',
@@ -151,6 +175,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     stream_full: 'Àpẹẹrẹ yìí ní ọ̀pọ̀lọpọ̀ àwọn ìsopọ̀ tí a ṣí; gbìyànjú lẹ́ẹ̀kan sí lẹ́yìn ìṣéjú díẹ̀.',
   },
   ig: {
+    attester_not_found: 'Onye nkwenye adịghị',
+    sponsor_not_found: 'Onye nkwado adịghị',
+    invalid_limit: 'limit ga-abụ ọnụọgụ zuru oke n’etiti 1 na 100',
+    unknown_fields: 'Ubi amaghị ama: {fields}',
     internal_error: "Njehie nke sava n'ime",
     database_unavailable: 'Ọnọdụ data adịghị, nwaa ọzọ mgbe sekọnd {seconds} gachara',
     rate_limited: 'Arịrịọ ọtụtụ karị',
@@ -169,6 +197,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     stream_full: "Nlele a nọ n'olu ọtụtụ ihe n'ime ya ugbu a; nwaa ọzọ oge ntakịrị.",
   },
   ar: {
+    attester_not_found: 'المُصادِق غير موجود',
+    sponsor_not_found: 'الراعي غير موجود',
+    invalid_limit: 'يجب أن يكون limit عدداً صحيحاً بين 1 و100',
+    unknown_fields: 'حقول غير معروفة: {fields}',
     internal_error: 'خطأ داخلي في الخادم',
     database_unavailable: 'قاعدة البيانات غير متاحة، أعد المحاولة بعد {seconds} ثانية',
     rate_limited: 'طلبات كثيرة جداً',
@@ -275,4 +307,44 @@ function interpolate(template: string, params: MessageParams, rtl = false): stri
 export function filtersFrom(fallback: string): string {
   const colon = fallback.indexOf(':');
   return colon === -1 ? fallback : fallback.slice(colon + 1).trim();
+}
+
+/**
+ * The codes one language has its own wording for (#481).
+ *
+ * Exposed so a test can hold every language to the same set: a code
+ * translated into French but forgotten in Hausa would otherwise answer a
+ * Hausa speaker in English with nothing to flag it.
+ */
+export function translatedCodes(language: Language): string[] {
+  return Object.keys(CATALOGUES[language]).sort();
+}
+
+/**
+ * Headers that go with a localised error body (#481).
+ *
+ * `Content-Language` says which language the `message` was written in, so a
+ * client can tell a translated answer from the English fallback without
+ * parsing it. `Vary: Accept-Language` stops a shared cache from serving one
+ * client's French 404 to the next client, who asked in Swahili.
+ *
+ * `existingVary` is the response's current `Vary`, which compression or
+ * CORS may already have set; the language is added to it, never put in its
+ * place.
+ */
+export function languageHeaders(
+  language: Language,
+  existingVary?: number | string | string[],
+): { 'content-language': Language; vary: string } {
+  return { 'content-language': language, vary: appendVary(existingVary, 'Accept-Language') };
+}
+
+function appendVary(existing: number | string | string[] | undefined, value: string): string {
+  const current = (Array.isArray(existing) ? existing.join(',') : String(existing ?? ''))
+    .split(',')
+    .map((v) => v.trim())
+    .filter((v) => v !== '');
+  if (current.includes('*')) return '*';
+  if (current.some((v) => v.toLowerCase() === value.toLowerCase())) return current.join(', ');
+  return [...current, value].join(', ');
 }
