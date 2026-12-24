@@ -170,6 +170,13 @@ describe('ci.yml', () => {
     expect(yml).toMatch(/check rules \/ops\/alerts\.yml/);
   });
 
+  it('audits SQL parameterisation on every pull request (#476)', () => {
+    expect(yml).toMatch(/^ {2}sql-lint:/m);
+    expect(yml).toMatch(/npm run lint:sql/);
+    const pkg = JSON.parse(file('package.json')) as { scripts?: Record<string, string> };
+    expect(pkg.scripts?.['lint:sql']).toBe('tsx scripts/check-sql-parameterisation.ts');
+  });
+
   it('tests the latest migration against existing rows before checking schema drift (#277)', () => {
     expect(yml).toMatch(/scripts\/check-populated-migrations\.sh/);
     expect(yml).not.toMatch(/npx prisma migrate deploy/);

@@ -210,6 +210,14 @@ describe('rate-limit headers (#249)', () => {
   });
 });
 
+describe('Content-Security-Policy headers (#489)', () => {
+  it('includes a Content-Security-Policy header on API responses', async () => {
+    const res = await app.inject({ method: 'GET', url: '/health' });
+    expect(res.headers['content-security-policy']).toBeDefined();
+    expect(String(res.headers['content-security-policy'])).toContain("default-src 'self'");
+  });
+});
+
 describe('security.txt (#250)', () => {
   it('serves /.well-known/security.txt with the required RFC 9116 fields', async () => {
     const res = await app.inject({ method: 'GET', url: '/.well-known/security.txt' });

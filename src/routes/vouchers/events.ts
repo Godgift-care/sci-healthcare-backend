@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 
 import { prisma } from '../../db.js';
+import { ApiError } from '../../lib/errors.js';
 
 export function registerVoucherEvents(app: FastifyInstance): void {
   /**
@@ -11,13 +12,13 @@ export function registerVoucherEvents(app: FastifyInstance): void {
    * clinic" is the strongest evidence a transparency product can show, and
    * the projection tables alone only keep the latest state.
    */
-  app.get('/vouchers/:id/events', async (req, reply) => {
+  app.get('/vouchers/:id/events', async (req) => {
     const { id } = req.params as { id: string };
     const voucher = await prisma.voucher.findUnique({
       where: { id },
       select: { id: true },
     });
-    if (!voucher) return reply.code(404).send({ error: 'voucher_not_found' });
+    if (!voucher) throw new ApiError(404, 'voucher_not_found', 'Voucher not found');
 
     const events = await prisma.contractEvent.findMany({
       where: { voucherId: id },

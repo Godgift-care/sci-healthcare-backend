@@ -96,9 +96,15 @@ export function errorEnvelope(
   const language = negotiateLanguage(acceptLanguage);
 
   if (err instanceof ApiError) {
-    // `filter_required` lists the filters this route accepts, so the
-    // translation keeps that list rather than hard-coding one that drifts.
-    const params = err.code === 'filter_required' ? { filters: filtersFrom(err.message) } : {};
+    // `filter_required` lists the filters this route accepts and
+    // `unknown_fields` the fields the caller got wrong, so the translation
+    // keeps that list rather than hard-coding one that drifts (#481).
+    const params =
+      err.code === 'filter_required'
+        ? { filters: filtersFrom(err.message) }
+        : err.code === 'unknown_fields'
+          ? { fields: filtersFrom(err.message) }
+          : {};
     return {
       statusCode: err.statusCode,
       body: {

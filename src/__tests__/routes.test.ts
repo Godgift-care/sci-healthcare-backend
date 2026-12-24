@@ -4048,13 +4048,13 @@ describe('GET /services filters and sorting (#239, #240)', () => {
 });
 
 describe('response hardening', () => {
-  it('sends the standard security headers, without a CSP', async () => {
+  it('sends the standard security headers, including a CSP', async () => {
     const res = await app.inject({ method: 'GET', url: '/health' });
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
     expect(res.headers['referrer-policy']).toBe('no-referrer');
     expect(res.headers['strict-transport-security']).toContain('max-age=');
-    expect(res.headers['content-security-policy']).toBeUndefined();
+    expect(String(res.headers['content-security-policy'])).toContain("default-src 'self'");
   });
 
   it('gzip-compresses responses above the threshold when asked', async () => {
