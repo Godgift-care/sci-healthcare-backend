@@ -37,6 +37,15 @@ Offset pagination was not removed — `?offset=` still works and is the only
 mode that returns `total`, which some screens need. The two modes are
 mutually exclusive: passing `cursor` ignores `offset`.
 
+**Update (#482):** every list route now has a cursor mode, `/attesters`
+included, and `?offset=` is deprecated. A request that names `offset` is
+still answered but gets `Deprecation: true` (`deprecateOffset` in
+`src/lib/cursor.ts`), and offset pages carry `nextCursor` so a client can move
+across without starting over. `/vouchers`, `/providers` and `/receipts`
+already return `total` in cursor mode on `?count=true` (#247), so on those
+routes the deprecation costs no feature. `/providers?near=` is exempt: a radius
+search is ranked by distance, which no cursor points into.
+
 Rejected: `OFFSET` as the only mechanism (O(offset) scans and unstable pages);
 page numbers (same problems, plus they invite crawling); an encrypted or
 signed cursor (the payload is public data the client already saw; the

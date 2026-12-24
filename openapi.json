@@ -992,7 +992,8 @@
                 },
                 "example": {
                   "error": "invalid_query",
-                  "issues": [
+                  "message": "Invalid query parameters",
+                  "details": [
                     {
                       "origin": "number",
                       "code": "too_small",
@@ -1007,7 +1008,7 @@
                 }
               }
             },
-            "description": "`error: invalid_query` for a `days` value outside 1–365, a `granularity` other than `day`, `week` or `month`, or a `fill` other than `true` or `false`. Note the key: this route reports the failing parameters under `issues`, where every other route uses `details`."
+            "description": "`error: invalid_query` for a `days` value outside 1–365, a `granularity` other than `day`, `week` or `month`, or a `fill` other than `true` or `false`, with the failing parameters under `details`."
           },
           "429": {
             "content": {
@@ -1380,6 +1381,269 @@
         }
       }
     },
+    "/v1/providers/{address}/onboarding": {
+      "get": {
+        "summary": "Provider verification status, missing documents and next steps",
+        "tags": [
+          "providers"
+        ],
+        "description": "Reports `verificationStatus` derived from the registry status, `verified`, `ready`, the state and reason of every required document, `missingDocuments` and the ordered `nextSteps` to complete onboarding. A `Pending`, `Suspended` or `Retired` provider is a valid 200 answer, not an error. The `{address}` must be a valid Stellar account address.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "address",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where one clinic is in onboarding: `verificationStatus` is derived from the registry status (`Pending` → `pending`, `Active` → `verified`, `Suspended` → `suspended`, `Retired` → `retired`), `verified` is true only for `Active`, and `ready` is true only when verified and every required document is `received`. `documents` lists the clinic profile document (its published off-chain metadata URI and a valid cached document) and the service catalogue (at least one active service), each with a short `reason` when missing or failed; `missingDocuments` names the ones that still need work and `nextSteps` gives the ordered actions to finish onboarding. An unverified clinic is a normal 200 answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "Raw registry status: Pending, Active, Suspended or Retired."
+                    },
+                    "verificationStatus": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "verified",
+                        "suspended",
+                        "retired",
+                        "unknown"
+                      ]
+                    },
+                    "verified": {
+                      "type": "boolean",
+                      "description": "True once the registry status is Active."
+                    },
+                    "ready": {
+                      "type": "boolean",
+                      "description": "True when verified and every required document is received."
+                    },
+                    "documents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "metadata",
+                              "services"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "received",
+                              "missing",
+                              "failed"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "status",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "missingDocuments": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "metadata",
+                          "services"
+                        ]
+                      }
+                    },
+                    "nextSteps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "name",
+                    "status",
+                    "verificationStatus",
+                    "verified",
+                    "ready",
+                    "documents",
+                    "missingDocuments",
+                    "nextSteps"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "address": "GBWBYKGC5OCRELVP5WHAKEMBSZMNUY3HOKVSYBQGLFNWWQHNH2SD53FZ",
+                  "name": "Kisumu Health Post",
+                  "status": "Pending",
+                  "verificationStatus": "pending",
+                  "verified": false,
+                  "ready": false,
+                  "documents": [
+                    {
+                      "key": "metadata",
+                      "label": "Clinic profile document",
+                      "status": "missing",
+                      "reason": "metadata_uri_missing"
+                    },
+                    {
+                      "key": "services",
+                      "label": "Service catalogue",
+                      "status": "missing",
+                      "reason": "no_active_services"
+                    }
+                  ],
+                  "missingDocuments": [
+                    "metadata",
+                    "services"
+                  ],
+                  "nextSteps": [
+                    "Publish a clinic profile document (name, address, hours, phone or location) and announce its URI on chain.",
+                    "Publish at least one active service with a price in the registry.",
+                    "Wait for the registry administrator to verify the clinic (status must become Active)."
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters",
+                  "details": [
+                    {
+                      "code": "custom",
+                      "path": [
+                        "address"
+                      ],
+                      "message": "must be a valid Stellar account address"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` when `{address}` is not a valid Stellar account address (length or StrKey checksum), with the Zod issues under `details`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found` for a well-formed address the registry event never carried."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/providers/{address}/services": {
       "get": {
         "summary": "A clinic's services and price list",
@@ -1561,7 +1825,8 @@
                   "additionalProperties": false
                 },
                 "example": {
-                  "error": "provider_not_found"
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
                 }
               }
             }
@@ -1759,7 +2024,7 @@
             }
           },
           "404": {
-            "description": "`error: provider_not_found` — and no `message`: this route answers the miss directly instead of throwing `ApiError`, so the envelope arrives with only its required key.",
+            "description": "`error: provider_not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1778,7 +2043,8 @@
                   "additionalProperties": false
                 },
                 "example": {
-                  "error": "provider_not_found"
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
                 }
               }
             }
@@ -3538,11 +3804,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "voucher_not_found"
+                  "error": "voucher_not_found",
+                  "message": "Voucher not found"
                 }
               }
             },
-            "description": "`error: voucher_not_found` — with no `message`, because this route answers the miss directly rather than throwing `ApiError`."
+            "description": "`error: voucher_not_found`."
           },
           "429": {
             "content": {
@@ -4785,7 +5052,8 @@
                 },
                 "example": {
                   "error": "invalid_query",
-                  "issues": [
+                  "message": "Invalid query parameters",
+                  "details": [
                     {
                       "origin": "number",
                       "code": "too_small",
@@ -4800,7 +5068,7 @@
                 }
               }
             },
-            "description": "`error: invalid_query` for a `limit` outside 1–100, reported under `issues` rather than `details` (as in `GET /stats/daily`)."
+            "description": "`error: invalid_query` for a `limit` outside 1–100 or an `all` other than `true`/`false`, with the failing parameters under `details`; `error: invalid_cursor` for a `cursor` this route did not issue."
           },
           "429": {
             "content": {
@@ -4906,11 +5174,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "attester_not_found"
+                  "error": "attester_not_found",
+                  "message": "Attester not found"
                 }
               }
             },
-            "description": "`error: attester_not_found`, with no `message`. An address is not checked against the StrKey rules on this route, so any well-formed path segment is answered with a 404 rather than a 400."
+            "description": "`error: attester_not_found`. An address is not checked against the StrKey rules on this route, so any well-formed path segment is answered with a 404 rather than a 400."
           },
           "429": {
             "content": {
@@ -5016,11 +5285,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "attester_not_found"
+                  "error": "attester_not_found",
+                  "message": "Attester not found"
                 }
               }
             },
-            "description": "`error: attester_not_found`, with no `message`."
+            "description": "`error: attester_not_found`."
           },
           "429": {
             "content": {
@@ -6258,7 +6528,8 @@
                 },
                 "example": {
                   "error": "invalid_query",
-                  "issues": [
+                  "message": "Invalid query parameters",
+                  "details": [
                     {
                       "origin": "number",
                       "code": "too_small",
@@ -6273,7 +6544,7 @@
                 }
               }
             },
-            "description": "`error: invalid_query` for a `days` value outside 1–365, a `granularity` other than `day`, `week` or `month`, or a `fill` other than `true` or `false`. Note the key: this route reports the failing parameters under `issues`, where every other route uses `details`."
+            "description": "`error: invalid_query` for a `days` value outside 1–365, a `granularity` other than `day`, `week` or `month`, or a `fill` other than `true` or `false`, with the failing parameters under `details`."
           },
           "429": {
             "content": {
@@ -6646,6 +6917,269 @@
         }
       }
     },
+    "/providers/{address}/onboarding": {
+      "get": {
+        "summary": "Provider verification status, missing documents and next steps",
+        "tags": [
+          "providers"
+        ],
+        "description": "Reports `verificationStatus` derived from the registry status, `verified`, `ready`, the state and reason of every required document, `missingDocuments` and the ordered `nextSteps` to complete onboarding. A `Pending`, `Suspended` or `Retired` provider is a valid 200 answer, not an error. The `{address}` must be a valid Stellar account address.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "address",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where one clinic is in onboarding: `verificationStatus` is derived from the registry status (`Pending` → `pending`, `Active` → `verified`, `Suspended` → `suspended`, `Retired` → `retired`), `verified` is true only for `Active`, and `ready` is true only when verified and every required document is `received`. `documents` lists the clinic profile document (its published off-chain metadata URI and a valid cached document) and the service catalogue (at least one active service), each with a short `reason` when missing or failed; `missingDocuments` names the ones that still need work and `nextSteps` gives the ordered actions to finish onboarding. An unverified clinic is a normal 200 answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "Raw registry status: Pending, Active, Suspended or Retired."
+                    },
+                    "verificationStatus": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "verified",
+                        "suspended",
+                        "retired",
+                        "unknown"
+                      ]
+                    },
+                    "verified": {
+                      "type": "boolean",
+                      "description": "True once the registry status is Active."
+                    },
+                    "ready": {
+                      "type": "boolean",
+                      "description": "True when verified and every required document is received."
+                    },
+                    "documents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "metadata",
+                              "services"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "received",
+                              "missing",
+                              "failed"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "status",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "missingDocuments": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "metadata",
+                          "services"
+                        ]
+                      }
+                    },
+                    "nextSteps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "name",
+                    "status",
+                    "verificationStatus",
+                    "verified",
+                    "ready",
+                    "documents",
+                    "missingDocuments",
+                    "nextSteps"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "address": "GBWBYKGC5OCRELVP5WHAKEMBSZMNUY3HOKVSYBQGLFNWWQHNH2SD53FZ",
+                  "name": "Kisumu Health Post",
+                  "status": "Pending",
+                  "verificationStatus": "pending",
+                  "verified": false,
+                  "ready": false,
+                  "documents": [
+                    {
+                      "key": "metadata",
+                      "label": "Clinic profile document",
+                      "status": "missing",
+                      "reason": "metadata_uri_missing"
+                    },
+                    {
+                      "key": "services",
+                      "label": "Service catalogue",
+                      "status": "missing",
+                      "reason": "no_active_services"
+                    }
+                  ],
+                  "missingDocuments": [
+                    "metadata",
+                    "services"
+                  ],
+                  "nextSteps": [
+                    "Publish a clinic profile document (name, address, hours, phone or location) and announce its URI on chain.",
+                    "Publish at least one active service with a price in the registry.",
+                    "Wait for the registry administrator to verify the clinic (status must become Active)."
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid query parameters",
+                  "details": [
+                    {
+                      "code": "custom",
+                      "path": [
+                        "address"
+                      ],
+                      "message": "must be a valid Stellar account address"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "`error: invalid_query` when `{address}` is not a valid Stellar account address (length or StrKey checksum), with the Zod issues under `details`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found` for a well-formed address the registry event never carried."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/providers/{address}/services": {
       "get": {
         "summary": "A clinic's services and price list",
@@ -6827,7 +7361,8 @@
                   "additionalProperties": false
                 },
                 "example": {
-                  "error": "provider_not_found"
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
                 }
               }
             }
@@ -7025,7 +7560,7 @@
             }
           },
           "404": {
-            "description": "`error: provider_not_found` — and no `message`: this route answers the miss directly instead of throwing `ApiError`, so the envelope arrives with only its required key.",
+            "description": "`error: provider_not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7044,7 +7579,8 @@
                   "additionalProperties": false
                 },
                 "example": {
-                  "error": "provider_not_found"
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
                 }
               }
             }
@@ -8804,11 +9340,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "voucher_not_found"
+                  "error": "voucher_not_found",
+                  "message": "Voucher not found"
                 }
               }
             },
-            "description": "`error: voucher_not_found` — with no `message`, because this route answers the miss directly rather than throwing `ApiError`."
+            "description": "`error: voucher_not_found`."
           },
           "429": {
             "content": {
@@ -10051,7 +10588,8 @@
                 },
                 "example": {
                   "error": "invalid_query",
-                  "issues": [
+                  "message": "Invalid query parameters",
+                  "details": [
                     {
                       "origin": "number",
                       "code": "too_small",
@@ -10066,7 +10604,7 @@
                 }
               }
             },
-            "description": "`error: invalid_query` for a `limit` outside 1–100, reported under `issues` rather than `details` (as in `GET /stats/daily`)."
+            "description": "`error: invalid_query` for a `limit` outside 1–100 or an `all` other than `true`/`false`, with the failing parameters under `details`; `error: invalid_cursor` for a `cursor` this route did not issue."
           },
           "429": {
             "content": {
@@ -10172,11 +10710,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "attester_not_found"
+                  "error": "attester_not_found",
+                  "message": "Attester not found"
                 }
               }
             },
-            "description": "`error: attester_not_found`, with no `message`. An address is not checked against the StrKey rules on this route, so any well-formed path segment is answered with a 404 rather than a 400."
+            "description": "`error: attester_not_found`. An address is not checked against the StrKey rules on this route, so any well-formed path segment is answered with a 404 rather than a 400."
           },
           "429": {
             "content": {
@@ -10282,11 +10821,12 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "attester_not_found"
+                  "error": "attester_not_found",
+                  "message": "Attester not found"
                 }
               }
             },
-            "description": "`error: attester_not_found`, with no `message`."
+            "description": "`error: attester_not_found`."
           },
           "429": {
             "content": {

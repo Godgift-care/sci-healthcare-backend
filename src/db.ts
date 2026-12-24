@@ -52,6 +52,31 @@ export const queryStats = { queries: 0 };
 
 const testInstrumentation = env.NODE_ENV === 'test';
 
+/**
+ * Decides whether one Prisma operation fails, for chaos tests (#484).
+ *
+ * Called with the model and operation about to run; returning an error makes
+ * that operation reject with it before it reaches the database, exactly as a
+ * dropped connection or an exhausted pool would. Returning null lets it run.
+ */
+export type DatabaseFaultInjector = (model: string | undefined, operation: string) => Error | null;
+
+let faultInjector: DatabaseFaultInjector | null = null;
+
+/**
+ * Installs (or, with null, removes) a database fault injector.
+ *
+ * Test-only by construction: outside `NODE_ENV=test` this throws rather than
+ * let a stray import make production queries fail, and the check in the query
+ * extension below is skipped entirely, so production pays one boolean test.
+ */
+export function injectDatabaseFaults(injector: DatabaseFaultInjector | null): void {
+  if (!testInstrumentation) {
+    throw new Error('injectDatabaseFaults is only available under NODE_ENV=test');
+  }
+  faultInjector = injector;
+}
+
 export type DatabaseUrlOptions = {
   poolSize?: number | undefined;
   statementTimeoutMs?: number | undefined;
@@ -114,7 +139,11 @@ export const prisma = client.$extends({
   query: {
     $allModels: {
       $allOperations: async ({ model, operation, query, args }) => {
-        if (testInstrumentation) queryStats.queries += 1;
+        if (testInstrumentation) {
+          queryStats.queries += 1;
+          const fault = faultInjector?.(model, operation);
+          if (fault) throw fault;
+        }
         return observeDatabaseQuery(
           model,
           operation,
