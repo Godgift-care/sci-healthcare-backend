@@ -43,7 +43,7 @@ export function registerVoucherEvents(app: FastifyInstance): void {
 
 /** Stored event data is JSON text; a row that will not parse is surfaced
  *  as null rather than crashing the endpoint. */
-function parseEventData(data: string): unknown {
+export function parseEventData(data: string): unknown {
   try {
     return JSON.parse(data);
   } catch {

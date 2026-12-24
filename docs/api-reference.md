@@ -27,7 +27,7 @@ Errors all use one envelope, whatever layer rejected the request:
 `details` is present only when there is something structured to add (for
 example the Zod issues for a bad query). Error codes: `invalid_query`,
 `filter_required`, `invalid_code`, `provider_not_found`, `service_not_found`,
-`voucher_not_found`, `receipt_not_found`, `route_not_found`, `method_not_allowed`,
+`voucher_not_found`, `dispute_not_found`, `receipt_not_found`, `route_not_found`, `method_not_allowed`,
 `rate_limited`, `stream_full`, `bad_request`, `internal_error`, `database_unavailable`.
 Any other 5xx is `internal_error`; the cause stays in the log, never in the response.
 
@@ -81,6 +81,7 @@ shared cache never hands one client's French error to another who asked in Swahi
 | `GET /vouchers` | Vouchers by `funder`, `provider`, `beneficiaryRef` or `status`; `?include=receipt,provider` embeds related records |
 | `GET /vouchers/:id` | One voucher, with its care receipt if settled, attester and dispute outcome; `?include=receipt,provider` embeds the canonical forms |
 | `GET /vouchers/:id/events` | Every contract event for a voucher, oldest first, with transaction hashes |
+| `GET /disputes/:id/timeline` | Every event in a dispute's lifecycle, oldest first, with its status and outcome; `id` is the voucher id |
 | `GET /transactions/:hash/events` | Contract events for a 64-hex transaction hash, in ledger order; unknown hashes return an empty list, invalid hashes return 400 |
 | `GET /receipts?beneficiaryRef=` | A patient's settled care history |
 | `GET /countries` | Countries with at least one active clinic and their clinic counts |
@@ -558,6 +559,62 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
     ]
   }
   ```
+- **`GET /v1/disputes/:id/timeline`**: What happened in one dispute, oldest first. `id` is the voucher id: a voucher is disputed at most once. An unknown voucher and one that was never disputed both return `404 dispute_not_found`.
+  ```bash
+  curl http://localhost:8080/v1/disputes/5/timeline
+  ```
+  ```json
+  {
+    "disputeId": "5",
+    "status": "Resolved",
+    "reason": 2,
+    "outcome": "Provider",
+    "resolvedAt": "2026-10-14T16:00:00.000Z",
+    "resolvedBy": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "total": 3,
+    "events": [
+      {
+        "id": "ce-5",
+        "contract": "voucher",
+        "name": "voucher_attested",
+        "ledger": 40,
+        "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+        "closedAt": "2026-10-14T06:00:00.000Z",
+        "data": {
+          "voucher_id": "5",
+          "attester": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "id": "ce-6",
+        "contract": "voucher",
+        "name": "voucher_disputed",
+        "ledger": 42,
+        "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+        "closedAt": "2026-10-14T11:00:00.000Z",
+        "data": {
+          "voucher_id": "5",
+          "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+          "reason_code": 2
+        }
+      },
+      {
+        "id": "ce-7",
+        "contract": "voucher",
+        "name": "dispute_resolved",
+        "ledger": 44,
+        "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+        "closedAt": "2026-10-14T16:00:00.000Z",
+        "data": {
+          "voucher_id": "5",
+          "admin": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "refunded_funder": false
+        }
+      }
+    ]
+  }
+  ```
+  `status` is `Open` or `Resolved`, `outcome` is `Funder` (refunded) or `Provider` (paid), and `reason` is the contract's reason code. `events` holds `voucher_attested`, `voucher_disputed`, `dispute_resolved`, and `voucher_settled` or `voucher_refunded`. The other fields come from the voucher itself, so they are still there when `EVENT_RETENTION_DAYS` has pruned the events.
 - **`GET /v1/vouchers/due`**: Unredeemed vouchers nearing expiration.
   ```bash
   curl "http://localhost:8080/v1/vouchers/due?withinHours=24"
