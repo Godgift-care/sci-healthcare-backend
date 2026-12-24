@@ -92,6 +92,8 @@ model Service {
   id     String  @id // "{providerAddress}:{code}"
   code   Int
   label  String
+  /// Free-text description, indexed for full-text search.
+  description  String?
   /// Postgres enforces non-negative price via CHECK constraint (SQLite skips it).
   price  String // i128 as decimal string; JS numbers cannot hold these // pg:decimal
   active Boolean @default(true)
@@ -117,6 +119,8 @@ model Service {
 
 model Voucher {
   id                 String    @id // on-chain u64 as string
+  /// Free-text memo from the contract, indexed for full-text search.
+  memo               String? // pg:text
   /// Numeric mirror of `id`, and the only correct way to order vouchers by
   /// id: `id` is a string, so `ORDER BY id` is lexicographic and puts
   /// voucher 10 before voucher 9 (issue #61).

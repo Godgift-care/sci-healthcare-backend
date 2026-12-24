@@ -3005,6 +3005,17 @@
         }
       }
     },
+    "/v1/search": {
+      "get": {
+        "summary": "Full-text search across vouchers, providers, and services",
+        "description": "Search term is matched against voucher memos, provider names, and service descriptions using PostgreSQL full-text search (`plainto_tsquery`). Requires authentication via `x-api-key` header.",
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/v1/funders/{address}": {
       "get": {
         "summary": "A funder's voucher counts and value by status",
@@ -8537,6 +8548,17 @@
                 "example": 5
               }
             }
+          }
+        }
+      }
+    },
+    "/search": {
+      "get": {
+        "summary": "Full-text search across vouchers, providers, and services",
+        "description": "Search term is matched against voucher memos, provider names, and service descriptions using PostgreSQL full-text search (`plainto_tsquery`). Requires authentication via `x-api-key` header.",
+        "responses": {
+          "200": {
+            "description": "Default Response"
           }
         }
       }
