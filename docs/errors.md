@@ -102,6 +102,10 @@ the `allowed` list.
 
 `404`. The voucher has no receipt, usually because it has not settled.
 
+### dispute_not_found
+
+`404`. No dispute has been raised for the given voucher.
+
 ### attester_not_found
 
 `404`. No attester with this address has been indexed.

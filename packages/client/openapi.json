@@ -4307,8 +4307,8 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "type": "about:blank",
-                  "title": "Not Found",
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#dispute_not_found",
+                  "title": "Dispute not found",
                   "status": 404,
                   "detail": "Dispute not found",
                   "instance": "/v1/disputes/999999/timeline",
@@ -10529,8 +10529,8 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "type": "about:blank",
-                  "title": "Not Found",
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#dispute_not_found",
+                  "title": "Dispute not found",
                   "status": 404,
                   "detail": "Dispute not found",
                   "instance": "/v1/disputes/999999/timeline",
