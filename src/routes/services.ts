@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
 import { compareBaseUnits, fromBaseUnits, isBaseUnitAmount } from '../lib/amounts.js';
 import { lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { countParam } from '../lib/cursor.js';
@@ -12,6 +11,8 @@ import {
   formatServicePrice,
   scheduledPriceOf,
 } from '../lib/services.js';
+import * as serviceRepository from '../repositories/services.js';
+import * as voucherRepository from '../repositories/vouchers.js';
 
 type CatalogueRow = {
   code: number;
@@ -113,9 +114,7 @@ function compareEntries(
 }
 
 async function computeServiceStats() {
-  const vouchers = await prisma.voucher.findMany({
-    select: { serviceCode: true, providerAddress: true, amount: true },
-  });
+  const vouchers = await voucherRepository.listServiceAmounts();
   // Labels live in each clinic's catalog, keyed by (clinic, code).
   const labelOf = await serviceLabels(vouchers);
 
@@ -174,17 +173,7 @@ export function serviceRoutes(app: FastifyInstance): void {
       }
       const { q, minPrice, maxPrice, sort, order, count } = parsed.data;
 
-      const rows = await prisma.service.findMany({
-        where: { active: true, provider: { status: 'Active' } },
-        select: {
-          code: true,
-          label: true,
-          price: true,
-          upcomingPrice: true,
-          upcomingFrom: true,
-          providerAddress: true,
-        },
-      });
+      const rows = await serviceRepository.listOfferedServices();
 
       // One moment for the whole page, so the band cannot mix a price from
       // before a schedule with one from after it.
@@ -236,10 +225,7 @@ export function serviceRoutes(app: FastifyInstance): void {
       throw new ApiError(400, 'invalid_code', 'code must be a non-negative integer');
     }
 
-    const rows = await prisma.service.findMany({
-      where: { code: serviceCode, active: true, provider: { status: 'Active' } },
-      include: { provider: { select: { address: true, name: true, country: true } } },
-    });
+    const rows = await serviceRepository.listServiceOffers(serviceCode);
     if (rows.length === 0) throw new ApiError(404, 'service_not_found', 'Service not found');
 
     const now = new Date();

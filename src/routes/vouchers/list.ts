@@ -1,8 +1,5 @@
-import type { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 
-import { prisma } from '../../db.js';
-import { voucherSeq } from '../../lib/voucher-seq.js';
 import { decodeCursor, deprecateOffset, encodeCursor, nextPageLink } from '../../lib/cursor.js';
 import { ApiError } from '../../lib/errors.js';
 import { applyFields, parseFields } from '../../lib/fields.js';
@@ -10,9 +7,10 @@ import { isRefundable, isSettleable } from '../../lib/lifecycle.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../../lib/rate-limits.js';
 import { serviceLabels } from '../../lib/services.js';
 import { matchesByOriginalVoucherId } from '../../lib/sponsors.js';
-import { amountBound, idOrder, pageByWhere, parseWithin, voucherSelect } from './query.js';
+import * as voucherRepository from '../../repositories/vouchers.js';
+import type { VoucherFilter } from '../../repositories/vouchers.js';
+import { parseWithin, voucherSelect } from './query.js';
 import { serialise, serialisePage } from './serialiser.js';
-import type { Row } from './serialiser.js';
 import type { Include } from './schema.js';
 import { dueQuery, listQuery, VOUCHER_FIELDS } from './schema.js';
 
@@ -80,27 +78,15 @@ export function registerVoucherList(app: FastifyInstance): void {
         );
       }
 
-      const where: Prisma.VoucherWhereInput = {
-        ...(funder ? { funder } : {}),
-        ...(provider ? { providerAddress: provider } : {}),
-        ...(beneficiaryRef ? { beneficiaryRef } : {}),
-        ...(status ? { status: { in: status } } : {}),
-        ...(createdFrom || createdTo
-          ? {
-              createdAt: {
-                ...(createdFrom ? { gte: new Date(createdFrom) } : {}),
-                ...(createdTo ? { lte: new Date(createdTo) } : {}),
-              },
-            }
-          : {}),
-        ...(minAmount || maxAmount
-          ? {
-              amountKey: {
-                ...(minAmount ? { gte: amountBound(minAmount) } : {}),
-                ...(maxAmount ? { lte: amountBound(maxAmount) } : {}),
-              },
-            }
-          : {}),
+      const filter: VoucherFilter = {
+        funder,
+        provider,
+        beneficiaryRef,
+        status,
+        createdFrom: createdFrom ? new Date(createdFrom) : undefined,
+        createdTo: createdTo ? new Date(createdTo) : undefined,
+        minAmount,
+        maxAmount,
       };
 
       if (cursor) {
@@ -108,48 +94,12 @@ export function registerVoucherList(app: FastifyInstance): void {
         if (!decoded) {
           throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
         }
-        /**
-         * The walk below is ordered by `(createdAt, seq, id)`, where `seq` is
-         * the numeric voucher id — ordering by the `id` string would put
-         * voucher 10 before voucher 9 (#61). A keyset predicate has to compare
-         * the columns it orders by, so the cursor row's own `seq` is read
-         * here: one lookup by primary key, exact even for a row whose `seq` is
-         * null because its id was hand-written (`bulk-0001`) rather than
-         * indexed off the chain.
-         */
-        const cursorRow = await prisma.voucher.findUnique({
-          where: { id: decoded.id },
-          select: { seq: true },
-        });
-        // A cursor can outlive its row (a rebuilt read model, a pruned
-        // fixture): then the id's own numeric value is all there is to go on.
-        const cursorSeq = cursorRow ? cursorRow.seq : voucherSeq(decoded.id);
-        const at = new Date(decoded.createdAt);
-        const afterCursor: Prisma.VoucherWhereInput[] =
-          cursorSeq === null
-            ? [
-                { createdAt: { lt: at } },
-                // The cursor row is in the unnumbered tail, which is ordered
-                // by id, so the boundary is an id comparison.
-                { createdAt: at, seq: null, id: { lt: decoded.id } },
-              ]
-            : [
-                { createdAt: { lt: at } },
-                { createdAt: at, seq: { lt: cursorSeq } },
-                // Same numeric id, different string id — only reachable for
-                // ids that differ in form alone (`9` and `09`). Listed so the
-                // predicate matches the `id` tie-break of the order exactly.
-                { createdAt: at, seq: cursorSeq, id: { lt: decoded.id } },
-                // Rows with no seq sort after every numbered one.
-                { createdAt: at, seq: null },
-              ];
-        const cursorWhere: Prisma.VoucherWhereInput = { ...where, OR: afterCursor };
-        const rows = (await prisma.voucher.findMany({
-          where: cursorWhere,
+        const rows = await voucherRepository.listVouchersAfter({
+          filter,
+          after: { createdAt: new Date(decoded.createdAt), id: decoded.id },
           select: voucherSelect(fieldSet),
-          orderBy: [{ createdAt: 'desc' }, ...idOrder('desc')],
           take: limit + 1,
-        })) as unknown as Row[];
+        });
         const hasNext = rows.length > limit;
         const page = hasNext ? rows.slice(0, limit) : rows;
         const last = page[page.length - 1];
@@ -159,7 +109,7 @@ export function registerVoucherList(app: FastifyInstance): void {
         // #247: a keyset page does not count unless asked, because that would
         // be a second aggregate query on every page. The count uses the same
         // filters as the page, without the cursor predicate.
-        const total = count ? await prisma.voucher.count({ where }) : undefined;
+        const total = count ? await voucherRepository.countVouchers(filter) : undefined;
         return {
           ...(total === undefined ? {} : { total }),
           limit,
@@ -169,15 +119,18 @@ export function registerVoucherList(app: FastifyInstance): void {
       }
 
       deprecateOffset(req.query, reply);
-      const { rows, total } = await pageByWhere(
-        where,
-        sort,
-        order,
-        limit + 1,
-        offset,
-        fieldSet,
-        count,
-      );
+      const [rows, total] = await Promise.all([
+        voucherRepository.listVouchers({
+          filter,
+          select: voucherSelect(fieldSet),
+          sort,
+          order,
+          take: limit + 1,
+          skip: offset,
+        }),
+        // #247: skipped entirely unless `?count=true` asked for it.
+        count ? voucherRepository.countVouchers(filter) : Promise.resolve(undefined),
+      ]);
 
       const hasNext = rows.length > limit;
       const page = hasNext ? rows.slice(0, limit) : rows;
@@ -211,16 +164,10 @@ export function registerVoucherDue(app: FastifyInstance): void {
     const now = Date.now();
     const deadline = parseWithin(within, now);
 
-    const where = {
-      ...(funder ? { funder } : {}),
-      ...(provider ? { providerAddress: provider } : {}),
-      status: { in: ['Funded', 'Claimed', 'Attested'] },
-    };
-
-    const rows = await prisma.voucher.findMany({
-      where,
-      include: { provider: true },
-      orderBy: { expiresAt: 'asc' },
+    const rows = await voucherRepository.listVouchersByExpiry({
+      funder,
+      provider,
+      status: ['Funded', 'Claimed', 'Attested'],
     });
 
     const due = rows.filter((v) => {

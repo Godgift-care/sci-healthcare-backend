@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
 import { ApiError } from '../lib/errors.js';
+import * as contractEventRepository from '../repositories/contract-events.js';
 
 /** A transaction hash is exactly 32 bytes, represented as 64 hexadecimal digits. */
 const TX_HASH = /^[0-9a-fA-F]{64}$/;
@@ -24,10 +24,7 @@ export function transactionRoutes(app: FastifyInstance): void {
         throw new ApiError(400, 'invalid_query', 'Invalid transaction hash');
       }
 
-      const events = await prisma.contractEvent.findMany({
-        where: { txHash: hash.toLowerCase() },
-        orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
-      });
+      const events = await contractEventRepository.listEventsByTransaction(hash.toLowerCase());
 
       return {
         txHash: hash.toLowerCase(),
