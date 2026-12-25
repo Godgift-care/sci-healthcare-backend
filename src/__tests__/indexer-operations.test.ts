@@ -46,6 +46,7 @@ async function clearDatabase(): Promise<void> {
     prisma.servicePriceChange.deleteMany(),
     prisma.governanceEvent.deleteMany(),
     prisma.contractEvent.deleteMany(),
+    prisma.contractEventArchive.deleteMany(),
     prisma.failedEvent.deleteMany(),
     prisma.faucetDrip.deleteMany(),
     prisma.reconcileMismatch.deleteMany(),

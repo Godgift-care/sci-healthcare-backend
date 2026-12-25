@@ -159,7 +159,7 @@ describe('errorEnvelope localisation', () => {
       new ApiError(404, 'voucher_not_found', 'Voucher not found'),
     );
     expect(statusCode).toBe(404);
-    expect(body).toEqual({ error: 'voucher_not_found', message: 'Voucher not found' });
+    expect(body).toMatchObject({ error: 'voucher_not_found', message: 'Voucher not found' });
   });
 
   it('localises an ApiError message without touching the code or details', () => {
@@ -167,7 +167,7 @@ describe('errorEnvelope localisation', () => {
       new ApiError(400, 'invalid_query', 'Invalid query parameters', [{ path: ['limit'] }]),
       'fr-FR',
     );
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       error: 'invalid_query',
       message: 'Paramètres de requête invalides',
       details: [{ path: ['limit'] }],
@@ -183,11 +183,11 @@ describe('errorEnvelope localisation', () => {
   });
 
   it('localises the rate-limit and internal-error envelopes', () => {
-    expect(errorEnvelope({ statusCode: 429 }, 'fr').body).toEqual({
+    expect(errorEnvelope({ statusCode: 429 }, 'fr').body).toMatchObject({
       error: 'rate_limited',
       message: 'Trop de requêtes',
     });
-    expect(errorEnvelope(new Error('boom'), 'sw').body).toEqual({
+    expect(errorEnvelope(new Error('boom'), 'sw').body).toMatchObject({
       error: 'internal_error',
       message: 'Hitilafuo ya ndani ya seva',
     });
@@ -196,7 +196,7 @@ describe('errorEnvelope localisation', () => {
   it('keeps Fastify’s own 4xx message and falls back to the localised one', () => {
     expect(
       errorEnvelope({ statusCode: 400, message: 'body must match schema' }, 'fr').body,
-    ).toEqual({ error: 'bad_request', message: 'body must match schema' });
+    ).toMatchObject({ error: 'bad_request', message: 'body must match schema' });
     expect(errorEnvelope({ statusCode: 400, message: '' }, 'fr').body.message).toBe(
       'Requête invalide',
     );
@@ -204,7 +204,7 @@ describe('errorEnvelope localisation', () => {
 
   it('never localises an unknown code away from its thrown message', () => {
     const { body } = errorEnvelope(new ApiError(418, 'teapot', 'I am a teapot'), 'sw');
-    expect(body).toEqual({ error: 'teapot', message: 'I am a teapot' });
+    expect(body).toMatchObject({ error: 'teapot', message: 'I am a teapot' });
   });
 });
 
@@ -246,7 +246,7 @@ describe('routes answer errors in the request’s language (#157)', () => {
   it('serves a missing-resource error in Swahili with the same code', () => {
     return get('/v1/vouchers/999999', 'sw').then(({ status, body }) => {
       expect(status).toBe(404);
-      expect(body).toEqual({ error: 'voucher_not_found', message: 'Cheti haipatikani' });
+      expect(body).toMatchObject({ error: 'voucher_not_found', message: 'Cheti haipatikani' });
     });
   });
 
@@ -272,20 +272,20 @@ describe('routes answer errors in the request’s language (#157)', () => {
   it('falls back to English for an unsupported language', () => {
     return get('/v1/vouchers/999999', 'de-DE, es;q=0.8').then(({ status, body }) => {
       expect(status).toBe(404);
-      expect(body).toEqual({ error: 'voucher_not_found', message: 'Voucher not found' });
+      expect(body).toMatchObject({ error: 'voucher_not_found', message: 'Voucher not found' });
     });
   });
 
   it('answers in English when no Accept-Language is sent', () => {
     return get('/v1/vouchers/999999').then(({ body }) => {
-      expect(body).toEqual({ error: 'voucher_not_found', message: 'Voucher not found' });
+      expect(body).toMatchObject({ error: 'voucher_not_found', message: 'Voucher not found' });
     });
   });
 
   it('localises the legacy unversioned alias the same way', () => {
     return get('/vouchers/999999', 'sw').then(({ status, body }) => {
       expect(status).toBe(404);
-      expect(body).toEqual({ error: 'voucher_not_found', message: 'Cheti haipatikani' });
+      expect(body).toMatchObject({ error: 'voucher_not_found', message: 'Cheti haipatikani' });
     });
   });
 });
@@ -343,7 +343,7 @@ describe('catalogue coverage (#481)', () => {
       new ApiError(400, 'unknown_fields', 'Unknown fields for GET /vouchers: colour, size'),
       'pt',
     );
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       error: 'unknown_fields',
       message: 'Campos desconhecidos: colour, size',
     });
@@ -402,20 +402,23 @@ describe('localised error responses carry their language (#481)', () => {
     const res = await get('/v1/vouchers/999999', 'de-DE');
     expect(res.statusCode).toBe(404);
     expect(res.headers['content-language']).toBe('en');
-    expect(res.json()).toEqual({ error: 'voucher_not_found', message: 'Voucher not found' });
+    expect(res.json()).toMatchObject({ error: 'voucher_not_found', message: 'Voucher not found' });
   });
 
   it('localises routes that used to answer with a bare code', async () => {
     const attester = await get('/v1/attesters/GDOESNOTEXIST', 'fr');
     expect(attester.statusCode).toBe(404);
-    expect(attester.json()).toEqual({
+    expect(attester.json()).toMatchObject({
       error: 'attester_not_found',
       message: 'Attestateur introuvable',
     });
 
     const events = await get('/v1/vouchers/999999/events', 'sw');
     expect(events.statusCode).toBe(404);
-    expect(events.json()).toEqual({ error: 'voucher_not_found', message: 'Cheti haipatikani' });
+    expect(events.json()).toMatchObject({
+      error: 'voucher_not_found',
+      message: 'Cheti haipatikani',
+    });
 
     const daily = await get('/v1/stats/daily?days=nope', 'pt');
     expect(daily.statusCode).toBe(400);

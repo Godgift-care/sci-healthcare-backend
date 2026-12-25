@@ -473,6 +473,7 @@ describe('GET /health and /stats', () => {
       source.indexOf("app.get(\n    '/version'"),
     );
     expect(handler).not.toContain('prisma');
+    expect(handler).not.toContain('Repository');
     expect(handler).not.toContain('server.');
 
     try {

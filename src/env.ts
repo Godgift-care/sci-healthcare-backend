@@ -18,6 +18,9 @@ function isValidHttpUrl(val: string): boolean {
   }
 }
 
+/** Upper bound on `EVENT_RETENTION_DAYS` (#457): one year of hot event history. */
+export const MAX_EVENT_RETENTION_DAYS = 365;
+
 /** The two parsed fields the CORS rule reads. */
 type CorsConfig = { NODE_ENV: string; CORS_ORIGIN: string };
 
@@ -79,9 +82,10 @@ const envShape = z.object({
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
   DATABASE_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   DATABASE_SLOW_QUERY_MS: z.coerce.number().int().nonnegative().default(500),
-  // Prune ContractEvent rows older than this many days, for settled/refunded
-  // vouchers only (#275). 0 or unset keeps the full log forever.
-  EVENT_RETENTION_DAYS: z.coerce.number().int().nonnegative().default(0),
+  // Archive ContractEvent rows older than this many days, for settled/refunded
+  // vouchers only (#275, #457). 0 or unset keeps the full hot log forever;
+  // the upper bound keeps a misconfigured window from emptying the log at once.
+  EVENT_RETENTION_DAYS: z.coerce.number().int().min(0).max(MAX_EVENT_RETENTION_DAYS).default(0),
 
   STELLAR_NETWORK: z.enum(['testnet', 'public', 'futurenet']).default('testnet'),
   // One of these two is required. `SOROBAN_RPC_URLS` is the comma-separated
