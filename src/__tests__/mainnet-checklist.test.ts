@@ -311,8 +311,8 @@ describe('names used in the checklist still exist', () => {
     const defined = [...repoFile('ops/alerts.yml').matchAll(/- alert: (\w+)/g)].map(
       (m) => m[1] ?? '',
     );
-    expect(defined.length).toBe(9);
-    expect(checklist).toContain('nine rules');
+    expect(defined.length).toBe(11);
+    expect(checklist).toContain('eleven rules');
     for (const name of checklist.match(/\bSci\w+\b/g) ?? []) {
       expect(defined, `${name} is not an alert this repository ships`).toContain(name);
     }
