@@ -16,8 +16,8 @@ uptime monitor and the alerting rules are described in
 ## Indexer health events
 
 While the indexer holds the lease it emits a structured `info` entry with
-message `indexer health` every `INDEXER_HEALTH_INTERVAL_MS` (default 60000),
-and once on its first completed cycle. The top-level fields are `processedRate`
+message `indexer health` every 60 seconds (configurable with the
+`healthIntervalMs` indexer option), and once on its first completed cycle. The top-level fields are `processedRate`
 (events per second over the interval), `queueDepth` (ledgers waiting behind the
 cursor, also reported as `lagLedgers`), `errorCount` (failed cycles plus skipped
 events in the interval), `processed`, `cursorLedger` and `latestLedger`.
