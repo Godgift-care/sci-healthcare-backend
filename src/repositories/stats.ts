@@ -62,6 +62,25 @@ export async function settledTotals(): Promise<SettledTotals> {
   };
 }
 
+/**
+ * Exact sum of every voucher amount, in base units (#456).
+ *
+ * Postgres sums in SQL so the value stays exact at the top of i128; SQLite
+ * uses BigInt for the same reason as `settledTotals` (issue #60).
+ */
+export async function totalVoucherValue(): Promise<string> {
+  if (isPostgres) {
+    const [row] = await prisma.$queryRaw<{ totalValue: string }[]>`
+      SELECT COALESCE(SUM("amount"::numeric), 0)::text AS "totalValue"
+      FROM "Voucher"`;
+    if (!row) throw new Error('totalVoucherValue: Postgres aggregate returned no row');
+    return row.totalValue;
+  }
+
+  const vouchers = await prisma.voucher.findMany({ select: { amount: true } });
+  return vouchers.reduce((acc, voucher) => acc + BigInt(voucher.amount), 0n).toString();
+}
+
 export function countFaucetDrips(): Promise<number> {
   return prisma.faucetDrip.count();
 }

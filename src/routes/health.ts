@@ -139,31 +139,13 @@ const aggregateStatsResponse = z.object({
     .describe('Settled vouchers divided by total vouchers, fixed to four decimal places.'),
 });
 
-/**
- * Exact sum of every voucher amount, in base units. Postgres sums in SQL so
- * the value stays exact at the top of i128; SQLite uses BigInt for the same
- * reason as `settledTotals` (issue #60).
- */
-async function totalVoucherValue(): Promise<string> {
-  if (isPostgres) {
-    const [row] = await prisma.$queryRaw<{ totalValue: string }[]>`
-      SELECT COALESCE(SUM("amount"::numeric), 0)::text AS "totalValue"
-      FROM "Voucher"`;
-    if (!row) throw new Error('totalVoucherValue: Postgres aggregate returned no row');
-    return row.totalValue;
-  }
-
-  const vouchers = await prisma.voucher.findMany({ select: { amount: true } });
-  return vouchers.reduce((acc, voucher) => acc + BigInt(voucher.amount), 0n).toString();
-}
-
 /** System-wide programme KPIs for the dashboard aggregate endpoint (#456). */
 async function aggregateStats(): Promise<AggregateStatsResponse> {
   const [totalVouchers, totalValue, activeProviders, settledVouchers] = await Promise.all([
-    prisma.voucher.count(),
-    totalVoucherValue(),
-    prisma.provider.count({ where: { status: 'Active' } }),
-    prisma.voucher.count({ where: { status: 'Settled' } }),
+    voucherRepository.countVouchers(),
+    statsRepository.totalVoucherValue(),
+    providerRepository.countProviders({ status: 'Active' }),
+    voucherRepository.countVouchers({ status: ['Settled'] }),
   ]);
 
   return {
