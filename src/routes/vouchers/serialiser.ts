@@ -5,38 +5,10 @@ import { receiptsByVoucherId } from '../../lib/receipts.js';
 import { serviceKey, serviceLabels } from '../../lib/services.js';
 import { matchesByOriginalVoucherId, type VoucherMatch } from '../../lib/sponsors.js';
 import { includesField } from '../../lib/fields.js';
+import type { VoucherRow } from '../../repositories/vouchers.js';
 import type { Include } from './schema.js';
 
-export type Row = {
-  id: string;
-  funder: string;
-  beneficiaryRef: string;
-  serviceCode: number;
-  amount: string;
-  status: string;
-  createdAt: Date;
-  expiresAt: Date;
-  claimedAt: Date | null;
-  claimedWithProof: boolean | null;
-  attestedAt: Date | null;
-  attestedBy: string | null;
-  disputeDeadline: Date | null;
-  /** The window the funder chose at funding time; null until read (#319). */
-  disputeWindowSecs: number | null;
-  /** SHA-256 the clinic must reveal to claim; null unless presence-gated (#319). */
-  presenceCommitment: string | null;
-  disputeReason: number | null;
-  disputeResolvedAt: Date | null;
-  disputeResolvedBy: string | null;
-  disputeOutcome: string | null;
-  settledNet: string | null;
-  settledFee: string | null;
-  /** Absent on a page whose fieldset left it out, unless `sort=updated` (#234). */
-  updatedAt?: Date;
-  providerAddress: string;
-  /** Absent on a page whose fieldset left `provider` out (#321). */
-  provider?: { name: string; country: string };
-};
+export type Row = VoucherRow;
 
 export function serialise(v: Row, labels: Map<string, string>, match: VoucherMatch | null) {
   const refundable = refundableAt(v);

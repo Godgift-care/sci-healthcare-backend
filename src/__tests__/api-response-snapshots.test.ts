@@ -550,6 +550,23 @@ async function seedFixture(): Promise<void> {
         voucherId: '6',
         data: JSON.stringify({ voucher_id: '6', net: '14850000', fee: '150000' }),
       },
+      ...(
+        [
+          ['ce-5', 'voucher_attested', 40, 30, { attester: ATTESTER }],
+          ['ce-6', 'voucher_disputed', 42, 25, { funder: FUNDER, reason_code: 2 }],
+          ['ce-7', 'dispute_resolved', 44, 20, { admin: ADMIN, refunded_funder: false }],
+        ] as const
+      ).map(([id, name, ledger, hours, data]) => ({
+        id,
+        contractId: VOUCHER,
+        contract: 'voucher',
+        name,
+        ledger,
+        txHash: '9'.repeat(64),
+        closedAt: hoursAgo(hours),
+        voucherId: '5',
+        data: JSON.stringify({ voucher_id: '5', ...data }),
+      })),
       {
         id: 'ce-reg',
         contractId: REGISTRY,
@@ -730,6 +747,7 @@ const REQUESTS: ReadonlyArray<readonly [string, string]> = [
   ['GET /v1/vouchers/due', `/v1/vouchers/due?funder=${FUNDER}&within=7d`],
   ['GET /v1/vouchers/{id}', '/v1/vouchers/1'],
   ['GET /v1/vouchers/{id}/events', '/v1/vouchers/1/events'],
+  ['GET /v1/disputes/{id}/timeline', '/v1/disputes/5/timeline'],
   ['GET /v1/transactions/{hash}/events', `/v1/transactions/${TX_HASH}/events`],
   ['GET /v1/receipts', `/v1/receipts?provider=${CLINIC}`],
   ['GET /v1/receipts.csv', `/v1/receipts.csv?provider=${CLINIC}`],

@@ -494,22 +494,28 @@ export type ApiErrorDetail = {
 export const API_ERROR_CODES = [
   // Validation of the request itself.
   'bad_request',
+  'payload_too_large',
+  'payload_too_deep',
   'invalid_query',
   'invalid_cursor',
   'invalid_code',
   'invalid_limit',
+  'unknown_fields',
   'filter_required',
   // A lookup that found nothing, or an id the read model does not have.
   'provider_not_found',
   'service_not_found',
   'voucher_not_found',
+  'dispute_not_found',
   'receipt_not_found',
   'attester_not_found',
+  'sponsor_not_found',
   'route_not_found',
   'method_not_allowed',
   // Refusals that are about the server rather than the request.
   'rate_limited',
   'database_unavailable',
+  'maintenance_mode',
   'internal_error',
   'stream_full',
 ] as const;
@@ -518,15 +524,28 @@ export const API_ERROR_CODES = [
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 
 /**
- * The one body every route answers a failure with.
+ * The one body every route answers a failure with: an RFC 9457 problem, sent
+ * as `application/problem+json`.
  *
- * `error` is the stable, never-localised code to switch on; `message` is
- * written for a human and follows the request `Accept-Language`, so it is
- * subject to change and is missing on the routes that answer a lookup failure
- * directly; `details` (or `issues`, on two routes) names the offending
- * parameter when the refusal has that information.
+ * `error` is the stable, never-localised code to switch on. `detail` (and
+ * `message`, the same text under its older name) is written for a human and
+ * follows the request `Accept-Language`, so it is subject to change. `details`
+ * names the offending parameters when the refusal has that information.
+ *
+ * Everything but `error` is optional here because a server older than this
+ * client may not send it.
  */
 export type ApiErrorEnvelope = {
+  /** Identifies the kind of problem and links to its documentation. */
+  type?: string;
+  /** The kind of problem in English, the same for every occurrence. */
+  title?: string;
+  /** The HTTP status code, repeated in the body. */
+  status?: number;
+  /** What went wrong this time, in the request's language. */
+  detail?: string;
+  /** The path that was refused, without its query string. */
+  instance?: string;
   error: string;
   message?: string;
   details?: unknown;

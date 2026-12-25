@@ -133,7 +133,8 @@ describe('versioned paths', () => {
     const legacy = await app.inject({ method: 'GET', url: '/vouchers' });
     const v1 = await app.inject({ method: 'GET', url: '/v1/vouchers' });
     expect(v1.statusCode).toBe(legacy.statusCode);
-    expect(v1.json()).toEqual(legacy.json());
+    // `instance` names the path that was asked for, so it is the one difference.
+    expect(v1.json()).toEqual({ ...legacy.json(), instance: '/v1/vouchers' });
     expect(v1.headers['deprecation']).toBeUndefined();
   });
 });
@@ -142,7 +143,7 @@ describe('error envelope', () => {
   it('404s unknown routes in the envelope', async () => {
     const res = await app.inject({ method: 'GET', url: '/does-not-exist' });
     expect(res.statusCode).toBe(404);
-    expect(res.json()).toEqual({
+    expect(res.json()).toMatchObject({
       error: 'route_not_found',
       message: 'Route GET /does-not-exist not found',
     });
@@ -160,11 +161,12 @@ describe('error envelope', () => {
   it('400s a missing required filter without details', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/vouchers' });
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toEqual({
+    expect(res.json()).toMatchObject({
       error: 'filter_required',
       message:
         'Provide at least one of: funder, provider, beneficiaryRef, status, createdFrom, createdTo, minAmount, maxAmount, attester, disputeOutcome, disputeReason, updatedSince',
     });
+    expect(res.json()).not.toHaveProperty('details');
   });
 
   it('500s unexpected failures as internal_error without leaking the cause', async () => {
@@ -177,7 +179,8 @@ describe('error envelope', () => {
       url: `/vouchers?funder=${FUNDER}&count=true`,
     });
     expect(res.statusCode).toBe(500);
-    expect(res.json()).toEqual({ error: 'internal_error', message: 'Internal server error' });
+    expect(res.json()).toMatchObject({ error: 'internal_error', message: 'Internal server error' });
+    expect(res.body).not.toContain('10.0.0.7');
   });
 });
 

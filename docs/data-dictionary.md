@@ -242,9 +242,11 @@ the current price; a label-only upsert does not write here.
 
 ## `ContractEvent`
 
-Append-only log of every contract event the indexer processes. The
-projection tables hold the latest state; this holds what happened, in
-ledger order, with the transaction that proved it.
+Hot log of every contract event the indexer processes. The projection tables
+hold the latest state; this holds what happened, in ledger order, with the
+transaction that proved it. Once `EVENT_RETENTION_DAYS` is positive, eligible
+rows older than the cutoff are moved transactionally into
+`ContractEventArchive` so this table stays small without losing history.
 
 | Column | Type | Nullable | Written from | Notes |
 | --- | --- | --- | --- | --- |
@@ -257,6 +259,22 @@ ledger order, with the transaction that proved it.
 | `closedAt` | `DateTime` | No | ledger close time | |
 | `voucherId` | `String?` | Yes | `voucher_id` field when present | Null for events that are not about a voucher |
 | `data` | `String` | No | decoded event fields, serialised as JSON | Text rather than a native JSON column: SQLite has no JSON type. Addresses and amounts are strings, never JS numbers |
+
+## `ContractEventArchive`
+
+Cold archive of `ContractEvent` rows older than `EVENT_RETENTION_DAYS` (#457). Identical columns and indexes to `ContractEvent`, so an archived row keeps its exact shape and no history is lost when the hot log is trimmed. Only events of final vouchers (`Settled`, `Refunded`) and events with no voucher are moved, one transactional batch at a time; open-voucher history stays in the hot log. Primary key on `id` makes repeated runs idempotent — an event already in the archive is not inserted twice.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `String` | No | copied from `ContractEvent.id` | Primary key, so replaying or retrying an archive pass never duplicates a row |
+| `contractId` | `String` | No | copied from `ContractEvent.contractId` | |
+| `contract` | `String` | No | copied from `ContractEvent.contract` | `registry`, `voucher`, `receipt` (or `unknown`) |
+| `name` | `String` | No | copied from `ContractEvent.name` | |
+| `ledger` | `Int` | No | copied from `ContractEvent.ledger` | |
+| `txHash` | `String` | No | copied from `ContractEvent.txHash` | |
+| `closedAt` | `DateTime` | No | copied from `ContractEvent.closedAt` | Ledger close time; this is what the retention cutoff is measured against |
+| `voucherId` | `String?` | Yes | copied from `ContractEvent.voucherId` | Null for events that are not about a voucher |
+| `data` | `String` | No | copied from `ContractEvent.data` | Decoded event fields, serialised as JSON |
 
 ## `FailedEvent`
 
