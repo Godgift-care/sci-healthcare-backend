@@ -1,9 +1,9 @@
 /**
  * Localised error messages, keyed by error code (#157).
  *
- * Every response body keeps the same `{ error, message, details? }` envelope
- * and the same machine-readable `error` code; only the human-readable
- * `message` changes with the request's `Accept-Language`. The app is being
+ * Every error body keeps the same shape (see `ProblemDetails`) and the same
+ * machine-readable `error` code; only the human-readable `detail` and
+ * `message` change with the request's `Accept-Language`. The app is being
  * translated into French and Swahili, and users see API errors through the
  * app, so the message they read should be in their language.
  *
@@ -49,6 +49,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     database_unavailable: 'Database is unavailable, retry in {seconds} seconds',
     rate_limited: 'Too many requests',
     bad_request: 'Bad request',
+    payload_too_large: 'Request body is too large',
+    payload_too_deep: 'JSON nesting depth exceeds maximum allowed',
     route_not_found: 'Route {method} {url} not found',
     method_not_allowed: 'Method {method} not allowed for {path}; allowed: {allowed}',
     invalid_query: 'Invalid query parameters',
@@ -58,6 +60,7 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     service_not_found: 'Service not found',
     receipt_not_found: 'Receipt not found',
     voucher_not_found: 'Voucher not found',
+    dispute_not_found: 'Dispute not found',
     maintenance_mode: 'Service is undergoing maintenance, retry in {seconds} seconds',
     filter_required: 'Provide at least one of: {filters}',
   },
@@ -71,6 +74,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     maintenance_mode: 'Le service est en maintenance, réessayez dans {seconds} secondes',
     rate_limited: 'Trop de requêtes',
     bad_request: 'Requête invalide',
+    payload_too_large: 'Le corps de la requête est trop volumineux',
+    payload_too_deep: 'La profondeur d’imbrication JSON dépasse la limite autorisée',
     route_not_found: 'Route {method} {url} introuvable',
     method_not_allowed:
       'La méthode {method} n’est pas autorisée pour {path} ; méthodes autorisées : {allowed}',
@@ -81,6 +86,7 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     service_not_found: 'Service introuvable',
     receipt_not_found: 'Reçu introuvable',
     voucher_not_found: 'Bon de soins introuvable',
+    dispute_not_found: 'Litige introuvable',
     filter_required: 'Fournissez au moins l’un des éléments suivants : {filters}',
     stream_full: 'Cette instance détient déjà trop de flux ouverts ; réessayez dans un instant.',
   },
@@ -94,6 +100,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     maintenance_mode: 'Huduma inafanyiwa matengenezo, jaribu tena baada ya sekunde {seconds}',
     rate_limited: 'Maombi mengi mno',
     bad_request: 'Ombi lisilokubalika',
+    payload_too_large: 'Ukubwa wa mwili wa ombi umezidi kikomo',
+    payload_too_deep: 'Kina cha muundo wa JSON kimezidi kikomo kinachoruhusiwa',
     route_not_found: 'Njia {method} {url} haipatikani',
     method_not_allowed: 'Njia {method} hairuhusiwi kwa {path}; njia zinazoruhusiwa: {allowed}',
     invalid_query: 'Vipimo vya hoja visivyo sahihi',
@@ -103,6 +111,7 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     service_not_found: 'Huduma haipatikani',
     receipt_not_found: 'Risiti haipatikani',
     voucher_not_found: 'Cheti haipatikani',
+    dispute_not_found: 'Mgogoro haupatikani',
     filter_required: 'Toa angalau moja kati ya: {filters}',
     stream_full: 'Kiolesura hiki kina mifumo mingi mno iliyowazi; jaribu tena baada ya muda mfupi.',
   },
@@ -116,6 +125,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     maintenance_mode: 'O serviço está em manutenção, tente novamente em {seconds} segundos',
     rate_limited: 'Demasiadas pedidos',
     bad_request: 'Pedido inválido',
+    payload_too_large: 'O corpo do pedido excede o tamanho máximo permitido',
+    payload_too_deep: 'A profundidade de aninhamento JSON excede o máximo permitido',
     route_not_found: 'Rota {method} {url} não encontrada',
     method_not_allowed: 'O método {method} não é permitido para {path}; permitidos: {allowed}',
     invalid_query: 'Parâmetros de consulta inválidos',
@@ -125,6 +136,7 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     service_not_found: 'Serviço não encontrado',
     receipt_not_found: 'Recibo não encontrado',
     voucher_not_found: 'Vale de saúde não encontrado',
+    dispute_not_found: 'Disputa não encontrada',
     filter_required: 'Forneça pelo menos um dos seguintes: {filters}',
     stream_full: 'Esta instância já tem demasiados fluxos abertos; tente novamente em breve.',
   },
@@ -137,6 +149,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     database_unavailable: 'Bayanan kula ba su samu ba, sake gwada bayan daƙiƙa {seconds}',
     rate_limited: 'Buƙatoci da yawa',
     bad_request: 'Buƙata mara inganci',
+    payload_too_large: 'Girman jikin buƙata ya wuce iyaka',
+    payload_too_deep: 'Zurfin tsarin JSON ya wuce iyakar da aka yarda',
     route_not_found: 'Hanya {method} {url} ba ta samu ba',
     method_not_allowed:
       'Hanya {method} ba ta halatta ga {path}; hanyoyin da aka halatta: {allowed}',
@@ -147,6 +161,7 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     service_not_found: 'Sabis ba ta samu ba',
     receipt_not_found: 'Rasidin ba ta samu ba',
     voucher_not_found: 'Takardar izini ba ta samu ba',
+    dispute_not_found: 'Ba a samu jayayya ba',
     maintenance_mode: 'Ana kula da sabis, sake gwada bayan daƙiƙa {seconds}',
     filter_required: 'Samar da akalla ɗaya daga cikin: {filters}',
     stream_full:
@@ -161,6 +176,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     database_unavailable: 'Àkójọpọ̀ dátà kò wà, gbìyànjú lẹ́ẹ̀kan sí lẹ́yìn ìṣẹ́jú {seconds}',
     rate_limited: 'Àwọn ìbéèrè pọ̀ jù',
     bad_request: 'Ìbéèrè tí kò tọ́',
+    payload_too_large: 'Ìwọ̀n ara ìbéèrè ju ààlà lọ',
+    payload_too_deep: 'Ìjìnlẹ̀ ìtòpọ̀ JSON ju ààlà tí a gbà lọ',
     route_not_found: 'Ọ̀nà {method} {url} kò sí',
     method_not_allowed: 'Ọ̀nà {method} kò wà fún {path}; àwọn tí a gbà: {allowed}',
     invalid_query: 'Àwọn ìpínnu ìbéèrè tí kò tọ́',
@@ -170,6 +187,7 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     service_not_found: 'Iṣẹ́ kò sí',
     receipt_not_found: 'Àfihàn kò sí',
     voucher_not_found: 'Àmì ìdánilójú kò sí',
+    dispute_not_found: 'Àríyànjiyàn kò sí',
     maintenance_mode: 'Iṣẹ́ ń ṣe àtúnṣe, gbìyànjú lẹ́ẹ̀kan sí lẹ́yìn ìṣẹ́jú {seconds}',
     filter_required: 'Pèsè ó kéré jù ọ̀kan nínú: {filters}',
     stream_full: 'Àpẹẹrẹ yìí ní ọ̀pọ̀lọpọ̀ àwọn ìsopọ̀ tí a ṣí; gbìyànjú lẹ́ẹ̀kan sí lẹ́yìn ìṣéjú díẹ̀.',
@@ -183,6 +201,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     database_unavailable: 'Ọnọdụ data adịghị, nwaa ọzọ mgbe sekọnd {seconds} gachara',
     rate_limited: 'Arịrịọ ọtụtụ karị',
     bad_request: 'Arịrịọ na-ezighi ezi',
+    payload_too_large: 'Oke ahụ arịrịọ karịrị oke a kwadoro',
+    payload_too_deep: 'Omimi ntinye JSON karịrị oke a kwadoro',
     route_not_found: 'Ụzọ {method} {url} adịghị',
     method_not_allowed: 'Ụzọ {method} anaghị ekwe maka {path}; ndị ekwenyere: {allowed}',
     invalid_query: 'Ihe omume enyere na-ezighi ezi',
@@ -192,6 +212,7 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     service_not_found: 'Ọrụ adịghị',
     receipt_not_found: 'Ajịcha adịghị',
     voucher_not_found: 'Akwụkwọ nkwenye adịghị',
+    dispute_not_found: 'Esemokwu adịghị',
     maintenance_mode: 'A na-eme ntụzi ọrụ, nwaa ọzọ mgbe sekọnd {seconds} gachara',
     filter_required: "Nyere ma ọ bụ otu n'ime ndị a: {filters}",
     stream_full: "Nlele a nọ n'olu ọtụtụ ihe n'ime ya ugbu a; nwaa ọzọ oge ntakịrị.",
@@ -205,6 +226,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     database_unavailable: 'قاعدة البيانات غير متاحة، أعد المحاولة بعد {seconds} ثانية',
     rate_limited: 'طلبات كثيرة جداً',
     bad_request: 'طلب غير صالح',
+    payload_too_large: 'حجم محتوى الطلب يتجاوز الحد المسموح به',
+    payload_too_deep: 'عمق تداخل JSON يتجاوز الحد الأقصى المسموح به',
     route_not_found: 'المسار {method} {url} غير موجود',
     method_not_allowed: 'الأسلوب {method} غير مسموح لـ {path}؛ المسموح به: {allowed}',
     invalid_query: 'معاملات الاستعلام غير صالحة',
@@ -214,6 +237,7 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     service_not_found: 'الخدمة غير موجودة',
     receipt_not_found: 'الإيصال غير موجود',
     voucher_not_found: 'القسيمة غير موجودة',
+    dispute_not_found: 'النزاع غير موجود',
     maintenance_mode: 'الخدمة في وضع الصيانة، أعد المحاولة بعد {seconds} ثانية',
     filter_required: 'قدّم على الأقل أحد العناصر التالية: {filters}',
     stream_full: 'تحتفظ هذه الواجهة بعدد كبير من الاتصالات المفتوحة؛ أعد المحاولة بعد لحظات.',

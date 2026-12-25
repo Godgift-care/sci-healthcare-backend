@@ -145,57 +145,48 @@ describe('error responses for every route (#296)', () => {
     expect(extra).toEqual([]);
   });
 
-  it('refers every error body to the shared schema, or to the route’s own', () => {
+  it('refers every error body to the shared problem schema', () => {
     // The readiness report is the only documented error with no schema at all:
     // a failed check is an answer, not a rejected request, so it gets the
     // example and nothing that a client generator would have to trust.
-    // Everything else points at the one shared envelope, except a route that
-    // already declared its own narrower schema — `GET /providers/{address}/stats`
-    // answers a miss without a `message`, and says so in its schema.
+    // Everything else points at the one shared schema. A route that declared its
+    // own would also be serialised by it, which strips the members it omits.
     const NO_SCHEMA = new Set(['GET /ready 503']);
     const envelope = JSON.stringify({ $ref: '#/components/schemas/ErrorEnvelope' });
     const wrong: string[] = [];
-    const routeDeclared: string[] = [];
     for (const op of operations) {
       for (const [status, response] of Object.entries(op.responses)) {
         if (SUCCESS.test(status)) continue;
-        const media = Object.values(response.content ?? {})[0];
+        const [mediaType, media] = Object.entries(response.content ?? {})[0] ?? [];
         const label = `${op.key} ${status}`;
         if (media?.schema === undefined) {
           if (!NO_SCHEMA.has(label)) wrong.push(`${label} has no schema`);
           continue;
         }
         const actual = JSON.stringify(media.schema);
-        if (actual === envelope) continue;
-        const schema = media.schema as {
-          required?: unknown;
-          properties?: { error?: { enum?: unknown } };
-        };
-        if (!(schema.properties?.error?.enum instanceof Array)) {
-          wrong.push(`${label} ${actual}`);
-          continue;
+        if (actual !== envelope || mediaType !== 'application/problem+json') {
+          wrong.push(`${label} ${mediaType} ${actual}`);
         }
-        routeDeclared.push(label);
-        expect(schema.required, label).toEqual(['error']);
-        const example = API_DOCS[op.key]?.errors?.[status]?.example as { error?: string };
-        expect(schema.properties?.error?.enum, label).toContain(example?.error);
       }
     }
     expect(wrong).toEqual([]);
-    expect(routeDeclared.sort()).toEqual([
-      'GET /providers/{address}/services 404',
-      'GET /providers/{address}/services 404',
-      'GET /providers/{address}/stats 404',
-      'GET /providers/{address}/stats 404',
-    ]);
   });
 
-  it('publishes the shared error schema with only `error` required', () => {
+  it('publishes the shared error schema with every RFC 9457 member', () => {
     const envelope = document.components?.schemas?.ErrorEnvelope as
       { required?: unknown; properties?: Record<string, unknown> } | undefined;
     expect(envelope).toBeDefined();
-    expect(envelope?.required).toEqual(['error']);
-    expect(Object.keys(envelope?.properties ?? {})).toEqual(['error', 'message', 'details']);
+    expect(envelope?.required).toEqual(['type', 'title', 'status', 'detail', 'error', 'message']);
+    expect(Object.keys(envelope?.properties ?? {})).toEqual([
+      'type',
+      'title',
+      'status',
+      'detail',
+      'instance',
+      'error',
+      'message',
+      'details',
+    ]);
   });
 
   it('uses only codes the typed client lists for `error`', () => {
@@ -250,7 +241,10 @@ describe('the documented examples are the bodies the API sends', () => {
     const res = await app.inject({ method: 'GET', url: `/v1/vouchers/${absentVoucherId()}` });
     expect(res.statusCode).toBe(404);
     const documented = API_DOCS['GET /vouchers/{id}']?.errors?.['404'];
-    expect(res.json()).toEqual(documented?.example);
+    expect({ ...res.json(), instance: '' }).toEqual({
+      ...(documented?.example as object),
+      instance: '',
+    });
   });
 
   it('reports an events lookup miss in the full envelope, exactly as documented', async () => {
@@ -262,7 +256,10 @@ describe('the documented examples are the bodies the API sends', () => {
     });
     const documented = API_DOCS['GET /vouchers/{id}/events']?.errors?.['404'];
     expect(res.statusCode).toBe(404);
-    expect(res.json()).toEqual(documented?.example);
+    expect({ ...res.json(), instance: '' }).toEqual({
+      ...(documented?.example as object),
+      instance: '',
+    });
   });
 
   it('documents every field the provider routes send', async () => {
