@@ -6,6 +6,10 @@ dist/
 coverage/
 openapi.json
 
+# Vitest file snapshots are generated with `vitest -u` in exact serialised
+# form; hand-formatting them would make every run fail the snapshot check.
+src/__tests__/snapshots/
+
 # Prisma owns its migration SQL.
 prisma/migrations/
 

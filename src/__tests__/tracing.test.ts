@@ -1,17 +1,28 @@
 import { randomUUID } from 'node:crypto';
 
-import { SpanStatusCode } from '@opentelemetry/api';
+import { SpanStatusCode, trace } from '@opentelemetry/api';
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import type { FastifyBaseLogger } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { buildApp } from '../app.js';
 import { prisma } from '../db.js';
 import { WebhookDispatcher, WEBHOOK_SIGNATURE_HEADER } from '../lib/webhooks.js';
 import { server } from '../stellar/client.js';
 import { Indexer } from '../stellar/indexer.js';
 import { collectEvents } from '../stellar/paging.js';
-import { isTracingEnabled, startTracingIfConfigured, withSpan } from '../tracing.js';
+import { createServer } from '../stellar/rpc-pool.js';
+import {
+  extractTraceContext,
+  isTracingEnabled,
+  parseTraceparent,
+  parseTracestate,
+  startTracingIfConfigured,
+  traceContextHeaders,
+  traceparentHeader,
+  withSpan,
+} from '../tracing.js';
 
 /**
  * OpenTelemetry tracing (#54).
@@ -158,6 +169,187 @@ describe('withSpan', () => {
     expect(parent).toBeDefined();
     // OTel SDK 2.x exposes the parent as `parentSpanContext`.
     expect(child?.parentSpanContext?.spanId).toBe(parent?.spanContext().spanId);
+  });
+
+  const INCOMING_TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
+  const INCOMING_SPAN_ID = '00f067aa0ba902b7';
+  const INCOMING_TRACEPARENT = `00-${INCOMING_TRACE_ID}-${INCOMING_SPAN_ID}-01`;
+
+  it('parses valid W3C traceparent and tracestate values', () => {
+    expect(parseTraceparent(INCOMING_TRACEPARENT)).toEqual({
+      traceId: INCOMING_TRACE_ID,
+      spanId: INCOMING_SPAN_ID,
+      traceFlags: 1,
+    });
+    expect(parseTraceparent(['  ' + INCOMING_TRACEPARENT + ' '])).not.toBeNull();
+    expect(parseTracestate('vendor=value, other=thing')?.serialize()).toBe(
+      'vendor=value,other=thing',
+    );
+  });
+
+  it('rejects invalid traceparent values instead of trusting them', () => {
+    const id = INCOMING_TRACE_ID;
+    const span = INCOMING_SPAN_ID;
+    expect(parseTraceparent(undefined)).toBeNull();
+    expect(parseTraceparent('')).toBeNull();
+    expect(parseTraceparent(`00-${'0'.repeat(32)}-${span}-01`)).toBeNull();
+    expect(parseTraceparent(`00-${id}-${'0'.repeat(16)}-01`)).toBeNull();
+    expect(parseTraceparent(`ff-${id}-${span}-01`)).toBeNull();
+    expect(parseTraceparent(`00-${id}-${span}-01-extra`)).toBeNull();
+    expect(parseTraceparent(`00-${id.toUpperCase()}-${span}-01`)).toBeNull();
+  });
+
+  it('extracts context only when traceparent is valid', () => {
+    const valid = extractTraceContext({
+      traceparent: INCOMING_TRACEPARENT,
+      tracestate: 'congo=t61rcWkgMzE',
+    });
+    const spanContext = trace.getSpanContext(valid);
+    expect(spanContext).toMatchObject({
+      traceId: INCOMING_TRACE_ID,
+      spanId: INCOMING_SPAN_ID,
+      isRemote: true,
+    });
+    expect(spanContext?.traceState?.get('congo')).toBe('t61rcWkgMzE');
+
+    const invalid = extractTraceContext({
+      traceparent: `00-${'0'.repeat(32)}-${INCOMING_SPAN_ID}-01`,
+      tracestate: 'congo=t61rcWkgMzE',
+    });
+    expect(trace.getSpanContext(invalid)).toBeUndefined();
+  });
+
+  it('formats traceparent and tracestate headers from a span', async () => {
+    const parent = extractTraceContext({
+      traceparent: INCOMING_TRACEPARENT,
+      tracestate: 'vendor=value',
+    });
+    await withSpan(
+      'test.outgoing',
+      async (span) => {
+        const headers = traceContextHeaders(span);
+        expect(headers.traceparent).toBe(`00-${INCOMING_TRACE_ID}-${span.spanContext().spanId}-01`);
+        expect(headers.tracestate).toBe('vendor=value');
+        expect(traceparentHeader(span)).toBe(headers.traceparent);
+      },
+      { parent },
+    );
+  });
+
+  it('continues an incoming W3C trace context on an API request span (#451)', async () => {
+    const app = await buildApp({ logger: false });
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/version',
+        headers: {
+          traceparent: INCOMING_TRACEPARENT,
+          tracestate: 'vendor=value',
+        },
+      });
+      expect(res.statusCode).toBe(200);
+
+      const requestSpan = exporter
+        .getFinishedSpans()
+        .find((s) => s.attributes['http.request.method'] === 'GET');
+      expect(requestSpan).toBeDefined();
+      expect(requestSpan?.name).toBe('GET /version');
+      expect(requestSpan?.spanContext().traceId).toBe(INCOMING_TRACE_ID);
+      expect(requestSpan?.parentSpanContext?.spanId).toBe(INCOMING_SPAN_ID);
+      expect(requestSpan?.spanContext().traceState?.get('vendor')).toBe('value');
+      expect(requestSpan?.attributes['http.route']).toBe('/version');
+      expect(requestSpan?.attributes['http.response.status_code']).toBe(200);
+    } finally {
+      await app.close();
+      exporter.reset();
+    }
+  });
+
+  it('starts a new trace when an API request has no valid traceparent (#451)', async () => {
+    const app = await buildApp({ logger: false });
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/version',
+        headers: { traceparent: 'not-a-traceparent' },
+      });
+      expect(res.statusCode).toBe(200);
+      const requestSpan = exporter
+        .getFinishedSpans()
+        .find((s) => s.attributes['http.request.method'] === 'GET');
+      expect(requestSpan).toBeDefined();
+      expect(requestSpan?.parentSpanContext).toBeUndefined();
+      expect(requestSpan?.spanContext().traceId).toMatch(/^[0-9a-f]{32}$/);
+      expect(requestSpan?.spanContext().traceId).not.toBe(INCOMING_TRACE_ID);
+    } finally {
+      await app.close();
+      exporter.reset();
+    }
+  });
+
+  it('propagates the active request trace to an outgoing Soroban RPC request (#451)', async () => {
+    const app = await buildApp({ logger: false });
+    // Registering a route after buildApp but before inject is safe; it exercises
+    // the request hook exactly as a real route's RPC call would.
+    app.get('/__trace-rpc-test', async () => {
+      const rpcServer = createServer('https://rpc.example.test');
+      const handlers = (
+        rpcServer.httpClient.interceptors.request as unknown as {
+          handlers: Array<{
+            fulfilled: (config: { headers?: Record<string, string> }) => {
+              headers?: Record<string, string>;
+            };
+          }>;
+        }
+      ).handlers;
+      const config = handlers[0]!.fulfilled({ headers: {} });
+      return config.headers ?? {};
+    });
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/__trace-rpc-test',
+        headers: {
+          traceparent: INCOMING_TRACEPARENT,
+          tracestate: 'vendor=value',
+        },
+      });
+      expect(res.statusCode).toBe(200);
+      const headers = res.json() as Record<string, string>;
+      expect(headers.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+      expect(headers.traceparent).toContain(INCOMING_TRACE_ID);
+      expect(headers.tracestate).toBe('vendor=value');
+
+      const requestSpan = exporter
+        .getFinishedSpans()
+        .find((s) => s.attributes['http.route'] === '/__trace-rpc-test');
+      expect(headers.traceparent).toContain(requestSpan!.spanContext().spanId);
+    } finally {
+      await app.close();
+      exporter.reset();
+    }
+  });
+
+  it('propagates the indexer cycle trace to outgoing Soroban RPC requests (#451)', async () => {
+    const rpcServer = createServer('https://rpc.example.test');
+    const handlers = (
+      rpcServer.httpClient.interceptors.request as unknown as {
+        handlers: Array<{
+          fulfilled: (config: { headers?: Record<string, string> }) => {
+            headers?: Record<string, string>;
+          };
+        }>;
+      }
+    ).handlers;
+
+    const sentHeaders = await withSpan('indexer.cycle', async (span) => {
+      const config = handlers[0]!.fulfilled({ headers: {} });
+      expect(config.headers?.traceparent).toContain(span.spanContext().traceId);
+      expect(config.headers?.traceparent).toContain(span.spanContext().spanId);
+      return config.headers;
+    });
+    expect(sentHeaders?.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/);
+    exporter.reset();
   });
 
   /** One due outbox row for the tracing cases below. */
