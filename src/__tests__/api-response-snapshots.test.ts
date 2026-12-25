@@ -724,6 +724,7 @@ const REQUESTS: ReadonlyArray<readonly [string, string]> = [
   ['GET /v1/ready', '/v1/ready'],
   ['GET /v1/indexer', '/v1/indexer'],
   ['GET /v1/stats', '/v1/stats'],
+  ['GET /v1/stats/aggregate', '/v1/stats/aggregate'],
   ['GET /v1/stats/disputes', '/v1/stats/disputes'],
   ['GET /v1/stats/funnel', '/v1/stats/funnel'],
   ['GET /v1/stats/daily', '/v1/stats/daily'],

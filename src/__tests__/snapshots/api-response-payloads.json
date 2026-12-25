@@ -1033,6 +1033,17 @@
       "faucetWallets": 2
     }
   },
+  "GET /v1/stats/aggregate": {
+    "request": "/v1/stats/aggregate",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "totalVouchers": 7,
+      "totalValue": "175000000",
+      "activeProviders": 2,
+      "settlementRate": "0.2857"
+    }
+  },
   "GET /v1/stats/daily": {
     "request": "/v1/stats/daily",
     "status": 200,

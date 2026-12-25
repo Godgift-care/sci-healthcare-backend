@@ -580,11 +580,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/aggregate",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -624,11 +629,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/aggregate",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6923,11 +6933,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/aggregate",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6967,11 +6982,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/aggregate",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
