@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 
 import compress from '@fastify/compress';
+import { SpanKind, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -57,6 +58,7 @@ import { streamRoutes } from './routes/stream.js';
 import { transactionRoutes } from './routes/transactions.js';
 import { voucherRoutes } from './routes/vouchers/index.js';
 import { DEFAULT_RATE_LIMIT } from './lib/rate-limits.js';
+import { extractTraceContext, runWithTraceContext, startSpan } from './tracing.js';
 
 /** Update annually — the test fails when this date is less than 30 days away. */
 export const SECURITY_TXT_EXPIRES = '2027-11-23T00:00:00.000Z';
@@ -143,6 +145,7 @@ export type BuildAppOptions = {
 declare module 'fastify' {
   interface FastifyRequest {
     apiKeyId: string | null;
+    traceSpan: Span | null;
   }
 }
 
@@ -221,6 +224,54 @@ export async function buildApp(
       if (socket.writable) socket.write(clientErrorResponse(err));
       socket.destroy(err);
     },
+  });
+
+  // One server span per request, continuing an incoming W3C trace context
+  // when the caller supplied one (#451), and active for the rest of the
+  // request so outgoing RPC calls inherit the same trace.
+  app.decorateRequest('traceSpan', null);
+  const requestSpanEnd = new WeakMap<FastifyRequest, () => void>();
+  app.addHook('onRequest', (req, reply, done) => {
+    const path = req.url.split('?')[0]!.split('#')[0]!;
+    const route = req.routeOptions.url;
+    const parent = extractTraceContext(req.headers);
+    const span = startSpan(`${req.method} ${route ?? path}`, {
+      parent,
+      kind: SpanKind.SERVER,
+      attributes: {
+        'http.request.method': req.method,
+        'url.path': path,
+        ...(route !== undefined ? { 'http.route': route } : {}),
+      },
+    });
+    req.traceSpan = span;
+
+    let finished = false;
+    const finish = (): void => {
+      if (finished) return;
+      finished = true;
+      span.setAttribute('http.response.status_code', reply.statusCode);
+      if (reply.statusCode >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
+      span.end();
+    };
+    requestSpanEnd.set(req, finish);
+    // A hijacked response (the SSE stream) never reaches onResponse; its
+    // socket close is the fallback that ends the span exactly once.
+    reply.raw.once('close', finish);
+
+    runWithTraceContext(trace.setSpan(parent, span), () => done());
+  });
+
+  app.addHook('onError', async (req, _reply, err) => {
+    const span = req.traceSpan;
+    if (!span) return;
+    span.recordException(err);
+    span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
+  });
+
+  app.addHook('onResponse', (req, _reply, done) => {
+    requestSpanEnd.get(req)?.();
+    done();
   });
 
   const isMaintenance =
