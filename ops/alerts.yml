@@ -131,6 +131,42 @@ groups:
             src/stellar/events.ts if it is a decoding bug, then run
             npm run indexer:retry-failed.
 
+      - alert: SciEventVolumeDrop
+        # A sudden drop in projected event volume can indicate a stalled
+        # indexer or a contract that stopped emitting. Ten minutes of zero
+        # applied events while the indexer is running is not a quiet chain.
+        expr: rate(events_applied_total[10m]) == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: No contract events have been projected recently
+          description: >-
+            events_applied_total has not increased in ten minutes. Either the
+            chain is genuinely quiet or the indexer is not projecting. Check
+            /ready, indexer_seconds_since_success and the indexer log for
+            "indexer poll failed" or "event failed".
+          runbook_url: https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/RUNBOOK.md
+
+      - alert: SciUnexpectedContractDeployment
+        # A new deployment should be a planned, announced event. An indexer
+        # that starts tracking a contract id it has never seen before is a
+        # signal worth a human look, surfaced through the deployment tracking
+        # boot log and INDEXED_CONTRACTS.
+        expr: increase(events_applied_total{contract="other"}[10m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Events from an unrecognised contract are being projected
+          description: >-
+            The indexer projected events labelled contract="other", i.e. a
+            contract id not in the known registry/voucher/receipt/faucet/
+            sponsor set. Confirm DEPLOYMENTS and the current contract ids in
+            src/env.ts match the intended deployment, and review the
+            "deployment tracking initialized" boot line.
+          runbook_url: https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/RUNBOOK.md
+
   - name: sci-healthcare-api
     rules:
       - alert: SciHigh5xxRate

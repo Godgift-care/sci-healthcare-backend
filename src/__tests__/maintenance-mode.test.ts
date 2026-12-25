@@ -62,7 +62,7 @@ describe('MAINTENANCE_MODE (#322)', () => {
     expect(res.statusCode).toBe(503);
     expect(res.headers['retry-after']).toBe(String(MAINTENANCE_RETRY_AFTER_SECONDS));
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(res.json()).toEqual({
+    expect(res.json()).toMatchObject({
       error: 'maintenance_mode',
       message: `Service is undergoing maintenance, retry in ${MAINTENANCE_RETRY_AFTER_SECONDS} seconds`,
     });
@@ -76,7 +76,7 @@ describe('MAINTENANCE_MODE (#322)', () => {
     });
     expect(res.statusCode).toBe(503);
     expect(res.headers['retry-after']).toBe(String(MAINTENANCE_RETRY_AFTER_SECONDS));
-    expect(res.json()).toEqual({
+    expect(res.json()).toMatchObject({
       error: 'maintenance_mode',
       message: `Service is undergoing maintenance, retry in ${MAINTENANCE_RETRY_AFTER_SECONDS} seconds`,
     });
@@ -102,7 +102,7 @@ describe('MAINTENANCE_MODE (#322)', () => {
       },
     });
     expect(frRes.statusCode).toBe(503);
-    expect(frRes.json()).toEqual({
+    expect(frRes.json()).toMatchObject({
       error: 'maintenance_mode',
       message: `Le service est en maintenance, réessayez dans ${MAINTENANCE_RETRY_AFTER_SECONDS} secondes`,
     });
@@ -116,7 +116,7 @@ describe('MAINTENANCE_MODE (#322)', () => {
       },
     });
     expect(swRes.statusCode).toBe(503);
-    expect(swRes.json()).toEqual({
+    expect(swRes.json()).toMatchObject({
       error: 'maintenance_mode',
       message: `Huduma inafanyiwa matengenezo, jaribu tena baada ya sekunde ${MAINTENANCE_RETRY_AFTER_SECONDS}`,
     });

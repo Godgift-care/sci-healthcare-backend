@@ -30,9 +30,14 @@ import {
   matchesEtag,
   NO_STORE,
 } from './lib/cache.js';
-import { errorEnvelope, MAINTENANCE_RETRY_AFTER_SECONDS } from './lib/errors.js';
+import {
+  clientErrorResponse,
+  MAINTENANCE_RETRY_AFTER_SECONDS,
+  sendError,
+  sendProblem,
+  sendRouteNotFound,
+} from './lib/errors.js';
 import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
-import { errorMessage, negotiateLanguage } from './lib/i18n.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
@@ -41,6 +46,7 @@ import { openapiDocsTransform } from './lib/openapi.js';
 import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
 import { attesterRoutes } from './routes/attesters.js';
+import { disputeRoutes } from './routes/disputes.js';
 import { feedRoutes } from './routes/feed.js';
 import { governanceRoutes } from './routes/governance.js';
 import { healthRoutes } from './routes/health.js';
@@ -181,6 +187,7 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
   await scope.register(providerRoutes);
   await scope.register(serviceRoutes);
   await scope.register(voucherRoutes);
+  await scope.register(disputeRoutes);
   await scope.register(transactionRoutes);
   await scope.register(receiptRoutes);
   await scope.register(feedRoutes);
@@ -199,11 +206,24 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
 export async function buildApp(
   opts: BuildAppOptions = { logger: { level: env.LOG_LEVEL } },
 ): Promise<FastifyInstance> {
-  const app = Fastify({
+  const app: FastifyInstance = Fastify({
     logger: withRedactedLogging(opts.logger),
     logController: new QuietProbeLogController(),
     trustProxy: true,
     genReqId,
+    // Fastify answers a URL it cannot decode, and Node a request it cannot
+    // parse, before any handler or hook runs. Both have their own body shape
+    // by default; these keep them on the one every other error uses (#472).
+    frameworkErrors: (err, req, reply) => {
+      void reply.header('x-request-id', req.id).header('x-stellar-network', env.STELLAR_NETWORK);
+      sendError(err, req, reply);
+    },
+    clientErrorHandler(err, socket) {
+      if (err.code === 'ECONNRESET' || socket.destroyed) return;
+      app.log.trace({ err }, 'client error');
+      if (socket.writable) socket.write(clientErrorResponse(err));
+      socket.destroy(err);
+    },
   });
 
   // One server span per request, continuing an incoming W3C trace context
@@ -270,21 +290,14 @@ export async function buildApp(
         return;
       }
 
-      const language = negotiateLanguage(req.headers['accept-language']);
       const seconds = String(MAINTENANCE_RETRY_AFTER_SECONDS);
-      reply
-        .code(503)
-        .header('retry-after', seconds)
-        .header('cache-control', NO_STORE)
-        .send({
-          error: 'maintenance_mode',
-          message: errorMessage(
-            'maintenance_mode',
-            language,
-            `Service is undergoing maintenance, retry in ${seconds} seconds`,
-            { seconds },
-          ),
-        });
+      return sendProblem(req, reply, {
+        statusCode: 503,
+        code: 'maintenance_mode',
+        message: `Service is undergoing maintenance, retry in ${seconds} seconds`,
+        params: { seconds },
+        headers: { 'retry-after': seconds, 'cache-control': NO_STORE },
+      });
     });
   }
 
@@ -347,7 +360,22 @@ export async function buildApp(
   });
 
   await app.register(compress);
-  await app.register(helmet, { contentSecurityPolicy: false });
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        fontSrc: ["'self'", 'https:', 'data:'],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        imgSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        upgradeInsecureRequests: [],
+      },
+    },
+  });
   await app.register(rateLimit, {
     ...DEFAULT_RATE_LIMIT,
     enableDraftSpec: true,
@@ -401,13 +429,9 @@ export async function buildApp(
   });
 
   app.setErrorHandler((err, req, reply) => {
-    const { statusCode, body, headers } = errorEnvelope(err, req.headers['accept-language']);
-    if (statusCode >= 500) req.log.error({ err }, 'request failed');
+    sendError(err, req, reply);
+    if (reply.statusCode >= 500) req.log.error({ err }, 'request failed');
     else req.log.warn({ err }, 'request rejected');
-    // A database outage answers Retry-After with its 503 (#133); every other
-    // error has none, so this is normally an empty loop.
-    for (const [name, value] of Object.entries(headers ?? {})) reply.header(name, value);
-    reply.code(statusCode).send(body);
   });
 
   // `registeredRoutes` only fills up as scopes register, and the first request
@@ -417,7 +441,6 @@ export async function buildApp(
   const knownPaths = (): RoutePattern[] => (routePatternList ??= routePatterns(registeredRoutes));
 
   app.setNotFoundHandler((req, reply) => {
-    const language = negotiateLanguage(req.headers['accept-language']);
     const path = req.url.split('?')[0]!.split('#')[0]!;
 
     // A known path called with a verb it does not serve is 405, not 404: the
@@ -425,33 +448,16 @@ export async function buildApp(
     const allowed = allowedMethods(knownPaths(), req.method, req.url);
     if (allowed) {
       const list = allowed.join(', ');
-      return reply
-        .code(405)
-        .header('allow', list)
-        .send({
-          error: 'method_not_allowed',
-          message: errorMessage(
-            'method_not_allowed',
-            language,
-            `Method ${req.method} not allowed for ${path}; allowed: ${list}`,
-            { method: req.method, path, allowed: list },
-          ),
-        });
+      return sendProblem(req, reply, {
+        statusCode: 405,
+        code: 'method_not_allowed',
+        message: `Method ${req.method} not allowed for ${path}; allowed: ${list}`,
+        params: { method: req.method, path, allowed: list },
+        headers: { allow: list },
+      });
     }
 
-    // Same envelope and code as everything else; only the wording follows
-    // the request's Accept-Language (#157). The method and URL stay in the
-    // message in every language — they are what support needs to see.
-    const message = errorMessage(
-      'route_not_found',
-      language,
-      `Route ${req.method} ${req.url} not found`,
-      { method: req.method, url: req.url },
-    );
-    reply.code(404).send({
-      error: 'route_not_found',
-      message,
-    });
+    return sendRouteNotFound(req, reply);
   });
 
   app.get('/openapi.json', { schema: { hide: true } }, () => {

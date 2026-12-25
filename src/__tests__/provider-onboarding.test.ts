@@ -370,7 +370,7 @@ describe('GET /providers/:address/onboarding (#454)', () => {
     const unknown = newAddress();
     const { status, body, headers } = await get(`/v1/providers/${unknown}/onboarding`);
     expect(status).toBe(404);
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       error: 'provider_not_found',
       message: 'Provider not found',
     });
@@ -388,7 +388,7 @@ describe('GET /providers/:address/onboarding (#454)', () => {
 
     const { status, body, headers } = await get(`/v1/providers/${addr}/onboarding`);
     expect(status).toBe(503);
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       error: 'database_unavailable',
       message: 'Database is unavailable, retry in 5 seconds',
     });
