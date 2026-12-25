@@ -1,3 +1,7 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -7,8 +11,10 @@ import {
   DEFAULT_LANGUAGE,
   errorMessage,
   filtersFrom,
+  languageHeaders,
   negotiateLanguage,
   SUPPORTED_LANGUAGES,
+  translatedCodes,
 } from '../lib/i18n.js';
 
 describe('negotiateLanguage', () => {
@@ -153,7 +159,7 @@ describe('errorEnvelope localisation', () => {
       new ApiError(404, 'voucher_not_found', 'Voucher not found'),
     );
     expect(statusCode).toBe(404);
-    expect(body).toEqual({ error: 'voucher_not_found', message: 'Voucher not found' });
+    expect(body).toMatchObject({ error: 'voucher_not_found', message: 'Voucher not found' });
   });
 
   it('localises an ApiError message without touching the code or details', () => {
@@ -161,7 +167,7 @@ describe('errorEnvelope localisation', () => {
       new ApiError(400, 'invalid_query', 'Invalid query parameters', [{ path: ['limit'] }]),
       'fr-FR',
     );
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       error: 'invalid_query',
       message: 'Paramètres de requête invalides',
       details: [{ path: ['limit'] }],
@@ -177,11 +183,11 @@ describe('errorEnvelope localisation', () => {
   });
 
   it('localises the rate-limit and internal-error envelopes', () => {
-    expect(errorEnvelope({ statusCode: 429 }, 'fr').body).toEqual({
+    expect(errorEnvelope({ statusCode: 429 }, 'fr').body).toMatchObject({
       error: 'rate_limited',
       message: 'Trop de requêtes',
     });
-    expect(errorEnvelope(new Error('boom'), 'sw').body).toEqual({
+    expect(errorEnvelope(new Error('boom'), 'sw').body).toMatchObject({
       error: 'internal_error',
       message: 'Hitilafuo ya ndani ya seva',
     });
@@ -190,7 +196,7 @@ describe('errorEnvelope localisation', () => {
   it('keeps Fastify’s own 4xx message and falls back to the localised one', () => {
     expect(
       errorEnvelope({ statusCode: 400, message: 'body must match schema' }, 'fr').body,
-    ).toEqual({ error: 'bad_request', message: 'body must match schema' });
+    ).toMatchObject({ error: 'bad_request', message: 'body must match schema' });
     expect(errorEnvelope({ statusCode: 400, message: '' }, 'fr').body.message).toBe(
       'Requête invalide',
     );
@@ -198,7 +204,7 @@ describe('errorEnvelope localisation', () => {
 
   it('never localises an unknown code away from its thrown message', () => {
     const { body } = errorEnvelope(new ApiError(418, 'teapot', 'I am a teapot'), 'sw');
-    expect(body).toEqual({ error: 'teapot', message: 'I am a teapot' });
+    expect(body).toMatchObject({ error: 'teapot', message: 'I am a teapot' });
   });
 });
 
@@ -240,7 +246,7 @@ describe('routes answer errors in the request’s language (#157)', () => {
   it('serves a missing-resource error in Swahili with the same code', () => {
     return get('/v1/vouchers/999999', 'sw').then(({ status, body }) => {
       expect(status).toBe(404);
-      expect(body).toEqual({ error: 'voucher_not_found', message: 'Cheti haipatikani' });
+      expect(body).toMatchObject({ error: 'voucher_not_found', message: 'Cheti haipatikani' });
     });
   });
 
@@ -266,20 +272,166 @@ describe('routes answer errors in the request’s language (#157)', () => {
   it('falls back to English for an unsupported language', () => {
     return get('/v1/vouchers/999999', 'de-DE, es;q=0.8').then(({ status, body }) => {
       expect(status).toBe(404);
-      expect(body).toEqual({ error: 'voucher_not_found', message: 'Voucher not found' });
+      expect(body).toMatchObject({ error: 'voucher_not_found', message: 'Voucher not found' });
     });
   });
 
   it('answers in English when no Accept-Language is sent', () => {
     return get('/v1/vouchers/999999').then(({ body }) => {
-      expect(body).toEqual({ error: 'voucher_not_found', message: 'Voucher not found' });
+      expect(body).toMatchObject({ error: 'voucher_not_found', message: 'Voucher not found' });
     });
   });
 
   it('localises the legacy unversioned alias the same way', () => {
     return get('/vouchers/999999', 'sw').then(({ status, body }) => {
       expect(status).toBe(404);
-      expect(body).toEqual({ error: 'voucher_not_found', message: 'Cheti haipatikani' });
+      expect(body).toMatchObject({ error: 'voucher_not_found', message: 'Cheti haipatikani' });
     });
+  });
+});
+
+/** Every `.ts` file under `src/` that is not a test. */
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) return name === '__tests__' ? [] : sourceFiles(full);
+    return name.endsWith('.ts') ? [full] : [];
+  });
+}
+
+describe('catalogue coverage (#481)', () => {
+  const SRC = path.resolve(fileURLToPath(import.meta.url), '../..');
+
+  it('gives every language a wording for every code the others translate', () => {
+    // English is the fallback, so it may omit a code whose English carries a
+    // runtime value (`stream_full`); every other language must not.
+    const expected = translatedCodes('fr');
+    for (const language of SUPPORTED_LANGUAGES) {
+      if (language === DEFAULT_LANGUAGE) continue;
+      expect(translatedCodes(language), language).toEqual(expected);
+    }
+    expect(expected).toEqual([...new Set([...translatedCodes('en'), 'stream_full'])].sort());
+  });
+
+  it('translates every error code a route throws', () => {
+    const thrown = new Set<string>();
+    for (const file of sourceFiles(SRC)) {
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(/new ApiError\(\s*\d+,\s*'([a-z_]+)'/g)) thrown.add(m[1]!);
+    }
+    expect(thrown.size).toBeGreaterThan(5);
+    const translated = new Set(translatedCodes('fr'));
+    const missing = [...thrown].filter((code) => !translated.has(code)).sort();
+    expect(missing).toEqual([]);
+  });
+
+  it('sends no bare error object that would skip the localised envelope', () => {
+    // `reply.code(4xx).send({ error })` bypasses the error handler, so it
+    // has no message in any language; routes throw ApiError instead. (The
+    // not-found handler builds its own localised body, message included.)
+    const bare = /\.code\(\s*4\d\d\s*\)\s*\.send\(\s*\{([^}]*)\}/g;
+    const offenders = sourceFiles(SRC).filter((file) =>
+      [...readFileSync(file, 'utf8').matchAll(bare)].some(
+        (m) => /\berror:/.test(m[1]!) && !/\bmessage\b/.test(m[1]!),
+      ),
+    );
+    expect(offenders.map((f) => path.relative(SRC, f))).toEqual([]);
+  });
+
+  it('fills the unknown-field list into the translated message', () => {
+    const { body } = errorEnvelope(
+      new ApiError(400, 'unknown_fields', 'Unknown fields for GET /vouchers: colour, size'),
+      'pt',
+    );
+    expect(body).toMatchObject({
+      error: 'unknown_fields',
+      message: 'Campos desconhecidos: colour, size',
+    });
+  });
+});
+
+describe('languageHeaders', () => {
+  it('names the language and varies on Accept-Language', () => {
+    expect(languageHeaders('fr')).toEqual({ 'content-language': 'fr', vary: 'Accept-Language' });
+  });
+
+  it('adds to an existing Vary instead of replacing it', () => {
+    expect(languageHeaders('sw', 'accept-encoding').vary).toBe('accept-encoding, Accept-Language');
+    expect(languageHeaders('sw', ['Origin', 'accept-encoding']).vary).toBe(
+      'Origin, accept-encoding, Accept-Language',
+    );
+  });
+
+  it('does not repeat Accept-Language or widen a wildcard', () => {
+    expect(languageHeaders('ar', 'Origin, accept-language').vary).toBe('Origin, accept-language');
+    expect(languageHeaders('ar', '*').vary).toBe('*');
+  });
+});
+
+describe('localised error responses carry their language (#481)', () => {
+  let app: FastifyInstance;
+  let client = 0;
+
+  const get = (url: string, acceptLanguage?: string) =>
+    app.inject({
+      method: 'GET',
+      url,
+      headers: {
+        'x-forwarded-for': `10.251.${(client >>> 8) & 255}.${++client & 255}`,
+        ...(acceptLanguage ? { 'accept-language': acceptLanguage } : {}),
+      },
+    });
+
+  beforeAll(async () => {
+    app = await buildApp({ logger: false });
+    await app.ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('labels a translated 404 with Content-Language and Vary', async () => {
+    const res = await get('/v1/definitely-not-a-route', 'ha');
+    expect(res.statusCode).toBe(404);
+    expect(res.headers['content-language']).toBe('ha');
+    expect(String(res.headers.vary)).toMatch(/accept-language/i);
+  });
+
+  it('labels the English fallback as English', async () => {
+    const res = await get('/v1/vouchers/999999', 'de-DE');
+    expect(res.statusCode).toBe(404);
+    expect(res.headers['content-language']).toBe('en');
+    expect(res.json()).toMatchObject({ error: 'voucher_not_found', message: 'Voucher not found' });
+  });
+
+  it('localises routes that used to answer with a bare code', async () => {
+    const attester = await get('/v1/attesters/GDOESNOTEXIST', 'fr');
+    expect(attester.statusCode).toBe(404);
+    expect(attester.json()).toMatchObject({
+      error: 'attester_not_found',
+      message: 'Attestateur introuvable',
+    });
+
+    const events = await get('/v1/vouchers/999999/events', 'sw');
+    expect(events.statusCode).toBe(404);
+    expect(events.json()).toMatchObject({
+      error: 'voucher_not_found',
+      message: 'Cheti haipatikani',
+    });
+
+    const daily = await get('/v1/stats/daily?days=nope', 'pt');
+    expect(daily.statusCode).toBe(400);
+    expect(daily.json()).toMatchObject({
+      error: 'invalid_query',
+      message: 'Parâmetros de consulta inválidos',
+    });
+    expect(daily.json().details).toBeDefined();
+  });
+
+  it('labels a successful response with nothing it did not translate', async () => {
+    const res = await get('/v1/health', 'fr');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-language']).toBeUndefined();
   });
 });

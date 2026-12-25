@@ -348,6 +348,26 @@ model ContractEvent {
   @@index([txHash])
 }
 
+/// Cold archive of `ContractEvent` rows moved out of the hot log once
+/// `EVENT_RETENTION_DAYS` has elapsed (#457). Column-for-column the same shape
+/// as `ContractEvent`, so no history is lost when the hot log is trimmed and
+/// an archived row can be read back with the same serialiser.
+model ContractEventArchive {
+  id         String   @id // RPC event id, unique
+  contractId String
+  contract   String // registry | voucher | receipt
+  name       String
+  ledger     Int
+  txHash     String
+  closedAt   DateTime
+  voucherId  String?
+  /// Decoded fields serialised as JSON, exactly as in ContractEvent.
+  data       String
+
+  @@index([voucherId, ledger])
+  @@index([txHash])
+}
+
 /// An event the indexer could not project.
 ///
 /// The cursor moves past a failing event so one bad payload cannot wedge the
@@ -371,6 +391,58 @@ model FailedEvent {
 
   @@index([ledger])
   @@index([resolvedAt])
+}
+
+/// A sign that a monitored contract was upgraded (#483).
+///
+/// Soroban contracts upgrade in place: the contract id stays, the code
+/// changes, and the new code may emit events this backend has no handler
+/// for yet. Two things reveal that: the contract announcing its own upgrade
+/// (`kind = "upgrade_event"`), and an event name never seen before arriving
+/// from a monitored contract (`kind = "new_event_type"`, `eventName` set).
+///
+/// A row stays `pending` until a build that understands the new events has
+/// replayed the ones held in `UnhandledEvent` through their handlers — the
+/// read model's schema migration for that upgrade — and is then `migrated`.
+model ContractUpgrade {
+  /// The id of the event that revealed the upgrade.
+  id             String    @id
+  contractId     String
+  contract       String // registry | voucher | receipt | faucet | sponsor
+  kind           String // upgrade_event | new_event_type
+  /// For `new_event_type`: the event name this build had no handler for.
+  eventName      String?
+  /// For `upgrade_event`: the new code's wasm hash, when the event carries it.
+  wasmHash       String?
+  ledger         Int
+  txHash         String
+  status         String    @default("pending") // pending | migrated
+  detectedAt     DateTime  @default(now())
+  migratedAt     DateTime?
+  /// How many held events the migration replayed.
+  replayedEvents Int       @default(0)
+
+  @@index([status])
+  @@index([contractId, eventName])
+}
+
+/// An event from a monitored contract that this build could not project
+/// because it did not know the event's name (#483).
+///
+/// Kept as raw XDR, like `FailedEvent`, rather than as decoded JSON: a new
+/// event's topic field names live in the decoder, so only a re-decode by the
+/// build that knows them restores the fields correctly. Replayed and stamped
+/// by the contract-upgrade migration.
+model UnhandledEvent {
+  id         String    @id // on-chain event id
+  contractId String
+  name       String
+  ledger     Int
+  raw        String
+  firstSeen  DateTime  @default(now())
+  replayedAt DateTime?
+
+  @@index([contractId, name, replayedAt])
 }
 
 /// Single-row table tracking how far the indexer has replayed the ledger,
@@ -581,4 +653,20 @@ model DailyStat {
   refundedCount  Int      @default(0)
   refundedAmount String   @default("0")
   updatedAt      DateTime @updatedAt
+}
+
+/// Operator-controlled rollout switches for new API features.
+///
+/// Written by an operator, not by the indexer, so this table is not part of
+/// the on-chain projection. A missing row means the feature is off.
+model FeatureFlag {
+  /// Identifier used by route config and request.featureFlags.isEnabled().
+  key               String   @id
+  /// Master switch; false disables the feature even at 100 percent.
+  enabled           Boolean  @default(false)
+  /// Percentage of rollout subjects (0-100) that see the feature.
+  rolloutPercentage Int      @default(0)
+  description       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 }
