@@ -205,7 +205,7 @@ export function listVouchersByExpiry(filter: VoucherFilter) {
   return prisma.voucher.findMany({
     where: voucherWhere(filter),
     include: { provider: true },
-    orderBy: { expiresAt: 'asc' },
+    orderBy: [{ expiresAt: 'asc' }, ...idOrder('asc')],
   });
 }
 
