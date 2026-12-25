@@ -1,6 +1,13 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 
-import { decodeCursor, deprecateOffset, encodeCursor, nextPageLink } from '../../lib/cursor.js';
+import {
+  decodeCursor,
+  decodeSortCursor,
+  deprecateOffset,
+  encodeCursor,
+  encodeSortCursor,
+  nextPageLink,
+} from '../../lib/cursor.js';
 import { ApiError } from '../../lib/errors.js';
 import { applyFields, parseFields } from '../../lib/fields.js';
 import { isRefundable, isSettleable } from '../../lib/lifecycle.js';
@@ -26,7 +33,7 @@ import { dueQuery, listQuery, VOUCHER_FIELDS, voucherOrder } from './schema.js';
 async function pageByUpdated(
   url: string,
   reply: FastifyReply,
-  where: Prisma.VoucherWhereInput,
+  filter: VoucherFilter,
   order: 'asc' | 'desc',
   options: {
     cursor: string | undefined;
@@ -38,7 +45,7 @@ async function pageByUpdated(
   },
 ) {
   const { cursor, limit, offset, fieldSet, includes, count } = options;
-  let pageWhere = where;
+  let after: { updatedAt: Date; id: string } | undefined;
   if (cursor) {
     const decoded = decodeSortCursor(cursor);
     const at = decoded ? new Date(decoded.value) : null;
@@ -48,19 +55,20 @@ async function pageByUpdated(
     if (decoded.sort !== 'updated' || decoded.order !== order) {
       throw new ApiError(400, 'invalid_cursor', 'Cursor belongs to another sort order');
     }
-    pageWhere = { AND: [where, updatedKeyset(order, at, decoded.id)] };
+    after = { updatedAt: at, id: decoded.id };
   }
 
   const [rows, total] = await Promise.all([
-    prisma.voucher.findMany({
-      where: pageWhere,
+    voucherRepository.listVouchersByUpdate({
+      filter,
       select: voucherSelect(fieldSet, 'updated'),
-      orderBy: updatedOrder(order),
+      order,
       take: limit + 1,
-      skip: cursor ? 0 : offset,
-    }) as unknown as Promise<Row[]>,
+      after,
+      skip: after ? 0 : offset,
+    }),
     // #247: over the same filters as the page, without the cursor predicate.
-    count ? prisma.voucher.count({ where }) : Promise.resolve(undefined),
+    count ? voucherRepository.countVouchers(filter) : Promise.resolve(undefined),
   ]);
 
   const hasNext = rows.length > limit;
@@ -169,10 +177,14 @@ export function registerVoucherList(app: FastifyInstance): void {
         createdTo: createdTo ? new Date(createdTo) : undefined,
         minAmount,
         maxAmount,
+        attester,
+        disputeOutcome,
+        disputeReason,
+        updatedSince: updatedSince ? new Date(updatedSince) : undefined,
       };
 
       if (sort === 'updated') {
-        return pageByUpdated(req.url, reply, where, order, {
+        return pageByUpdated(req.url, reply, filter, order, {
           cursor,
           limit,
           offset,

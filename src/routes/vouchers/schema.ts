@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isValidRef } from '../../lib/beneficiary.js';
 import { countParam, cursorParam, limitParam } from '../../lib/cursor.js';
 import { accountAddress } from '../../lib/stellar-address.js';
+import { VOUCHER_SORTS, type VoucherSort } from '../../repositories/vouchers.js';
 
 export const STATUSES = [
   'Funded',
@@ -99,10 +100,6 @@ const BASE_UNITS = /^\d+$/;
  * was paid. Any other value is a 400 rather than a quietly empty page.
  */
 export const DISPUTE_OUTCOMES = ['Funder', 'Provider'] as const;
-
-/** The orderings `GET /vouchers` can page through; `updated` is #234. */
-export const VOUCHER_SORTS = ['createdAt', 'expiresAt', 'amount', 'updated'] as const;
-export type VoucherSort = (typeof VOUCHER_SORTS)[number];
 
 /**
  * The direction a list is walked in when `order` is not given. A sync walks

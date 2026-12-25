@@ -6,7 +6,7 @@ import type { ScheduledPriceRow } from '../lib/services.js';
 import type { SortDirection } from './types.js';
 
 /** The orderings `GET /providers` can page through (#237). */
-export const PROVIDER_SORTS = ['name', 'registered', 'country'] as const;
+export const PROVIDER_SORTS = ['name', 'registered', 'country', 'updated'] as const;
 export type ProviderSort = (typeof PROVIDER_SORTS)[number];
 
 export type ProviderFilter = {
@@ -16,6 +16,8 @@ export type ProviderFilter = {
   q?: string | undefined;
   /** Only clinics with this service active: a paused code is not an offering (#238). */
   serviceCode?: number | undefined;
+  /** Inclusive: only clinics written at or after this instant (#234). */
+  updatedSince?: Date | undefined;
 };
 
 /** The position of one clinic in a chosen ordering, for keyset paging. */
@@ -39,6 +41,8 @@ export type DirectoryRow = {
   status: string;
   statusReason?: number | null;
   registeredAt: Date;
+  /** Absent on a page whose fieldset left it out, unless `sort=updated` (#234). */
+  updatedAt?: Date;
   metadata: string | null;
   /** Absent on a page whose fieldset left the metadata status out (#271). */
   metadataStatus?: string | null;
@@ -58,7 +62,7 @@ function nameContains(q: string): Prisma.StringFilter<'Provider'> {
 }
 
 function providerWhere(filter: ProviderFilter): Prisma.ProviderWhereInput {
-  const { status, country, q, serviceCode } = filter;
+  const { status, country, q, serviceCode, updatedSince } = filter;
   return {
     ...(status ? { status } : {}),
     ...(country ? { country } : {}),
@@ -66,7 +70,17 @@ function providerWhere(filter: ProviderFilter): Prisma.ProviderWhereInput {
     ...(serviceCode === undefined
       ? {}
       : { services: { some: { code: serviceCode, active: true } } }),
+    // Inclusive, like the voucher filter: asking again with the newest
+    // `updatedAt` held cannot miss a write in that same millisecond (#234).
+    ...(updatedSince ? { updatedAt: { gte: updatedSince } } : {}),
   };
+}
+
+/** The timestamp column behind a date sort, or null for a text sort. */
+export function dateColumnOf(sort: ProviderSort): 'registeredAt' | 'updatedAt' | null {
+  if (sort === 'registered') return 'registeredAt';
+  if (sort === 'updated') return 'updatedAt';
+  return null;
 }
 
 /** The keyset order for a provider page, always unique on `address`. */
@@ -76,6 +90,7 @@ function providerOrder(
 ): Prisma.ProviderOrderByWithRelationInput[] {
   if (sort === 'name') return [{ name: order }, { address: order }];
   if (sort === 'country') return [{ country: order }, { address: order }];
+  if (sort === 'updated') return [{ updatedAt: order }, { address: order }];
   return [{ registeredAt: order }, { address: order }];
 }
 
@@ -90,8 +105,9 @@ function afterProvider(
   { value, address }: ProviderPosition,
 ): Prisma.ProviderWhereInput {
   const comparison = order === 'asc' ? 'gt' : 'lt';
-  const equality = sort === 'registered' ? new Date(value) : value;
-  const column = sort === 'registered' ? 'registeredAt' : sort;
+  const dateColumn = dateColumnOf(sort);
+  const equality = dateColumn ? new Date(value) : value;
+  const column = dateColumn ?? sort;
   return {
     OR: [
       { [column]: { [comparison]: equality } },

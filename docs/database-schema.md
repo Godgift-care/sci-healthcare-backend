@@ -151,9 +151,21 @@ erDiagram
 erDiagram
   Provider ||--o{ Voucher : "providerAddress"
   Voucher |o..o{ ContractEvent : "voucherId (not enforced)"
+  Voucher |o..o{ ContractEventArchive : "voucherId (not enforced)"
   Provider |o..o{ ProviderStatusChange : "providerAddress (not enforced)"
   Provider |o..o{ ServicePriceChange : "providerAddress (not enforced)"
   ContractEvent {
+    String id PK
+    String contractId
+    String contract
+    String name
+    Int ledger
+    String txHash
+    DateTime closedAt
+    String voucherId FK "nullable"
+    String data
+  }
+  ContractEventArchive {
     String id PK
     String contractId
     String contract
@@ -263,6 +275,29 @@ erDiagram
     DateTime lastSeen
     DateTime resolvedAt "nullable"
   }
+  ContractUpgrade {
+    String id PK
+    String contractId
+    String contract
+    String kind
+    String eventName "nullable"
+    String wasmHash "nullable"
+    Int ledger
+    String txHash
+    String status
+    DateTime detectedAt
+    DateTime migratedAt "nullable"
+    Int replayedEvents
+  }
+  UnhandledEvent {
+    String id PK
+    String contractId
+    String name
+    Int ledger
+    String raw
+    DateTime firstSeen
+    DateTime replayedAt "nullable"
+  }
   ReconcileMismatch {
     String voucherId PK, FK
     String kind
@@ -305,6 +340,14 @@ erDiagram
     String amount
     Int ledger
     DateTime drippedAt
+  }
+  FeatureFlag {
+    String key PK
+    Boolean enabled
+    Int rolloutPercentage
+    String description "nullable"
+    DateTime createdAt
+    DateTime updatedAt
   }
 ```
 

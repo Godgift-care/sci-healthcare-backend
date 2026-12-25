@@ -47,6 +47,7 @@ export const LOGICAL_REFERENCES: readonly LogicalReference[] = [
   { from: 'Receipt', column: 'voucherId', to: 'Voucher', key: 'id', oneToOne: true },
   { from: 'Receipt', column: 'providerAddress', to: 'Provider', key: 'address' },
   { from: 'ContractEvent', column: 'voucherId', to: 'Voucher', key: 'id' },
+  { from: 'ContractEventArchive', column: 'voucherId', to: 'Voucher', key: 'id' },
   { from: 'ProviderStatusChange', column: 'providerAddress', to: 'Provider', key: 'address' },
   { from: 'ServicePriceChange', column: 'providerAddress', to: 'Provider', key: 'address' },
   { from: 'SponsorBudgetEvent', column: 'sponsorAddress', to: 'Sponsor', key: 'address' },
@@ -64,7 +65,7 @@ export const LOGICAL_REFERENCES: readonly LogicalReference[] = [
 ];
 
 /**
- * The diagrams the document is split into. One picture of 22 tables is too
+ * The diagrams the document is split into. One picture of every table is too
  * dense to read, so each groups the tables a reader looks at together. Every
  * model must belong to exactly one group; `renderErDiagrams()` throws if the
  * schema grows a model no group names, which is what keeps the doc complete.
@@ -80,6 +81,7 @@ export const ER_GROUPS: readonly { title: string; models: readonly string[] }[] 
       'Provider',
       'Voucher',
       'ContractEvent',
+      'ContractEventArchive',
       'ProviderStatusChange',
       'ServicePriceChange',
       'GovernanceEvent',
@@ -95,10 +97,13 @@ export const ER_GROUPS: readonly { title: string; models: readonly string[] }[] 
       'Voucher',
       'IndexerState',
       'FailedEvent',
+      'ContractUpgrade',
+      'UnhandledEvent',
       'ReconcileMismatch',
       'WebhookDelivery',
       'DailyStat',
       'FaucetDrip',
+      'FeatureFlag',
     ],
   },
 ];

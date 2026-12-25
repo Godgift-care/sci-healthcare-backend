@@ -33,7 +33,12 @@ import { serialiseProviderDetail, openVoucherCounts } from '../lib/providers.js'
 import { accountAddress } from '../lib/stellar-address.js';
 import { formatServicePrice } from '../lib/services.js';
 import * as providerRepository from '../repositories/providers.js';
-import { PROVIDER_SORTS, type DirectoryRow, type ProviderSort } from '../repositories/providers.js';
+import {
+  dateColumnOf,
+  PROVIDER_SORTS,
+  type DirectoryRow,
+  type ProviderSort,
+} from '../repositories/providers.js';
 import * as serviceRepository from '../repositories/services.js';
 import type { SortDirection } from '../repositories/types.js';
 import * as voucherRepository from '../repositories/vouchers.js';
@@ -348,7 +353,13 @@ export function providerRoutes(app: FastifyInstance): void {
         radiusKm,
       } = parsed.data;
       const order = directionOf(sort, parsed.data.order);
-      const filter = { status, country, q, serviceCode };
+      const filter = {
+        status,
+        country,
+        q,
+        serviceCode,
+        updatedSince: updatedSince ? new Date(updatedSince) : undefined,
+      };
 
       const fieldSet = parseFields(fields, PROVIDER_FIELDS, 'GET /providers');
       const project = <T extends Record<string, unknown>>(rows: T[]): Partial<T>[] =>
@@ -432,7 +443,7 @@ export function providerRoutes(app: FastifyInstance): void {
 
         const rows = await providerRepository.listProviders({
           filter,
-          select: providerSelect(fieldSet),
+          select: providerSelect(fieldSet, sort),
           sort,
           order,
           take: limit + 1,
@@ -461,7 +472,7 @@ export function providerRoutes(app: FastifyInstance): void {
       const [rows, total] = await Promise.all([
         providerRepository.listProviders({
           filter,
-          select: providerSelect(fieldSet),
+          select: providerSelect(fieldSet, sort),
           sort,
           order,
           take: limit + 1,
