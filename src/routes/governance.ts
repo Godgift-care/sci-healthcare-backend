@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
 import { CONTRACTS } from '../env.js';
+import * as governanceRepository from '../repositories/governance.js';
 
 type Row = {
   contractId: string;
@@ -46,10 +46,7 @@ export function governanceRoutes(app: FastifyInstance): void {
       },
     },
     async () => ({
-      deployments: await prisma.deployment.findMany({
-        select: { type: true, contractId: true, fromLedger: true, toLedger: true },
-        orderBy: [{ type: 'asc' }, { fromLedger: 'asc' }],
-      }),
+      deployments: await governanceRepository.listDeployments(),
     }),
   );
 
@@ -63,9 +60,7 @@ export function governanceRoutes(app: FastifyInstance): void {
       },
     },
     async () => {
-      const events = await prisma.governanceEvent.findMany({
-        orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
-      });
+      const events = await governanceRepository.listGovernanceEvents();
 
       const byContract = new Map<string, Row[]>();
       for (const e of events) {

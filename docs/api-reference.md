@@ -18,18 +18,29 @@ validation); otherwise the server generates a UUID. The same value appears as
 `reqId` in the log line for the request, so an id from a user is enough to find
 the matching log entry.
 
-Errors all use one envelope, whatever layer rejected the request:
+Errors are all [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details with
+`Content-Type: application/problem+json`, whatever layer rejected the request:
 
 ```json
-{ "error": "invalid_query", "message": "Invalid query parameters", "details": [] }
+{
+  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+  "title": "Invalid query parameters",
+  "status": 400,
+  "detail": "Invalid query parameters",
+  "instance": "/v1/vouchers",
+  "error": "invalid_query",
+  "message": "Invalid query parameters",
+  "details": []
+}
 ```
 
 `details` is present only when there is something structured to add (for
-example the Zod issues for a bad query). Error codes: `invalid_query`,
-`filter_required`, `invalid_code`, `provider_not_found`, `service_not_found`,
-`voucher_not_found`, `receipt_not_found`, `route_not_found`, `method_not_allowed`,
-`rate_limited`, `stream_full`, `bad_request`, `internal_error`, `database_unavailable`.
-Any other 5xx is `internal_error`; the cause stays in the log, never in the response.
+example the Zod issues for a bad query). `error` and `message` predate the RFC format
+and stay for existing clients; `message` is always the same text as `detail`. Every code
+is listed with its meaning in the [error catalogue](errors.md). Any other 5xx is
+`internal_error`; the cause stays in the log, never in the response.
+
+The examples below show only the members that differ from one error to the next.
 
 When the database cannot be reached at all — the server is down, the connection pool is
 exhausted, a query timed out — the API answers `503 database_unavailable` with a
@@ -49,10 +60,15 @@ The API is read-only, so a known path called with another verb answers
 
 A path that does not exist stays a `404`, whatever the method.
 
-The `message` is human-readable and is localised: send `Accept-Language` (`fr`, `sw`, or a
-regional form such as `fr-CA`) and it is translated, falling back to English for anything
-unsupported or absent. `error` is the machine-readable code, is never translated, and is what
-to switch on — never `message`. English is unchanged from earlier releases.
+The `detail` (and `message`) is human-readable and is localised: send `Accept-Language` (`fr`, `sw`,
+`pt`, `ha`, `yo`, `ig`, `ar`, or a regional form such as `fr-CA`) and it is translated,
+falling back to English for anything unsupported or absent. `error` is the machine-readable
+code, is never translated, and is what to switch on — never `detail`. `title` stays in English. English is unchanged
+from earlier releases.
+
+Every error response says which language its `detail` is in with `Content-Language` (`en`
+when the request asked for something unsupported), and carries `Vary: Accept-Language` so a
+shared cache never hands one client's French error to another who asked in Swahili.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -69,7 +85,7 @@ to switch on — never `message`. English is unchanged from earlier releases.
 | `GET /providers/:address/history` | Every status transition for a clinic, oldest first |
 | `GET /providers/:address/services` | A clinic's price list on its own, cheapest first; `active`, `sort` and `order` filters |
 | `GET /providers/:address/services/:code/history` | Every observed price for a service, oldest first |
-| `GET /attesters` | Attesters trusted to confirm care; `?all=true` includes removed ones |
+| `GET /attesters` | Attesters trusted to confirm care; `?all=true` includes removed ones. Paged by `cursor` / `nextCursor` like the other lists |
 | `GET /attesters/:address` | One attester with its attestation count |
 | `GET /sponsors` | Sponsors of the matching-funding desk, most recently seen first, with what each has matched; empty while `SPONSOR_CONTRACT_ID` is unset |
 | `GET /sponsors/:address` | One sponsor: its terms, its last reported balance and its match totals |
@@ -77,6 +93,7 @@ to switch on — never `message`. English is unchanged from earlier releases.
 | `GET /vouchers/:id` | One voucher, with its care receipt if settled, attester and dispute outcome; `?include=receipt,provider` embeds the canonical forms |
 | `GET /vouchers/:id/events` | Every contract event for a voucher, oldest first, with transaction hashes |
 | `GET /vouchers/:id/qr` | QR code encoding the voucher claim URL (`CLAIM_URL_BASE/<id>`); SVG by default, `?format=png` for PNG |
+| `GET /disputes/:id/timeline` | Every event in a dispute's lifecycle, oldest first, with its status and outcome; `id` is the voucher id |
 | `GET /transactions/:hash/events` | Contract events for a 64-hex transaction hash, in ledger order; unknown hashes return an empty list, invalid hashes return 400 |
 | `GET /receipts?beneficiaryRef=` | A patient's settled care history |
 | `GET /countries` | Countries with at least one active clinic and their clinic counts |
@@ -116,7 +133,9 @@ with a cursor and streamed as an RFC 4180 download, so the export never has to
 fit in memory however many vouchers match. It deliberately has **no beneficiary
 reference column**.
 
-`GET /attesters` lists only attesters who can attest today unless `?all=true` is passed, and reports how many vouchers each has confirmed. `/attesters/:address` is the same for one attester.
+`GET /attesters` lists only attesters who can attest today unless `?all=true` is passed, and reports how many vouchers each has confirmed. It is ordered active first, then newest first, and pages by keyset cursor: pass the response's `nextCursor` back as `cursor` (or follow the `Link: rel="next"` header). `/attesters/:address` is the same for one attester.
+
+**Pagination.** Every list route — `/vouchers`, `/providers`, `/receipts`, `/sponsors` and `/attesters` — pages by keyset cursor (ADR-0002): each page carries `nextCursor` (and a `Link: <…>; rel="next"` header) until the last. `?offset=` is still answered so deployed clients keep working, but it is **deprecated**: a request that names `offset` gets `Deprecation: true`, and every offset page also carries `nextCursor` so a client can switch over mid-walk. `/providers?near=` is the one exception and still pages by offset, because a radius search ranks by distance rather than by a column a cursor can point into.
 
 `GET /vouchers/:id/events` is the receipt trail: each event the indexer processed for that voucher, in ledger order, with the transaction hash that proved it. Events are appended in the same transaction as the state they update and keyed by the RPC event id, so replaying a ledger never duplicates a row.
 
@@ -559,6 +578,62 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
     ]
   }
   ```
+- **`GET /v1/disputes/:id/timeline`**: What happened in one dispute, oldest first. `id` is the voucher id: a voucher is disputed at most once. An unknown voucher and one that was never disputed both return `404 dispute_not_found`.
+  ```bash
+  curl http://localhost:8080/v1/disputes/5/timeline
+  ```
+  ```json
+  {
+    "disputeId": "5",
+    "status": "Resolved",
+    "reason": 2,
+    "outcome": "Provider",
+    "resolvedAt": "2026-10-14T16:00:00.000Z",
+    "resolvedBy": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "total": 3,
+    "events": [
+      {
+        "id": "ce-5",
+        "contract": "voucher",
+        "name": "voucher_attested",
+        "ledger": 40,
+        "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+        "closedAt": "2026-10-14T06:00:00.000Z",
+        "data": {
+          "voucher_id": "5",
+          "attester": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "id": "ce-6",
+        "contract": "voucher",
+        "name": "voucher_disputed",
+        "ledger": 42,
+        "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+        "closedAt": "2026-10-14T11:00:00.000Z",
+        "data": {
+          "voucher_id": "5",
+          "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+          "reason_code": 2
+        }
+      },
+      {
+        "id": "ce-7",
+        "contract": "voucher",
+        "name": "dispute_resolved",
+        "ledger": 44,
+        "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+        "closedAt": "2026-10-14T16:00:00.000Z",
+        "data": {
+          "voucher_id": "5",
+          "admin": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "refunded_funder": false
+        }
+      }
+    ]
+  }
+  ```
+  `status` is `Open` or `Resolved`, `outcome` is `Funder` (refunded) or `Provider` (paid), and `reason` is the contract's reason code. `events` holds `voucher_attested`, `voucher_disputed`, `dispute_resolved`, and `voucher_settled` or `voucher_refunded`. The other fields come from the voucher itself, so they are still there when `EVENT_RETENTION_DAYS` has pruned the events.
 - **`GET /v1/vouchers/due`**: Unredeemed vouchers nearing expiration.
   ```bash
   curl "http://localhost:8080/v1/vouchers/due?withinHours=24"

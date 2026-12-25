@@ -165,7 +165,7 @@ describe('GET /vouchers/:id/qr (#478)', () => {
   it('returns voucher_not_found for an unknown voucher', async () => {
     const res = await get('/v1/vouchers/does-not-exist/qr');
     expect(res.statusCode).toBe(404);
-    expect(res.json()).toEqual({
+    expect(res.json()).toMatchObject({
       error: 'voucher_not_found',
       message: 'Voucher not found',
     });
