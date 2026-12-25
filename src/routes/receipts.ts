@@ -1,11 +1,9 @@
 import { Readable } from 'node:stream';
 
-import type { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
-import { decimalString, fromBaseUnits, type DecimalAmount } from '../lib/amounts.js';
+import { fromBaseUnits } from '../lib/amounts.js';
 import { isValidRef } from '../lib/beneficiary.js';
 import { csvRow } from '../lib/csv.js';
 import {
@@ -25,6 +23,9 @@ import { LIST_ROUTE_RATE_LIMIT } from '../lib/rate-limits.js';
 import { serialiseReceipt } from '../lib/receipts.js';
 import { serviceLabels } from '../lib/services.js';
 import { accountAddress } from '../lib/stellar-address.js';
+import * as contractEventRepository from '../repositories/contract-events.js';
+import * as receiptRepository from '../repositories/receipts.js';
+import type { ReceiptFilter, ReceiptPageRow, ReceiptPosition } from '../repositories/receipts.js';
 
 /**
  * A `settledAt` bound: a `YYYY-MM-DD` day or a full ISO 8601 instant.
@@ -79,6 +80,21 @@ const csvQuery = z
     path: ['beneficiaryRef', 'provider'],
   })
   .refine(orderedRange, { message: 'from must not be later than to', path: ['from'] });
+
+/** The parsed query as a repository filter: the bounds become instants. */
+function receiptFilterOf(query: {
+  beneficiaryRef: string | undefined;
+  provider: string | undefined;
+  from: string | undefined;
+  to: string | undefined;
+}): ReceiptFilter {
+  return {
+    beneficiaryRef: query.beneficiaryRef,
+    provider: query.provider,
+    from: query.from ? new Date(query.from) : undefined,
+    to: query.to ? new Date(query.to) : undefined,
+  };
+}
 
 /** Columns exported as CSV. Deliberately no beneficiary reference. */
 const CSV_COLUMNS = [
@@ -165,28 +181,6 @@ function receiptSelect(
 }
 
 /**
- * A receipt page row (#321).
- *
- * The five columns `serialiseReceipt()` is built from, plus the beneficiary
- * reference — which only the patient view ever reads, and only when a field
- * set asks for it.
- *
- * Prisma derives the result type from the literal `true`s in a `select`, and
- * this select is computed from the request, so the rows come through here.
- * The field set is what the response is checked against in
- * `sparse-fields.test.ts`, field by field, so a column `receiptSelect()`
- * stopped naming cannot pass as an absent value.
- */
-type ListRow = {
-  voucherId: string;
-  providerAddress: string;
-  serviceCode: number;
-  amount: DecimalAmount;
-  settledAt: Date;
-  beneficiaryRef?: string;
-};
-
-/**
  * The batched label read exists only to fill `serviceLabel`, so a page that
  * did not ask for it does not pay for the round trip (#321). The serialiser
  * still runs over every row; `applyFields` is what keeps the fields it could
@@ -234,21 +228,12 @@ export function receiptRoutes(app: FastifyInstance): void {
     const project = <T extends Record<string, unknown>>(rows: T[]): Partial<T>[] =>
       fieldSet ? rows.map((r) => applyFields(r, fieldSet)) : rows;
 
-    const fromDate = from ? new Date(from) : undefined;
-    const toDate = to ? new Date(to) : undefined;
-    const settledAt =
-      fromDate || toDate
-        ? { ...(fromDate ? { gte: fromDate } : {}), ...(toDate ? { lt: toDate } : {}) }
-        : undefined;
-    const baseWhere = {
-      ...(beneficiaryRef ? { beneficiaryRef } : { providerAddress: provider! }),
-      ...(settledAt ? { settledAt } : {}),
-    };
+    const filter = receiptFilterOf({ beneficiaryRef, provider, from, to });
 
     const isProviderView = Boolean(provider);
 
     const formatReceipt = (
-      r: ListRow,
+      r: ReceiptPageRow,
       labels: Map<string, string>,
       clinics: Map<string, ProviderSummary>,
     ) => {
@@ -285,18 +270,13 @@ export function receiptRoutes(app: FastifyInstance): void {
         throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
       }
 
-      const settledBoundary = order === 'asc' ? { gt: cursorDate } : { lt: cursorDate };
-      const idBoundary = order === 'asc' ? { gt: cursorId } : { lt: cursorId };
-      const where = {
-        ...baseWhere,
-        OR: [{ settledAt: settledBoundary }, { settledAt: cursorDate, voucherId: idBoundary }],
-      };
-      const rows = (await prisma.receipt.findMany({
-        where,
+      const rows = await receiptRepository.listReceipts({
+        filter,
         select: receiptSelect(fieldSet, isProviderView),
-        orderBy: [{ settledAt: order }, { voucherId: order }],
+        order,
         take: limit + 1,
-      })) as unknown as ListRow[];
+        after: { settledAt: cursorDate, voucherId: cursorId },
+      });
       const hasNext = rows.length > limit;
       const page = hasNext ? rows.slice(0, limit) : rows;
       const [labels, clinics] = await Promise.all([
@@ -311,7 +291,7 @@ export function receiptRoutes(app: FastifyInstance): void {
       const link = nextPageLink(req.url, nextCursor);
       if (link) reply.header('link', link);
       // #247: the count uses the same filters as the page, without the cursor.
-      const total = count ? await prisma.receipt.count({ where: baseWhere }) : undefined;
+      const total = count ? await receiptRepository.countReceipts(filter) : undefined;
       return {
         ...(total === undefined ? {} : { total }),
         limit,
@@ -322,19 +302,16 @@ export function receiptRoutes(app: FastifyInstance): void {
 
     deprecateOffset(req.query, reply);
     const [rows, total, spend] = await Promise.all([
-      prisma.receipt.findMany({
-        where: baseWhere,
+      receiptRepository.listReceipts({
+        filter,
         select: receiptSelect(fieldSet, isProviderView),
-        orderBy: [{ settledAt: order }, { voucherId: order }],
+        order,
         take: limit + 1,
         skip: offset,
-      }) as unknown as Promise<ListRow[]>,
-      // #247: skipped entirely unless `?count=true` asked for it.
-      count ? prisma.receipt.count({ where: baseWhere }) : Promise.resolve(undefined),
-      prisma.receipt.findMany({
-        where: baseWhere,
-        select: { amount: true },
       }),
+      // #247: skipped entirely unless `?count=true` asked for it.
+      count ? receiptRepository.countReceipts(filter) : Promise.resolve(undefined),
+      receiptRepository.listReceiptAmounts(filter),
     ]);
 
     const hasNext = rows.length > limit;
@@ -392,26 +369,14 @@ export function receiptRoutes(app: FastifyInstance): void {
       }
       const { beneficiaryRef, provider, from, to, order } = parsed.data;
 
-      const fromDate = from ? new Date(from) : undefined;
-      const toDate = to ? new Date(to) : undefined;
-      const where: Prisma.ReceiptWhereInput = {
-        ...(beneficiaryRef ? { beneficiaryRef } : { providerAddress: provider! }),
-        ...(fromDate || toDate
-          ? {
-              settledAt: {
-                ...(fromDate ? { gte: fromDate } : {}),
-                ...(toDate ? { lt: toDate } : {}),
-              },
-            }
-          : {}),
-      };
+      const filter = receiptFilterOf({ beneficiaryRef, provider, from, to });
 
       reply
         .header('content-type', 'text/csv; charset=utf-8')
         .header('content-disposition', 'attachment; filename="receipts.csv"')
         .header('cache-control', 'no-store');
 
-      return reply.send(Readable.from(receiptCsv(where, order), { objectMode: false }));
+      return reply.send(Readable.from(receiptCsv(filter, order), { objectMode: false }));
     },
   );
 
@@ -436,10 +401,7 @@ export function receiptRoutes(app: FastifyInstance): void {
     }
     const { beneficiaryRef } = parsed.data;
 
-    const rows = await prisma.receipt.findMany({
-      where: { beneficiaryRef },
-      select: { providerAddress: true, amount: true, settledAt: true },
-    });
+    const rows = await receiptRepository.listVisits(beneficiaryRef);
 
     // Amounts are i128 strings; the running sums stay in BigInt throughout,
     // exactly as `totalSpend` on GET /receipts does.
@@ -508,15 +470,10 @@ export function receiptRoutes(app: FastifyInstance): void {
     }
     const { voucherId } = parsed.data;
 
-    const receipt = await prisma.receipt.findUnique({
-      where: { voucherId },
-    });
+    const receipt = await receiptRepository.findReceipt(voucherId);
     if (!receipt) throw new ApiError(404, 'receipt_not_found', 'Receipt not found');
 
-    const events = await prisma.contractEvent.findMany({
-      where: { voucherId },
-      orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
-    });
+    const events = await contractEventRepository.listEventsByVoucher(voucherId);
 
     if (events.length === 0) throw new ApiError(404, 'receipt_not_found', 'Receipt not found');
 
@@ -542,9 +499,7 @@ export function receiptRoutes(app: FastifyInstance): void {
     }
     const { voucherId } = parsed.data;
 
-    const receipt = await prisma.receipt.findUnique({
-      where: { voucherId },
-    });
+    const receipt = await receiptRepository.findReceipt(voucherId);
     if (!receipt) throw new ApiError(404, 'receipt_not_found', 'Receipt not found');
 
     const [labels, clinics] = await Promise.all([
@@ -563,37 +518,14 @@ export function receiptRoutes(app: FastifyInstance): void {
  * the same total order the list route sorts by, so a batch boundary can never
  * skip or duplicate a row while the export streams.
  */
-async function* receiptCsv(
-  where: Prisma.ReceiptWhereInput,
-  order: 'asc' | 'desc',
-): AsyncGenerator<string> {
+async function* receiptCsv(filter: ReceiptFilter, order: 'asc' | 'desc'): AsyncGenerator<string> {
   yield `${csvRow(CSV_COLUMNS)}\r\n`;
 
-  let boundary: { settledAt: Date; voucherId: string } | undefined;
+  let boundary: ReceiptPosition | undefined;
   for (;;) {
-    const after = boundary;
-    const batch = await prisma.receipt.findMany({
-      where: after
-        ? {
-            AND: [
-              where,
-              {
-                OR: [
-                  {
-                    settledAt: order === 'asc' ? { gt: after.settledAt } : { lt: after.settledAt },
-                  },
-                  {
-                    settledAt: after.settledAt,
-                    voucherId: order === 'asc' ? { gt: after.voucherId } : { lt: after.voucherId },
-                  },
-                ],
-              },
-            ],
-          }
-        : where,
-      orderBy: [{ settledAt: order }, { voucherId: order }],
-      take: CSV_BATCH_SIZE,
-    });
+    // Annotated because the batch feeds the boundary that fetches the next one.
+    const batch: Awaited<ReturnType<typeof receiptRepository.listReceiptBatch>> =
+      await receiptRepository.listReceiptBatch(filter, order, CSV_BATCH_SIZE, boundary);
     if (batch.length === 0) return;
 
     const [labels, clinics] = await Promise.all([serviceLabels(batch), providerSummaries(batch)]);

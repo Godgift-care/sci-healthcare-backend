@@ -9,22 +9,47 @@
     "schemas": {
       "ErrorEnvelope": {
         "type": "object",
-        "description": "The single error body every route answers with, whatever layer refused the request: a thrown `ApiError`, a rate-limit rejection, a database outage or a crash all reach the client in this shape. `error` is the stable, never-localised code to switch on; `message` is written for a human and follows `Accept-Language`; `details` appears when the refusal names the failing parameter.",
+        "description": "The single error body every route answers with, whatever layer refused the request: an RFC 9457 problem, served as `application/problem+json`. `error` is the stable, never-localised code to switch on; `detail` is written for a human and follows `Accept-Language`; `details` appears when the refusal names the failing parameter.",
         "properties": {
+          "type": {
+            "type": "string",
+            "description": "Identifies the kind of problem. Opens the section of the error catalogue that documents this `error` code."
+          },
+          "title": {
+            "type": "string",
+            "description": "The kind of problem in English, the same for every occurrence."
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status code of this response."
+          },
+          "detail": {
+            "type": "string",
+            "description": "What went wrong this time, localised from the request `Accept-Language`. Subject to change; never a matching key."
+          },
+          "instance": {
+            "type": "string",
+            "description": "The path that was refused, without its query string."
+          },
           "error": {
             "type": "string",
-            "description": "Machine-readable code, e.g. `invalid_query`, `voucher_not_found`, `rate_limited`, `database_unavailable`. Clients switch on this, not on `message`."
+            "description": "Machine-readable code, e.g. `invalid_query`, `voucher_not_found`, `rate_limited`, `database_unavailable`. Clients switch on this, not on `detail`."
           },
           "message": {
             "type": "string",
-            "description": "Human-readable description, localised from the request `Accept-Language`. Subject to change; never a matching key."
+            "description": "The same text as `detail`, kept for clients written before RFC 9457 support."
           },
           "details": {
-            "description": "Validation issues for the offending parameters when the route has them. Shape and key (`details`, or `issues` on two routes) follow the library that produced them."
+            "description": "Validation issues for the offending parameters when the route has them. Their shape follows the library that produced them."
           }
         },
         "required": [
-          "error"
+          "type",
+          "title",
+          "status",
+          "detail",
+          "error",
+          "message"
         ]
       }
     }
@@ -53,11 +78,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/health",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -133,11 +163,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/version",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -226,11 +261,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/ready",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -332,11 +372,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/indexer",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -404,11 +449,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -448,11 +498,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -571,11 +626,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/disputes",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -615,11 +675,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/disputes",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -824,11 +889,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
+                  "title": "Bad request",
+                  "status": 400,
+                  "detail": "querystring/country Too big: expected string to have exactly 2 characters",
+                  "instance": "/v1/stats/funnel",
                   "error": "bad_request",
                   "message": "querystring/country Too big: expected string to have exactly 2 characters",
                   "details": [
@@ -852,11 +922,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/funnel",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -896,11 +971,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/funnel",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -986,11 +1066,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/stats/daily",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -1012,11 +1097,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/daily",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -1056,11 +1146,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/daily",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -1141,11 +1236,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/providers",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -1167,11 +1267,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -1211,11 +1316,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -1299,11 +1409,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "provider_not_found",
                   "message": "Provider not found"
                 }
@@ -1313,11 +1428,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -1357,11 +1477,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -1539,11 +1664,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/onboarding",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -1562,11 +1692,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/onboarding",
                   "error": "provider_not_found",
                   "message": "Provider not found"
                 }
@@ -1576,11 +1711,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/onboarding",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -1620,11 +1760,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/onboarding",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -1780,11 +1925,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -1806,38 +1956,36 @@
             "description": "`error: invalid_query` for a filter outside its range: `active` other than `true`/`false`, `sort` other than `price`/`code`, or `order` other than `asc`/`desc`."
           },
           "404": {
-            "description": "`error: provider_not_found` for an address the registry event never carried.",
             "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "provider_not_found"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                },
-                "example": {
-                  "error": "provider_not_found",
-                  "message": "Provider not found"
-                }
-              }
-            }
-          },
-          "429": {
-            "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services",
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found` for an address the registry event never carried."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -1877,11 +2025,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -2024,38 +2177,36 @@
             }
           },
           "404": {
-            "description": "`error: provider_not_found`.",
             "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "provider_not_found"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                },
-                "example": {
-                  "error": "provider_not_found",
-                  "message": "Provider not found"
-                }
-              }
-            }
-          },
-          "429": {
-            "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found`."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -2095,11 +2246,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -2152,11 +2308,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/history",
                   "error": "provider_not_found",
                   "message": "Provider not found"
                 }
@@ -2166,11 +2327,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/history",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -2210,11 +2376,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/history",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -2269,11 +2440,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_code",
+                  "title": "Invalid service code",
+                  "status": 400,
+                  "detail": "code must be a non-negative integer",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services/abc/history",
                   "error": "invalid_code",
                   "message": "code must be a non-negative integer"
                 }
@@ -2283,11 +2459,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services/101/history",
                   "error": "provider_not_found",
                   "message": "Provider not found"
                 }
@@ -2297,11 +2478,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services/101/history",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -2341,11 +2527,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services/101/history",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -2397,11 +2588,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/countries",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -2441,11 +2637,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/countries",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -2575,11 +2776,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/services",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -2601,11 +2807,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/services",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -2645,11 +2856,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/services",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -2739,11 +2955,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_code",
+                  "title": "Invalid service code",
+                  "status": 400,
+                  "detail": "code must be a non-negative integer",
+                  "instance": "/v1/services/abc",
                   "error": "invalid_code",
                   "message": "code must be a non-negative integer"
                 }
@@ -2753,11 +2974,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#service_not_found",
+                  "title": "Service not found",
+                  "status": 404,
+                  "detail": "Service not found",
+                  "instance": "/v1/services/101",
                   "error": "service_not_found",
                   "message": "Service not found"
                 }
@@ -2767,11 +2993,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/services/101",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -2811,11 +3042,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/services/101",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -2923,11 +3159,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_limit",
+                  "title": "Invalid limit",
+                  "status": 400,
+                  "detail": "limit must be an integer between 1 and 100",
+                  "instance": "/v1/stats/services",
                   "error": "invalid_limit",
                   "message": "limit must be an integer between 1 and 100"
                 }
@@ -2937,11 +3178,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/services",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -2981,11 +3227,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/services",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -3103,11 +3354,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/funders/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -3126,11 +3382,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/funders/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -3170,11 +3431,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/funders/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -3276,11 +3542,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/vouchers",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -3302,11 +3573,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/vouchers",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -3346,11 +3622,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/vouchers",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -3383,11 +3664,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#filter_required",
+                  "title": "Filter required",
+                  "status": 400,
+                  "detail": "Provide at least one of: funder, provider, beneficiaryRef, status",
+                  "instance": "/v1/vouchers.csv",
                   "error": "filter_required",
                   "message": "Provide at least one of: funder, provider, beneficiaryRef, status"
                 }
@@ -3397,11 +3683,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/vouchers.csv",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -3441,11 +3732,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/vouchers.csv",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -3512,11 +3808,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#filter_required",
+                  "title": "Filter required",
+                  "status": 400,
+                  "detail": "Provide at least one of: funder, provider",
+                  "instance": "/v1/vouchers/due",
                   "error": "filter_required",
                   "message": "Provide at least one of: funder, provider"
                 }
@@ -3526,11 +3827,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/vouchers/due",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -3570,11 +3876,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/vouchers/due",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -3649,11 +3960,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/vouchers/999999",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -3677,11 +3993,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#voucher_not_found",
+                  "title": "Voucher not found",
+                  "status": 404,
+                  "detail": "Voucher not found",
+                  "instance": "/v1/vouchers/999999",
                   "error": "voucher_not_found",
                   "message": "Voucher not found"
                 }
@@ -3691,11 +4012,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/vouchers/999999",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -3735,11 +4061,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/vouchers/999999",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -3799,11 +4130,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#voucher_not_found",
+                  "title": "Voucher not found",
+                  "status": 404,
+                  "detail": "Voucher not found",
+                  "instance": "/v1/vouchers/999999/events",
                   "error": "voucher_not_found",
                   "message": "Voucher not found"
                 }
@@ -3813,11 +4149,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/vouchers/999999/events",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -3857,11 +4198,188 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/vouchers/999999/events",
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/disputes/{id}/timeline": {
+      "get": {
+        "summary": "Every event in a dispute's lifecycle, oldest first",
+        "tags": [
+          "disputes"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every event in one dispute's lifecycle, oldest first: the attestation that opened the dispute window, the dispute, the ruling, and the settlement or refund that followed. `{id}` is the voucher id, because a voucher is disputed at most once. `status` is `Open` until the dispute is ruled on, then `Resolved`; `outcome` is `Funder` when the funder was refunded, otherwise `Provider`. These fields come from the voucher, so they are still reported when old events have been pruned and `events` is short or empty.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "disputeId": "5",
+                  "status": "Resolved",
+                  "reason": 2,
+                  "outcome": "Provider",
+                  "resolvedAt": "2026-10-14T16:00:00.000Z",
+                  "resolvedBy": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                  "total": 3,
+                  "events": [
+                    {
+                      "id": "ce-5",
+                      "contract": "voucher",
+                      "name": "voucher_attested",
+                      "ledger": 40,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T06:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "attester": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                      }
+                    },
+                    {
+                      "id": "ce-6",
+                      "contract": "voucher",
+                      "name": "voucher_disputed",
+                      "ledger": 42,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T11:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+                        "reason_code": 2
+                      }
+                    },
+                    {
+                      "id": "ce-7",
+                      "contract": "voucher",
+                      "name": "dispute_resolved",
+                      "ledger": 44,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T16:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "admin": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                        "refunded_funder": false
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#dispute_not_found",
+                  "title": "Dispute not found",
+                  "status": 404,
+                  "detail": "Dispute not found",
+                  "instance": "/v1/disputes/999999/timeline",
+                  "error": "dispute_not_found",
+                  "message": "Dispute not found"
+                }
+              }
+            },
+            "description": "`error: dispute_not_found`, for an unknown voucher and for one that was never disputed."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/disputes/999999/timeline",
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/disputes/999999/timeline",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -3923,25 +4441,48 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "invalid_query",
-                  "message": "Invalid transaction hash"
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
+                  "title": "Bad request",
+                  "status": 400,
+                  "detail": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                  "instance": "/v1/transactions/not-a-hash/events",
+                  "error": "bad_request",
+                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                  "details": [
+                    {
+                      "keyword": "invalid_format",
+                      "instancePath": "/hash",
+                      "schemaPath": "#/hash/invalid_format",
+                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                      "params": {
+                        "origin": "string",
+                        "format": "regex",
+                        "pattern": "/^[0-9a-fA-F]{64}$/"
+                      }
+                    }
+                  ]
                 }
               }
             },
-            "description": "`error: invalid_query` — the hash is not 64 hexadecimal characters."
+            "description": "`error: bad_request` — the hash is not 64 hexadecimal characters. Fastify validates it from the route schema, so `details` holds its issue objects."
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000/events",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -3981,11 +4522,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000/events",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -4082,11 +4628,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/receipts",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -4106,11 +4657,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/receipts",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -4150,11 +4706,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/receipts",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -4189,11 +4750,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/receipts.csv",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -4213,11 +4779,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/receipts.csv",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -4257,11 +4828,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/receipts.csv",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -4406,11 +4982,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/receipts/summary",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -4430,11 +5011,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/receipts/summary",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -4474,11 +5060,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/receipts/summary",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -4526,11 +5117,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#receipt_not_found",
+                  "title": "Receipt not found",
+                  "status": 404,
+                  "detail": "Receipt not found",
+                  "instance": "/v1/receipts/999999/proof",
                   "error": "receipt_not_found",
                   "message": "Receipt not found"
                 }
@@ -4540,11 +5136,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/receipts/999999/proof",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -4584,11 +5185,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/receipts/999999/proof",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -4644,11 +5250,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#receipt_not_found",
+                  "title": "Receipt not found",
+                  "status": 404,
+                  "detail": "Receipt not found",
+                  "instance": "/v1/receipts/999999",
                   "error": "receipt_not_found",
                   "message": "Receipt not found"
                 }
@@ -4658,11 +5269,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/receipts/999999",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -4702,11 +5318,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/receipts/999999",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -4741,11 +5362,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/feed.xml",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -4785,11 +5411,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/feed.xml",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -4884,11 +5515,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/deployments",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -4928,11 +5564,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/deployments",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -4994,11 +5635,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/governance",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -5038,11 +5684,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/governance",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -5088,11 +5739,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/attesters",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -5114,11 +5770,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/attesters",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -5158,11 +5819,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/attesters",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -5211,11 +5877,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#attester_not_found",
+                  "title": "Attester not found",
+                  "status": 404,
+                  "detail": "Attester not found",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "attester_not_found",
                   "message": "Attester not found"
                 }
@@ -5225,11 +5896,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -5269,11 +5945,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -5322,11 +6003,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#attester_not_found",
+                  "title": "Attester not found",
+                  "status": 404,
+                  "detail": "Attester not found",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
                   "error": "attester_not_found",
                   "message": "Attester not found"
                 }
@@ -5336,11 +6022,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -5380,11 +6071,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -5525,11 +6221,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/stream",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -5549,11 +6250,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stream",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -5593,11 +6299,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#stream_full",
+                  "title": "Too many open streams",
+                  "status": 503,
+                  "detail": "This instance is holding its 64 open streams; try again shortly",
+                  "instance": "/v1/stream",
                   "error": "stream_full",
                   "message": "This instance is holding its 64 open streams; try again shortly"
                 }
@@ -5631,11 +6342,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/health",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -5711,11 +6427,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/version",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -5804,11 +6525,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/ready",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -5910,11 +6636,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/indexer",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -5982,11 +6713,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6026,11 +6762,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6149,11 +6890,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/disputes",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6193,11 +6939,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/disputes",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6402,11 +7153,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
+                  "title": "Bad request",
+                  "status": 400,
+                  "detail": "querystring/country Too big: expected string to have exactly 2 characters",
+                  "instance": "/v1/stats/funnel",
                   "error": "bad_request",
                   "message": "querystring/country Too big: expected string to have exactly 2 characters",
                   "details": [
@@ -6430,11 +7186,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/funnel",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6474,11 +7235,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/funnel",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6564,11 +7330,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/stats/daily",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -6590,11 +7361,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/daily",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6634,11 +7410,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/daily",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6719,11 +7500,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/providers",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -6745,11 +7531,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6789,11 +7580,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6877,11 +7673,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "provider_not_found",
                   "message": "Provider not found"
                 }
@@ -6891,11 +7692,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6935,11 +7741,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -7117,11 +7928,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/onboarding",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -7140,11 +7956,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/onboarding",
                   "error": "provider_not_found",
                   "message": "Provider not found"
                 }
@@ -7154,11 +7975,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/onboarding",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -7198,11 +8024,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/onboarding",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -7358,11 +8189,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -7384,38 +8220,36 @@
             "description": "`error: invalid_query` for a filter outside its range: `active` other than `true`/`false`, `sort` other than `price`/`code`, or `order` other than `asc`/`desc`."
           },
           "404": {
-            "description": "`error: provider_not_found` for an address the registry event never carried.",
             "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "provider_not_found"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                },
-                "example": {
-                  "error": "provider_not_found",
-                  "message": "Provider not found"
-                }
-              }
-            }
-          },
-          "429": {
-            "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services",
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found` for an address the registry event never carried."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -7455,11 +8289,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -7602,38 +8441,36 @@
             }
           },
           "404": {
-            "description": "`error: provider_not_found`.",
             "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "provider_not_found"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                },
-                "example": {
-                  "error": "provider_not_found",
-                  "message": "Provider not found"
-                }
-              }
-            }
-          },
-          "429": {
-            "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
+                  "error": "provider_not_found",
+                  "message": "Provider not found"
+                }
+              }
+            },
+            "description": "`error: provider_not_found`."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -7673,11 +8510,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -7730,11 +8572,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/history",
                   "error": "provider_not_found",
                   "message": "Provider not found"
                 }
@@ -7744,11 +8591,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/history",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -7788,11 +8640,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/history",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -7847,11 +8704,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_code",
+                  "title": "Invalid service code",
+                  "status": 400,
+                  "detail": "code must be a non-negative integer",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services/abc/history",
                   "error": "invalid_code",
                   "message": "code must be a non-negative integer"
                 }
@@ -7861,11 +8723,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#provider_not_found",
+                  "title": "Provider not found",
+                  "status": 404,
+                  "detail": "Provider not found",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services/101/history",
                   "error": "provider_not_found",
                   "message": "Provider not found"
                 }
@@ -7875,11 +8742,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services/101/history",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -7919,11 +8791,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services/101/history",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -7975,11 +8852,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/countries",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -8019,11 +8901,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/countries",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -8153,11 +9040,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/services",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -8179,11 +9071,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/services",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -8223,11 +9120,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/services",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -8317,11 +9219,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_code",
+                  "title": "Invalid service code",
+                  "status": 400,
+                  "detail": "code must be a non-negative integer",
+                  "instance": "/v1/services/abc",
                   "error": "invalid_code",
                   "message": "code must be a non-negative integer"
                 }
@@ -8331,11 +9238,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#service_not_found",
+                  "title": "Service not found",
+                  "status": 404,
+                  "detail": "Service not found",
+                  "instance": "/v1/services/101",
                   "error": "service_not_found",
                   "message": "Service not found"
                 }
@@ -8345,11 +9257,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/services/101",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -8389,11 +9306,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/services/101",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -8501,11 +9423,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_limit",
+                  "title": "Invalid limit",
+                  "status": 400,
+                  "detail": "limit must be an integer between 1 and 100",
+                  "instance": "/v1/stats/services",
                   "error": "invalid_limit",
                   "message": "limit must be an integer between 1 and 100"
                 }
@@ -8515,11 +9442,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/services",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -8559,11 +9491,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/services",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -8681,11 +9618,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/funders/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -8704,11 +9646,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/funders/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -8748,11 +9695,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/funders/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -8854,11 +9806,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/vouchers",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -8880,11 +9837,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/vouchers",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -8924,11 +9886,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/vouchers",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -8961,11 +9928,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#filter_required",
+                  "title": "Filter required",
+                  "status": 400,
+                  "detail": "Provide at least one of: funder, provider, beneficiaryRef, status",
+                  "instance": "/v1/vouchers.csv",
                   "error": "filter_required",
                   "message": "Provide at least one of: funder, provider, beneficiaryRef, status"
                 }
@@ -8975,11 +9947,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/vouchers.csv",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -9019,11 +9996,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/vouchers.csv",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -9090,11 +10072,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#filter_required",
+                  "title": "Filter required",
+                  "status": 400,
+                  "detail": "Provide at least one of: funder, provider",
+                  "instance": "/v1/vouchers/due",
                   "error": "filter_required",
                   "message": "Provide at least one of: funder, provider"
                 }
@@ -9104,11 +10091,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/vouchers/due",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -9148,11 +10140,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/vouchers/due",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -9227,11 +10224,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/vouchers/999999",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -9255,11 +10257,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#voucher_not_found",
+                  "title": "Voucher not found",
+                  "status": 404,
+                  "detail": "Voucher not found",
+                  "instance": "/v1/vouchers/999999",
                   "error": "voucher_not_found",
                   "message": "Voucher not found"
                 }
@@ -9269,11 +10276,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/vouchers/999999",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -9313,11 +10325,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/vouchers/999999",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -9377,11 +10394,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#voucher_not_found",
+                  "title": "Voucher not found",
+                  "status": 404,
+                  "detail": "Voucher not found",
+                  "instance": "/v1/vouchers/999999/events",
                   "error": "voucher_not_found",
                   "message": "Voucher not found"
                 }
@@ -9391,11 +10413,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/vouchers/999999/events",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -9435,11 +10462,188 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/vouchers/999999/events",
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/disputes/{id}/timeline": {
+      "get": {
+        "summary": "Every event in a dispute's lifecycle, oldest first",
+        "tags": [
+          "disputes"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every event in one dispute's lifecycle, oldest first: the attestation that opened the dispute window, the dispute, the ruling, and the settlement or refund that followed. `{id}` is the voucher id, because a voucher is disputed at most once. `status` is `Open` until the dispute is ruled on, then `Resolved`; `outcome` is `Funder` when the funder was refunded, otherwise `Provider`. These fields come from the voucher, so they are still reported when old events have been pruned and `events` is short or empty.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "disputeId": "5",
+                  "status": "Resolved",
+                  "reason": 2,
+                  "outcome": "Provider",
+                  "resolvedAt": "2026-10-14T16:00:00.000Z",
+                  "resolvedBy": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                  "total": 3,
+                  "events": [
+                    {
+                      "id": "ce-5",
+                      "contract": "voucher",
+                      "name": "voucher_attested",
+                      "ledger": 40,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T06:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "attester": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                      }
+                    },
+                    {
+                      "id": "ce-6",
+                      "contract": "voucher",
+                      "name": "voucher_disputed",
+                      "ledger": 42,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T11:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+                        "reason_code": 2
+                      }
+                    },
+                    {
+                      "id": "ce-7",
+                      "contract": "voucher",
+                      "name": "dispute_resolved",
+                      "ledger": 44,
+                      "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+                      "closedAt": "2026-10-14T16:00:00.000Z",
+                      "data": {
+                        "voucher_id": "5",
+                        "admin": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                        "refunded_funder": false
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#dispute_not_found",
+                  "title": "Dispute not found",
+                  "status": 404,
+                  "detail": "Dispute not found",
+                  "instance": "/v1/disputes/999999/timeline",
+                  "error": "dispute_not_found",
+                  "message": "Dispute not found"
+                }
+              }
+            },
+            "description": "`error: dispute_not_found`, for an unknown voucher and for one that was never disputed."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/disputes/999999/timeline",
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/disputes/999999/timeline",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -9501,25 +10705,48 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "error": "invalid_query",
-                  "message": "Invalid transaction hash"
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
+                  "title": "Bad request",
+                  "status": 400,
+                  "detail": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                  "instance": "/v1/transactions/not-a-hash/events",
+                  "error": "bad_request",
+                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                  "details": [
+                    {
+                      "keyword": "invalid_format",
+                      "instancePath": "/hash",
+                      "schemaPath": "#/hash/invalid_format",
+                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+                      "params": {
+                        "origin": "string",
+                        "format": "regex",
+                        "pattern": "/^[0-9a-fA-F]{64}$/"
+                      }
+                    }
+                  ]
                 }
               }
             },
-            "description": "`error: invalid_query` — the hash is not 64 hexadecimal characters."
+            "description": "`error: bad_request` — the hash is not 64 hexadecimal characters. Fastify validates it from the route schema, so `details` holds its issue objects."
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000/events",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -9559,11 +10786,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000/events",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -9660,11 +10892,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/receipts",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -9684,11 +10921,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/receipts",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -9728,11 +10970,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/receipts",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -9767,11 +11014,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/receipts.csv",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -9791,11 +11043,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/receipts.csv",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -9835,11 +11092,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/receipts.csv",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -9984,11 +11246,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/receipts/summary",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -10008,11 +11275,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/receipts/summary",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -10052,11 +11324,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/receipts/summary",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -10104,11 +11381,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#receipt_not_found",
+                  "title": "Receipt not found",
+                  "status": 404,
+                  "detail": "Receipt not found",
+                  "instance": "/v1/receipts/999999/proof",
                   "error": "receipt_not_found",
                   "message": "Receipt not found"
                 }
@@ -10118,11 +11400,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/receipts/999999/proof",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -10162,11 +11449,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/receipts/999999/proof",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -10222,11 +11514,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#receipt_not_found",
+                  "title": "Receipt not found",
+                  "status": 404,
+                  "detail": "Receipt not found",
+                  "instance": "/v1/receipts/999999",
                   "error": "receipt_not_found",
                   "message": "Receipt not found"
                 }
@@ -10236,11 +11533,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/receipts/999999",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -10280,11 +11582,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/receipts/999999",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -10319,11 +11626,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/feed.xml",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -10363,11 +11675,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/feed.xml",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -10462,11 +11779,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/deployments",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -10506,11 +11828,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/deployments",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -10572,11 +11899,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/governance",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -10616,11 +11948,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/governance",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -10666,11 +12003,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/attesters",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -10692,11 +12034,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/attesters",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -10736,11 +12083,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/attesters",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -10789,11 +12141,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#attester_not_found",
+                  "title": "Attester not found",
+                  "status": 404,
+                  "detail": "Attester not found",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "attester_not_found",
                   "message": "Attester not found"
                 }
@@ -10803,11 +12160,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -10847,11 +12209,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -10900,11 +12267,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#attester_not_found",
+                  "title": "Attester not found",
+                  "status": 404,
+                  "detail": "Attester not found",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
                   "error": "attester_not_found",
                   "message": "Attester not found"
                 }
@@ -10914,11 +12286,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -10958,11 +12335,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/attesters/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/stats",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -11103,11 +12485,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/stream",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -11127,11 +12514,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stream",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -11171,11 +12563,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#stream_full",
+                  "title": "Too many open streams",
+                  "status": 503,
+                  "detail": "This instance is holding its 64 open streams; try again shortly",
+                  "instance": "/v1/stream",
                   "error": "stream_full",
                   "message": "This instance is holding its 64 open streams; try again shortly"
                 }

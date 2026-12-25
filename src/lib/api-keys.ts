@@ -5,10 +5,27 @@ export const MAX_API_KEYS_PER_INTEGRATOR = 2;
 export type ApiKeyHash = {
   name: string;
   hash: string;
+  /** When set, the key stops being accepted after this instant (grace-period expiry). */
+  expiresAt?: Date;
 };
 
 function isValidName(name: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name);
+}
+
+/** Parses an optional expiry value: ISO-8601 instant or unix seconds/ms. */
+function parseExpiry(value: string): Date {
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const number = Number(trimmed);
+    // Treat small values as seconds, larger as milliseconds.
+    return new Date(number < 10_000_000_000 ? number * 1000 : number);
+  }
+  const date = new Date(trimmed);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error('expiry must be an ISO-8601 instant or a unix timestamp');
+  }
+  return date;
 }
 
 export function parseApiKeyHashes(value: string): ApiKeyHash[] {
@@ -19,15 +36,16 @@ export function parseApiKeyHashes(value: string): ApiKeyHash[] {
   const seenHashes = new Set<string>();
 
   return entries.map((entry) => {
-    const separator = entry.indexOf(':');
-    const name = entry.slice(0, separator);
-    const suppliedHash = entry.slice(separator + 1);
-    if (
-      separator < 1 ||
-      separator !== entry.lastIndexOf(':') ||
-      !isValidName(name) ||
-      !/^[a-fA-F0-9]{64}$/.test(suppliedHash)
-    ) {
+    const parts = entry.split(':', 3);
+    // name:hash or name:hash:expiry
+    if (parts.length !== 2 && parts.length !== 3) {
+      throw new Error('must be comma-separated name:sha256hex pairs');
+    }
+    const name = parts[0]!;
+    const suppliedHash = parts[1]!;
+    const expiryRaw = parts[2];
+
+    if (name === '' || !isValidName(name) || !/^[a-fA-F0-9]{64}$/.test(suppliedHash)) {
       throw new Error('must be comma-separated name:sha256hex pairs');
     }
 
@@ -43,19 +61,25 @@ export function parseApiKeyHashes(value: string): ApiKeyHash[] {
     }
     counts.set(name, count);
 
-    return { name, hash };
+    const result: ApiKeyHash = { name, hash };
+    if (expiryRaw !== undefined && expiryRaw.trim() !== '') {
+      result.expiresAt = parseExpiry(expiryRaw);
+    }
+    return result;
   });
 }
 
 export function apiKeyIdForHeader(
   header: string | string[] | undefined,
   configuredHashes: readonly ApiKeyHash[],
+  now: Date = new Date(),
 ): string | null {
   if (typeof header !== 'string' || header.length === 0 || header.length > 4096) return null;
 
   const suppliedHash = createHash('sha256').update(header).digest();
   let matchedHash: string | null = null;
   for (const configured of configuredHashes) {
+    if (configured.expiresAt && configured.expiresAt.getTime() <= now.getTime()) continue;
     const expectedHash = Buffer.from(configured.hash, 'hex');
     if (timingSafeEqual(suppliedHash, expectedHash) && matchedHash === null) {
       matchedHash = configured.hash;
@@ -73,4 +97,13 @@ export function createApiKeyCredential(name: string): { key: string; hash: strin
   const key = randomBytes(32).toString('base64url');
   const hash = createHash('sha256').update(key).digest('hex');
   return { key, hash };
+}
+
+/** Create a credential with a grace-period expiry (for rotation without downtime). */
+export function createApiKeyCredentialWithExpiry(
+  name: string,
+  expiresAt: Date,
+): { key: string; hash: string; expiresAt: Date } {
+  const credential = createApiKeyCredential(name);
+  return { ...credential, expiresAt };
 }

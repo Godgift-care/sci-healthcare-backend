@@ -3,7 +3,6 @@ import type { ServerResponse } from 'node:http';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
 import { env } from '../env.js';
 import {
   acquireStreamSlot,
@@ -13,6 +12,8 @@ import {
 } from '../lib/event-bus.js';
 import { ApiError } from '../lib/errors.js';
 import { accountAddress } from '../lib/stellar-address.js';
+import * as contractEventRepository from '../repositories/contract-events.js';
+import * as voucherRepository from '../repositories/vouchers.js';
 
 /**
  * How many committed events a reconnect may replay before it is told to
@@ -60,10 +61,7 @@ type ReplayResult = { signals: VoucherSignal[]; reset: string | null };
  * the client refetches the JSON routes as it did before this existed.
  */
 async function replayAfter(filter: ReplayFilter, lastEventId: string): Promise<ReplayResult> {
-  const anchor = await prisma.contractEvent.findUnique({
-    where: { id: lastEventId },
-    select: { id: true, ledger: true, voucherId: true },
-  });
+  const anchor = await contractEventRepository.findEventPosition(lastEventId);
   if (!anchor) return { signals: [], reset: 'last_event_id_expired' };
 
   let voucherIds: string[];
@@ -73,21 +71,14 @@ async function replayAfter(filter: ReplayFilter, lastEventId: string): Promise<R
     if (anchor.voucherId !== filter.voucher) {
       return { signals: [], reset: 'last_event_id_expired' };
     }
-    const voucher = await prisma.voucher.findUnique({
-      where: { id: filter.voucher },
-      select: { providerAddress: true },
-    });
+    const providerAddress = await voucherRepository.findVoucherProvider(filter.voucher);
     // The log has events for a voucher the projection never wrote (possible
     // only for a hand-edited database), so there is nothing truthful to send.
-    if (!voucher) return { signals: [], reset: null };
+    if (providerAddress === null) return { signals: [], reset: null };
     voucherIds = [filter.voucher];
-    providerById.set(filter.voucher, voucher.providerAddress);
+    providerById.set(filter.voucher, providerAddress);
   } else {
-    const vouchers = await prisma.voucher.findMany({
-      where: { providerAddress: filter.provider },
-      select: { id: true },
-    });
-    voucherIds = vouchers.map((v) => v.id);
+    voucherIds = await voucherRepository.listVoucherIds(filter.provider);
     for (const id of voucherIds) providerById.set(id, filter.provider);
     if (anchor.voucherId === null || !providerById.has(anchor.voucherId)) {
       return { signals: [], reset: 'last_event_id_expired' };
@@ -96,13 +87,10 @@ async function replayAfter(filter: ReplayFilter, lastEventId: string): Promise<R
 
   if (voucherIds.length === 0) return { signals: [], reset: null };
 
-  const rows = await prisma.contractEvent.findMany({
-    where: {
-      voucherId: { in: voucherIds },
-      name: { in: Object.keys(REPLAY_STATUS) },
-      OR: [{ ledger: { gt: anchor.ledger } }, { ledger: anchor.ledger, id: { gt: anchor.id } }],
-    },
-    orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
+  const rows = await contractEventRepository.listVoucherEventsAfter({
+    voucherIds,
+    names: Object.keys(REPLAY_STATUS),
+    after: anchor,
     take: REPLAY_LIMIT + 1,
   });
   if (rows.length > REPLAY_LIMIT) {

@@ -1,11 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../../db.js';
-import { decimalString, fromBaseUnits, type DecimalAmount } from '../../lib/amounts.js';
+import { fromBaseUnits } from '../../lib/amounts.js';
 import { ApiError } from '../../lib/errors.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../../lib/rate-limits.js';
 import { accountAddress } from '../../lib/stellar-address.js';
+import * as voucherRepository from '../../repositories/vouchers.js';
 import { STATUSES } from './schema.js';
 
 const funderParams = z.object({
@@ -90,10 +90,7 @@ export function registerFunderSummary(app: FastifyInstance): void {
       if (!parsed.success) {
         throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
       }
-      const rows = await prisma.voucher.findMany({
-        where: { funder: parsed.data.address },
-        select: { status: true, amount: true },
-      });
+      const rows = await voucherRepository.listFundedAmounts(parsed.data.address);
       return funderSummary(parsed.data.address, rows);
     },
   );
