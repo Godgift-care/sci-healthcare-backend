@@ -142,12 +142,12 @@ describe('Referential integrity verification (#144)', () => {
 
     // In SQLite, temporarily disable foreign key enforcement to simulate an orphaned Service row
     if (!isPostgres) {
-      await prisma.$executeRawUnsafe('PRAGMA foreign_keys = OFF;');
-      await prisma.$executeRawUnsafe(`
+      await prisma.$executeRaw`PRAGMA foreign_keys = OFF;`;
+      await prisma.$executeRaw`
         INSERT INTO "Service" ("id", "code", "label", "price", "active", "providerAddress")
-        VALUES ('ghost-provider:99', 99, 'Ghost Service', '1000', 1, 'ghost-provider')
-      `);
-      await prisma.$executeRawUnsafe('PRAGMA foreign_keys = ON;');
+        VALUES (${'ghost-provider:99'}, ${99}, ${'Ghost Service'}, ${'1000'}, ${1}, ${'ghost-provider'})
+      `;
+      await prisma.$executeRaw`PRAGMA foreign_keys = ON;`;
     }
 
     const report = await verifyReferentialIntegrity(prisma);
