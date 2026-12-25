@@ -20,6 +20,13 @@ const state = vi.hoisted(() => ({
   verifyIntegrity: vi.fn(async () => ({ totalOrphans: 0, tables: {} })),
   purgeOperational: vi.fn(async () => ({ vouchers: 1 })),
   pruneEvents: vi.fn(async () => 2),
+  archiveEvents: vi.fn(async () => ({
+    enabled: true,
+    archived: 1,
+    deleted: 2,
+    batches: 1,
+    cutoff: null,
+  })),
   waitForDatabase: vi.fn(async () => undefined),
   recordIndexerPaused: vi.fn(),
   disconnect: vi.fn(async () => undefined),
@@ -69,6 +76,7 @@ vi.mock('../lib/referential-integrity.js', () => ({
 vi.mock('../lib/retention.js', () => ({
   purgeExpiredOperationalData: state.purgeOperational,
   pruneContractEvents: state.pruneEvents,
+  archiveContractEvents: state.archiveEvents,
 }));
 
 const originalArgv = process.argv;
@@ -270,7 +278,12 @@ describe('CLI scripts', () => {
     vi.clearAllMocks();
     await import('../scripts/cleanup-retention.js');
     await vi.waitFor(() => expect(state.disconnect).toHaveBeenCalled());
-    expect(logSpy).toHaveBeenCalledWith(JSON.stringify({ vouchers: 1, events: 2 }));
+    expect(logSpy).toHaveBeenCalledWith(
+      JSON.stringify({
+        vouchers: 1,
+        events: { enabled: true, archived: 1, deleted: 2, batches: 1, cutoff: null },
+      }),
+    );
 
     vi.resetModules();
     vi.clearAllMocks();

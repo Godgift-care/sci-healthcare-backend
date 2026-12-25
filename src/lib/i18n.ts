@@ -63,6 +63,9 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     dispute_not_found: 'Dispute not found',
     maintenance_mode: 'Service is undergoing maintenance, retry in {seconds} seconds',
     filter_required: 'Provide at least one of: {filters}',
+    invalid_url: 'Invalid URL',
+    webhook_subscription_exists: 'A webhook subscription already exists for this URL',
+    webhook_subscription_not_found: 'Webhook subscription not found',
   },
   fr: {
     attester_not_found: 'Attestateur introuvable',
@@ -88,6 +91,9 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     voucher_not_found: 'Bon de soins introuvable',
     dispute_not_found: 'Litige introuvable',
     filter_required: 'Fournissez au moins l’un des éléments suivants : {filters}',
+    invalid_url: 'URL invalide',
+    webhook_subscription_exists: 'Un abonnement webhook existe déjà pour cette URL',
+    webhook_subscription_not_found: 'Abonnement webhook introuvable',
     stream_full: 'Cette instance détient déjà trop de flux ouverts ; réessayez dans un instant.',
   },
   sw: {
@@ -113,6 +119,9 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     voucher_not_found: 'Cheti haipatikani',
     dispute_not_found: 'Mgogoro haupatikani',
     filter_required: 'Toa angalau moja kati ya: {filters}',
+    invalid_url: 'URL si sahihi',
+    webhook_subscription_exists: 'Usajili wa webhook tayari upo kwa URL hii',
+    webhook_subscription_not_found: 'Usajili wa webhook haupatikani',
     stream_full: 'Kiolesura hiki kina mifumo mingi mno iliyowazi; jaribu tena baada ya muda mfupi.',
   },
   pt: {
@@ -138,6 +147,9 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     voucher_not_found: 'Vale de saúde não encontrado',
     dispute_not_found: 'Disputa não encontrada',
     filter_required: 'Forneça pelo menos um dos seguintes: {filters}',
+    invalid_url: 'URL inválido',
+    webhook_subscription_exists: 'Já existe uma subscrição de webhook para este URL',
+    webhook_subscription_not_found: 'Subscrição de webhook não encontrada',
     stream_full: 'Esta instância já tem demasiados fluxos abertos; tente novamente em breve.',
   },
   ha: {
@@ -164,6 +176,9 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     dispute_not_found: 'Ba a samu jayayya ba',
     maintenance_mode: 'Ana kula da sabis, sake gwada bayan daƙiƙa {seconds}',
     filter_required: 'Samar da akalla ɗaya daga cikin: {filters}',
+    invalid_url: 'URL mara inganci',
+    webhook_subscription_exists: 'Akwai riga da rijistar webhook don wannan URL',
+    webhook_subscription_not_found: 'Ba a samu rijistar webhook ba',
     stream_full:
       'Wannan misali yana riƙe da yawa na buɗaɗɗun matakai; sake gwada bayan ɗan lokaci.',
   },
@@ -190,6 +205,9 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     dispute_not_found: 'Àríyànjiyàn kò sí',
     maintenance_mode: 'Iṣẹ́ ń ṣe àtúnṣe, gbìyànjú lẹ́ẹ̀kan sí lẹ́yìn ìṣẹ́jú {seconds}',
     filter_required: 'Pèsè ó kéré jù ọ̀kan nínú: {filters}',
+    invalid_url: 'URL tí kò tọ́',
+    webhook_subscription_exists: 'Ìforúkọsílẹ̀ webhook ti wà tẹ́lẹ̀ fún URL yìí',
+    webhook_subscription_not_found: 'Ìforúkọsílẹ̀ webhook kò sí',
     stream_full: 'Àpẹẹrẹ yìí ní ọ̀pọ̀lọpọ̀ àwọn ìsopọ̀ tí a ṣí; gbìyànjú lẹ́ẹ̀kan sí lẹ́yìn ìṣéjú díẹ̀.',
   },
   ig: {
@@ -215,6 +233,9 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     dispute_not_found: 'Esemokwu adịghị',
     maintenance_mode: 'A na-eme ntụzi ọrụ, nwaa ọzọ mgbe sekọnd {seconds} gachara',
     filter_required: "Nyere ma ọ bụ otu n'ime ndị a: {filters}",
+    invalid_url: 'URL na-ezighi ezi',
+    webhook_subscription_exists: 'Ndebanye aha webhook dịlarị maka URL a',
+    webhook_subscription_not_found: 'Ndebanye aha webhook adịghị',
     stream_full: "Nlele a nọ n'olu ọtụtụ ihe n'ime ya ugbu a; nwaa ọzọ oge ntakịrị.",
   },
   ar: {
@@ -240,6 +261,9 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     dispute_not_found: 'النزاع غير موجود',
     maintenance_mode: 'الخدمة في وضع الصيانة، أعد المحاولة بعد {seconds} ثانية',
     filter_required: 'قدّم على الأقل أحد العناصر التالية: {filters}',
+    invalid_url: 'عنوان URL غير صالح',
+    webhook_subscription_exists: 'يوجد اشتراك webhook بهذا العنوان بالفعل',
+    webhook_subscription_not_found: 'اشتراك webhook غير موجود',
     stream_full: 'تحتفظ هذه الواجهة بعدد كبير من الاتصالات المفتوحة؛ أعد المحاولة بعد لحظات.',
   },
 };

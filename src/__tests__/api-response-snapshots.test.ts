@@ -97,6 +97,7 @@ async function clearDatabase(): Promise<void> {
   await prisma.failedEvent.deleteMany();
   await prisma.reconcileMismatch.deleteMany();
   await prisma.webhookDelivery.deleteMany();
+  await prisma.webhookSubscription.deleteMany();
   await prisma.indexerState.deleteMany();
 }
 
@@ -690,6 +691,19 @@ async function seedFixture(): Promise<void> {
     ],
   });
 
+  await prisma.webhookSubscription.create({
+    data: {
+      id: 'sub-1',
+      url: 'https://clinic.example/hook',
+      secret: 'snapshot-webhook-secret-0123456789',
+      events: '["voucher_settled"]',
+      provider: CLINIC,
+      active: true,
+      createdAt: hoursAgo(96),
+      updatedAt: hoursAgo(96),
+    },
+  });
+
   await prisma.indexerState.create({
     data: {
       id: 1,
@@ -717,8 +731,14 @@ function normaliseMetrics(text: string): string {
   return [...new Set(lines)].sort().join('\n') + '\n';
 }
 
+type RequestSpec = {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  payload?: unknown;
+  expectedStatus?: number;
+};
+
 /** Endpoint key -> request URL. Path parameters use one fixed fixture row. */
-const REQUESTS: ReadonlyArray<readonly [string, string]> = [
+const REQUESTS: ReadonlyArray<readonly [string, string, RequestSpec?]> = [
   ['GET /v1/health', '/v1/health'],
   ['GET /v1/version', '/v1/version'],
   ['GET /v1/ready', '/v1/ready'],
@@ -764,6 +784,43 @@ const REQUESTS: ReadonlyArray<readonly [string, string]> = [
   ['GET /v1/sponsors/{address}', `/v1/sponsors/${SPONSOR_A}`],
   ['GET /schemas/provider-metadata.json', '/schemas/provider-metadata.json'],
   ['GET /.well-known/security.txt', '/.well-known/security.txt'],
+  ['GET /v1/webhooks/subscriptions', '/v1/webhooks/subscriptions'],
+  ['GET /v1/webhooks/subscriptions/{id}', '/v1/webhooks/subscriptions/sub-1'],
+  [
+    'POST /v1/webhooks/subscriptions',
+    '/v1/webhooks/subscriptions',
+    {
+      method: 'POST',
+      expectedStatus: 201,
+      payload: {
+        url: 'https://clinic.example/second-hook',
+        secret: 'snapshot-webhook-secret-0123456789',
+        events: ['voucher_settled'],
+        provider: CLINIC,
+      },
+    },
+  ],
+  [
+    'PATCH /v1/webhooks/subscriptions/{id}',
+    '/v1/webhooks/subscriptions/sub-1',
+    { method: 'PATCH', payload: { active: false, events: null } },
+  ],
+  [
+    'DELETE /v1/webhooks/subscriptions/{id}',
+    '/v1/webhooks/subscriptions/sub-1',
+    { method: 'DELETE' },
+  ],
+  [
+    'POST /v1/webhooks/test',
+    '/v1/webhooks/test',
+    {
+      method: 'POST',
+      payload: {
+        url: 'https://clinic.example.test/hook',
+        secret: 'snapshot-webhook-secret-0123456789',
+      },
+    },
+  ],
 ];
 
 function normaliseBody(key: string, body: unknown): unknown {
@@ -773,20 +830,48 @@ function normaliseBody(key: string, body: unknown): unknown {
   if (key === 'GET /v1/version' && body && typeof body === 'object') {
     return { ...(body as Record<string, unknown>), startedAt: '<process start>' };
   }
+  const method = key.slice(0, key.indexOf(' '));
+  const path = key.slice(key.indexOf(' ') + 1);
+  const subscriptionBase =
+    path === '/v1/webhooks/subscriptions' || path === '/webhooks/subscriptions';
+  const subscriptionItem =
+    path === '/v1/webhooks/subscriptions/{id}' || path === '/webhooks/subscriptions/{id}';
+  if (body && typeof body === 'object') {
+    if (method === 'POST' && subscriptionBase && 'id' in body) {
+      return {
+        ...(body as Record<string, unknown>),
+        id: '<generated>',
+        createdAt: '<timestamp>',
+        updatedAt: '<timestamp>',
+      };
+    }
+    if ((method === 'PATCH' || method === 'DELETE') && subscriptionItem) {
+      return {
+        ...(body as Record<string, unknown>),
+        updatedAt: '<timestamp>',
+      };
+    }
+    if ((path === '/v1/webhooks/test' || path === '/webhooks/test') && method === 'POST') {
+      return {
+        ...(body as Record<string, unknown>),
+        deliveryId: '<generated>',
+        latencyMs: 0,
+      };
+    }
+  }
   return body;
 }
 
-async function capture(
-  key: string,
-  url: string,
-  headers: Record<string, string> = {},
-): Promise<SnapshotEntry> {
+async function capture(key: string, url: string, spec: RequestSpec = {}): Promise<SnapshotEntry> {
+  const method = spec.method ?? 'GET';
   const res = await app.inject({
-    method: 'GET',
+    method,
     url,
-    headers: { 'x-forwarded-for': nextTestClientIp(), ...headers },
+    ...(spec.payload === undefined ? {} : { payload: spec.payload as object }),
+    headers: { 'x-forwarded-for': nextTestClientIp() },
   });
-  if (res.statusCode !== 200) {
+  const expectedStatus = spec.expectedStatus ?? 200;
+  if (res.statusCode !== expectedStatus) {
     throw new Error(`${key} (${url}) returned ${res.statusCode}: ${res.body}`);
   }
   const contentType = String(res.headers['content-type'] ?? '');
@@ -883,6 +968,9 @@ describe('API response payload snapshots (#485)', () => {
     delete process.env.GIT_COMMIT;
 
     vi.spyOn(server, 'getLatestLedger').mockResolvedValue({ sequence: 170 } as never);
+    // The webhook test route posts to a receiver; answer locally so the
+    // snapshot does not depend on the network or the latency of a real call.
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
     await clearDatabase();
     await seedFixture();
     resetStatsCache();
@@ -905,8 +993,8 @@ describe('API response payload snapshots (#485)', () => {
   it('matches the committed response payload snapshot', async () => {
     const snapshots: Record<string, SnapshotEntry> = {};
 
-    for (const [key, url] of REQUESTS) {
-      snapshots[key] = await capture(key, url);
+    for (const [key, url, spec] of REQUESTS) {
+      snapshots[key] = await capture(key, url, spec);
     }
 
     // Metrics are cumulative over the requests above, so capturing them after
@@ -948,6 +1036,12 @@ describe('API response payload snapshots (#485)', () => {
       await readFile(new URL('./snapshots/api-response-payloads.json', import.meta.url), 'utf8'),
     ) as Record<string, SnapshotEntry>;
 
+    // The first test mutates subscriptions through the write routes; start
+    // from the same fixture the snapshots were captured against.
+    await clearDatabase();
+    await seedFixture();
+    resetStatsCache();
+
     for (const [path, operations] of Object.entries(spec.paths)) {
       const canonicalPath = path.startsWith('/v1/') ? path : `/v1${path}`;
       for (const method of Object.keys(operations)) {
@@ -962,7 +1056,7 @@ describe('API response payload snapshots (#485)', () => {
         const canonical = REQUESTS.find(([k]) => k === key);
         expect(canonical, `${key} must have a request`).toBeDefined();
         const aliasUrl = canonical![1].replace(/^\/v1\//, '/');
-        const alias = await capture(key, aliasUrl);
+        const alias = await capture(key, aliasUrl, canonical![2]);
         expect(alias.status).toBe(snapshot[key]!.status);
         expect(alias.body).toEqual(snapshot[key]!.body);
       }

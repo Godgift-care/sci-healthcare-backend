@@ -444,7 +444,7 @@ export type ApiErrorDetail = {
  * the spec ever documents a code that is missing here, which is what keeps
  * the two in step.
  */
-export declare const API_ERROR_CODES: readonly ["bad_request", "payload_too_large", "payload_too_deep", "invalid_query", "invalid_cursor", "invalid_code", "invalid_limit", "unknown_fields", "filter_required", "provider_not_found", "service_not_found", "voucher_not_found", "dispute_not_found", "receipt_not_found", "attester_not_found", "sponsor_not_found", "route_not_found", "method_not_allowed", "rate_limited", "database_unavailable", "maintenance_mode", "internal_error", "stream_full"];
+export declare const API_ERROR_CODES: readonly ["bad_request", "payload_too_large", "payload_too_deep", "invalid_query", "invalid_cursor", "invalid_code", "invalid_limit", "unknown_fields", "filter_required", "invalid_url", "provider_not_found", "service_not_found", "voucher_not_found", "dispute_not_found", "receipt_not_found", "attester_not_found", "sponsor_not_found", "webhook_subscription_not_found", "route_not_found", "method_not_allowed", "webhook_subscription_exists", "rate_limited", "database_unavailable", "maintenance_mode", "internal_error", "stream_full"];
 /** One of the documented `error` codes; see `API_ERROR_CODES`. */
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 /**

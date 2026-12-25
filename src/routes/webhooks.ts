@@ -1,10 +1,6 @@
-import { randomUUID } from 'node:crypto';
-
-import type { Prisma } from '@prisma/client';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
 import { MIN_WEBHOOK_SECRET_LENGTH } from '../env.js';
 import { ApiError } from '../lib/errors.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../lib/rate-limits.js';
@@ -13,6 +9,13 @@ import {
   serialiseSubscription,
   type WebhookSubscriptionRow,
 } from '../lib/webhook-subscriptions.js';
+import {
+  createWebhookSubscription,
+  deleteWebhookSubscription,
+  findWebhookSubscription,
+  listWebhookSubscriptions,
+  updateWebhookSubscription,
+} from '../repositories/webhooks.js';
 
 const idParams = z.object({ id: z.string().min(1).max(128) });
 
@@ -112,17 +115,11 @@ const CREATE_DESCRIPTION =
 function subscriptionListHandler() {
   return async (req: { query: unknown }) => {
     const { active, limit, offset } = parseQueryOrThrow(listQuery, req.query);
-    const where: Prisma.WebhookSubscriptionWhereInput =
-      active === undefined ? {} : { active: active === 'true' };
-    const [rows, total] = await Promise.all([
-      prisma.webhookSubscription.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        skip: offset,
-        take: limit,
-      }),
-      prisma.webhookSubscription.count({ where }),
-    ]);
+    const { rows, total } = await listWebhookSubscriptions({
+      active: active === undefined ? undefined : active === 'true',
+      limit,
+      offset,
+    });
     return { total, limit, offset, subscriptions: rows.map(serialiseSubscription) };
   };
 }
@@ -130,7 +127,7 @@ function subscriptionListHandler() {
 function subscriptionGetHandler() {
   return async (req: { params: unknown }) => {
     const { id } = parseOrThrow(idParams, req.params, 'Invalid subscription id');
-    const row = await prisma.webhookSubscription.findUnique({ where: { id } });
+    const row = await findWebhookSubscription(id);
     if (!row) {
       throw new ApiError(404, 'webhook_subscription_not_found', 'Webhook subscription not found');
     }
@@ -142,15 +139,12 @@ function subscriptionCreateHandler() {
   return async (req: { body: unknown }, reply: FastifyReply) => {
     const body = parseOrThrow(createBody, req.body, 'Invalid webhook subscription');
     try {
-      const row = await prisma.webhookSubscription.create({
-        data: {
-          id: randomUUID(),
-          url: body.url,
-          secret: body.secret ?? null,
-          events: eventsJson(body.events ?? null) ?? null,
-          provider: body.provider ?? null,
-          active: body.active ?? true,
-        },
+      const row = await createWebhookSubscription({
+        url: body.url,
+        secret: body.secret ?? null,
+        events: eventsJson(body.events ?? null) ?? null,
+        provider: body.provider ?? null,
+        active: body.active ?? true,
       });
       return reply.code(201).send(serialiseSubscription(row));
     } catch (err) {
@@ -170,22 +164,19 @@ function subscriptionUpdateHandler() {
   return async (req: { params: unknown; body: unknown }) => {
     const { id } = parseOrThrow(idParams, req.params, 'Invalid subscription id');
     const body = parseOrThrow(updateBody, req.body, 'Invalid webhook subscription update');
-    const existing = await prisma.webhookSubscription.findUnique({ where: { id } });
+    const existing = await findWebhookSubscription(id);
     if (!existing) {
       throw new ApiError(404, 'webhook_subscription_not_found', 'Webhook subscription not found');
     }
 
-    const data: Prisma.WebhookSubscriptionUpdateInput = {};
-    if (body.url !== undefined) data.url = body.url;
-    if (body.secret !== undefined) data.secret = body.secret;
-    if (body.events !== undefined) {
-      data.events = body.events === null ? null : JSON.stringify(body.events);
-    }
-    if (body.provider !== undefined) data.provider = body.provider;
-    if (body.active !== undefined) data.active = body.active;
-
     try {
-      const row = await prisma.webhookSubscription.update({ where: { id }, data });
+      const row = await updateWebhookSubscription(id, {
+        ...(body.url !== undefined ? { url: body.url } : {}),
+        ...(body.secret !== undefined ? { secret: body.secret } : {}),
+        ...(body.events !== undefined ? { events: eventsJson(body.events) ?? null } : {}),
+        ...(body.provider !== undefined ? { provider: body.provider } : {}),
+        ...(body.active !== undefined ? { active: body.active } : {}),
+      });
       return serialiseSubscription(row);
     } catch (err) {
       if (isUniqueViolation(err)) {
@@ -203,11 +194,11 @@ function subscriptionUpdateHandler() {
 function subscriptionDeleteHandler() {
   return async (req: { params: unknown }, reply: FastifyReply) => {
     const { id } = parseOrThrow(idParams, req.params, 'Invalid subscription id');
-    const row = await prisma.webhookSubscription.findUnique({ where: { id } });
+    const row = await findWebhookSubscription(id);
     if (!row) {
       throw new ApiError(404, 'webhook_subscription_not_found', 'Webhook subscription not found');
     }
-    await prisma.webhookSubscription.delete({ where: { id } });
+    await deleteWebhookSubscription(id);
     return sendDeleted(reply, row);
   };
 }

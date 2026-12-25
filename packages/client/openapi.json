@@ -4414,24 +4414,23 @@
         ],
         "responses": {
           "200": {
-            "description": "Every contract event that shares this transaction hash, in ledger order.",
+            "description": "Every indexed contract event for one 64-hex transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is 400 `invalid_query`.",
             "content": {
               "application/json": {
                 "example": {
-                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                   "total": 1,
                   "events": [
                     {
-                      "id": "demo-created-9100000000002",
+                      "id": "0000000000000000000-0000000000",
                       "contract": "voucher",
                       "name": "voucher_created",
-                      "ledger": 2140512,
-                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
-                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "ledger": 4465529,
+                      "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "closedAt": "2026-09-02T10:00:00.000Z",
                       "data": {
-                        "voucher_id": "9100000000002",
-                        "service_code": 101,
-                        "amount": "25000000"
+                        "voucher_id": "1",
+                        "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK"
                       }
                     }
                   ]
@@ -4446,30 +4445,17 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
-                  "title": "Bad request",
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
                   "status": 400,
-                  "detail": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-                  "instance": "/v1/transactions/not-a-hash/events",
-                  "error": "bad_request",
-                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-                  "details": [
-                    {
-                      "keyword": "invalid_format",
-                      "instancePath": "/hash",
-                      "schemaPath": "#/hash/invalid_format",
-                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-                      "params": {
-                        "origin": "string",
-                        "format": "regex",
-                        "pattern": "/^[0-9a-fA-F]{64}$/"
-                      }
-                    }
-                  ]
+                  "detail": "Invalid transaction hash",
+                  "instance": "/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000/events",
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
                 }
               }
             },
-            "description": "`error: bad_request` — the hash is not 64 hexadecimal characters. Fastify validates it from the route schema, so `details` holds its issue objects."
+            "description": "The hash is not 64 hexadecimal characters (`error: invalid_query`)."
           },
           "429": {
             "content": {
@@ -4532,129 +4518,6 @@
                   "status": 503,
                   "detail": "Database is unavailable, retry in 5 seconds",
                   "instance": "/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000/events",
-                  "error": "database_unavailable",
-                  "message": "Database is unavailable, retry in 5 seconds"
-                }
-              }
-            },
-            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 5
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/transactions/{hash}/events": {
-      "get": {
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{64}$"
-            },
-            "in": "path",
-            "name": "hash",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Every indexed contract event for one 64-hex transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is 400 `invalid_query`.",
-            "content": {
-              "application/json": {
-                "example": {
-                  "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                  "total": 1,
-                  "events": [
-                    {
-                      "id": "0000000000000000000-0000000000",
-                      "contract": "voucher",
-                      "name": "voucher_created",
-                      "ledger": 4465529,
-                      "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                      "closedAt": "2026-09-02T10:00:00.000Z",
-                      "data": {
-                        "voucher_id": "1",
-                        "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK"
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "invalid_query",
-                  "message": "Invalid transaction hash"
-                }
-              }
-            },
-            "description": "The hash is not 64 hexadecimal characters (`error: invalid_query`)."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "rate_limited",
-                  "message": "Too many requests"
-                }
-              }
-            },
-            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds until the budget refills.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              },
-              "x-ratelimit-limit": {
-                "description": "Requests allowed for this route in the window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 120
-              },
-              "x-ratelimit-remaining": {
-                "description": "Requests left in the current window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 0
-              },
-              "x-ratelimit-reset": {
-                "description": "Seconds until the window restarts.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6433,11 +6296,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -6459,11 +6327,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6503,11 +6376,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6551,11 +6429,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
+                  "title": "Bad request",
+                  "status": 400,
+                  "detail": "Invalid webhook subscription",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "bad_request",
                   "message": "Invalid webhook subscription"
                 }
@@ -6565,11 +6448,16 @@
           },
           "409": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_subscription_exists",
+                  "title": "Webhook subscription already exists",
+                  "status": 409,
+                  "detail": "A webhook subscription already exists for this URL",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "webhook_subscription_exists",
                   "message": "A webhook subscription already exists for this URL"
                 }
@@ -6579,11 +6467,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6623,11 +6516,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6683,11 +6581,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_subscription_not_found",
+                  "title": "Webhook subscription not found",
+                  "status": 404,
+                  "detail": "Webhook subscription not found",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "webhook_subscription_not_found",
                   "message": "Webhook subscription not found"
                 }
@@ -6697,11 +6600,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6741,11 +6649,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6799,11 +6712,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
+                  "title": "Bad request",
+                  "status": 400,
+                  "detail": "Invalid webhook subscription update",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "bad_request",
                   "message": "Invalid webhook subscription update"
                 }
@@ -6813,11 +6731,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_subscription_not_found",
+                  "title": "Webhook subscription not found",
+                  "status": 404,
+                  "detail": "Webhook subscription not found",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "webhook_subscription_not_found",
                   "message": "Webhook subscription not found"
                 }
@@ -6827,11 +6750,16 @@
           },
           "409": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_subscription_exists",
+                  "title": "Webhook subscription already exists",
+                  "status": 409,
+                  "detail": "A webhook subscription already exists for this URL",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "webhook_subscription_exists",
                   "message": "A webhook subscription already exists for this URL"
                 }
@@ -6841,11 +6769,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -6885,11 +6818,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -6944,11 +6882,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_subscription_not_found",
+                  "title": "Webhook subscription not found",
+                  "status": 404,
+                  "detail": "Webhook subscription not found",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "webhook_subscription_not_found",
                   "message": "Webhook subscription not found"
                 }
@@ -6958,11 +6901,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -7002,11 +6950,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -7050,11 +7003,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_url",
+                  "title": "Invalid URL",
+                  "status": 400,
+                  "detail": "Webhook URL is not allowed: refusing 127.0.0.1",
+                  "instance": "/v1/webhooks/test",
                   "error": "invalid_url",
                   "message": "Webhook URL is not allowed: refusing 127.0.0.1"
                 }
@@ -7064,11 +7022,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/test",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -7108,11 +7071,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/test",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -11491,24 +11459,23 @@
         ],
         "responses": {
           "200": {
-            "description": "Every contract event that shares this transaction hash, in ledger order.",
+            "description": "Every indexed contract event for one 64-hex transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is 400 `invalid_query`.",
             "content": {
               "application/json": {
                 "example": {
-                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                   "total": 1,
                   "events": [
                     {
-                      "id": "demo-created-9100000000002",
+                      "id": "0000000000000000000-0000000000",
                       "contract": "voucher",
                       "name": "voucher_created",
-                      "ledger": 2140512,
-                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
-                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "ledger": 4465529,
+                      "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "closedAt": "2026-09-02T10:00:00.000Z",
                       "data": {
-                        "voucher_id": "9100000000002",
-                        "service_code": 101,
-                        "amount": "25000000"
+                        "voucher_id": "1",
+                        "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK"
                       }
                     }
                   ]
@@ -11523,30 +11490,17 @@
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
-                  "title": "Bad request",
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
                   "status": 400,
-                  "detail": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-                  "instance": "/v1/transactions/not-a-hash/events",
-                  "error": "bad_request",
-                  "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-                  "details": [
-                    {
-                      "keyword": "invalid_format",
-                      "instancePath": "/hash",
-                      "schemaPath": "#/hash/invalid_format",
-                      "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
-                      "params": {
-                        "origin": "string",
-                        "format": "regex",
-                        "pattern": "/^[0-9a-fA-F]{64}$/"
-                      }
-                    }
-                  ]
+                  "detail": "Invalid transaction hash",
+                  "instance": "/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000/events",
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
                 }
               }
             },
-            "description": "`error: bad_request` — the hash is not 64 hexadecimal characters. Fastify validates it from the route schema, so `details` holds its issue objects."
+            "description": "The hash is not 64 hexadecimal characters (`error: invalid_query`)."
           },
           "429": {
             "content": {
@@ -11609,129 +11563,6 @@
                   "status": 503,
                   "detail": "Database is unavailable, retry in 5 seconds",
                   "instance": "/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000/events",
-                  "error": "database_unavailable",
-                  "message": "Database is unavailable, retry in 5 seconds"
-                }
-              }
-            },
-            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 5
-              }
-            }
-          }
-        }
-      }
-    },
-    "/transactions/{hash}/events": {
-      "get": {
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{64}$"
-            },
-            "in": "path",
-            "name": "hash",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Every indexed contract event for one 64-hex transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is 400 `invalid_query`.",
-            "content": {
-              "application/json": {
-                "example": {
-                  "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                  "total": 1,
-                  "events": [
-                    {
-                      "id": "0000000000000000000-0000000000",
-                      "contract": "voucher",
-                      "name": "voucher_created",
-                      "ledger": 4465529,
-                      "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                      "closedAt": "2026-09-02T10:00:00.000Z",
-                      "data": {
-                        "voucher_id": "1",
-                        "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK"
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "invalid_query",
-                  "message": "Invalid transaction hash"
-                }
-              }
-            },
-            "description": "The hash is not 64 hexadecimal characters (`error: invalid_query`)."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "error": "rate_limited",
-                  "message": "Too many requests"
-                }
-              }
-            },
-            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds until the budget refills.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              },
-              "x-ratelimit-limit": {
-                "description": "Requests allowed for this route in the window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 120
-              },
-              "x-ratelimit-remaining": {
-                "description": "Requests left in the current window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 0
-              },
-              "x-ratelimit-reset": {
-                "description": "Seconds until the window restarts.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -13510,11 +13341,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+                  "title": "Invalid query parameters",
+                  "status": 400,
+                  "detail": "Invalid query parameters",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "invalid_query",
                   "message": "Invalid query parameters",
                   "details": [
@@ -13536,11 +13372,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -13580,11 +13421,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -13628,11 +13474,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
+                  "title": "Bad request",
+                  "status": 400,
+                  "detail": "Invalid webhook subscription",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "bad_request",
                   "message": "Invalid webhook subscription"
                 }
@@ -13642,11 +13493,16 @@
           },
           "409": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_subscription_exists",
+                  "title": "Webhook subscription already exists",
+                  "status": 409,
+                  "detail": "A webhook subscription already exists for this URL",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "webhook_subscription_exists",
                   "message": "A webhook subscription already exists for this URL"
                 }
@@ -13656,11 +13512,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -13700,11 +13561,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/subscriptions",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -13760,11 +13626,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_subscription_not_found",
+                  "title": "Webhook subscription not found",
+                  "status": 404,
+                  "detail": "Webhook subscription not found",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "webhook_subscription_not_found",
                   "message": "Webhook subscription not found"
                 }
@@ -13774,11 +13645,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -13818,11 +13694,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -13876,11 +13757,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
+                  "title": "Bad request",
+                  "status": 400,
+                  "detail": "Invalid webhook subscription update",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "bad_request",
                   "message": "Invalid webhook subscription update"
                 }
@@ -13890,11 +13776,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_subscription_not_found",
+                  "title": "Webhook subscription not found",
+                  "status": 404,
+                  "detail": "Webhook subscription not found",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "webhook_subscription_not_found",
                   "message": "Webhook subscription not found"
                 }
@@ -13904,11 +13795,16 @@
           },
           "409": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_subscription_exists",
+                  "title": "Webhook subscription already exists",
+                  "status": 409,
+                  "detail": "A webhook subscription already exists for this URL",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "webhook_subscription_exists",
                   "message": "A webhook subscription already exists for this URL"
                 }
@@ -13918,11 +13814,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -13962,11 +13863,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -14021,11 +13927,16 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_subscription_not_found",
+                  "title": "Webhook subscription not found",
+                  "status": 404,
+                  "detail": "Webhook subscription not found",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "webhook_subscription_not_found",
                   "message": "Webhook subscription not found"
                 }
@@ -14035,11 +13946,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -14079,11 +13995,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/subscriptions/999999",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }
@@ -14127,11 +14048,16 @@
           },
           "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_url",
+                  "title": "Invalid URL",
+                  "status": 400,
+                  "detail": "Webhook URL is not allowed: refusing 127.0.0.1",
+                  "instance": "/v1/webhooks/test",
                   "error": "invalid_url",
                   "message": "Webhook URL is not allowed: refusing 127.0.0.1"
                 }
@@ -14141,11 +14067,16 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/webhooks/test",
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -14185,11 +14116,16 @@
           },
           "503": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/webhooks/test",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }

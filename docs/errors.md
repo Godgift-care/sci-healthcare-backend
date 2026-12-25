@@ -88,6 +88,15 @@ the `allowed` list.
 
 `405`. The path exists but not for this method. The `Allow` header lists the ones that work.
 
+### webhook_subscription_exists
+
+`409`. A webhook subscription already uses this URL.
+
+### invalid_url
+
+`400`. The URL is not a valid http(s) URL, or it resolves to a private or loopback destination
+that webhook delivery refuses.
+
 ## Nothing found
 
 ### route_not_found
@@ -121,6 +130,10 @@ the `allowed` list.
 ### sponsor_not_found
 
 `404`. The matching desk has never seen this sponsor.
+
+### webhook_subscription_not_found
+
+`404`. No webhook subscription has this id.
 
 ## Try again later
 
