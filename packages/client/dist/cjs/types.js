@@ -21,6 +21,8 @@ exports.isApiErrorCode = isApiErrorCode;
 exports.API_ERROR_CODES = [
     // Validation of the request itself.
     'bad_request',
+    'payload_too_large',
+    'payload_too_deep',
     'invalid_query',
     'invalid_cursor',
     'invalid_code',

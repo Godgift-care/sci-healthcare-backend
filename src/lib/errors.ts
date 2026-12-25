@@ -67,6 +67,8 @@ export type ProblemDetails = {
  */
 export const PROBLEM_TITLES: Readonly<Record<string, string>> = {
   bad_request: 'Bad request',
+  payload_too_large: 'Request body too large',
+  payload_too_deep: 'JSON nested too deeply',
   invalid_query: 'Invalid query parameters',
   invalid_cursor: 'Invalid pagination cursor',
   invalid_code: 'Invalid service code',
@@ -240,6 +242,21 @@ export function errorEnvelope(
 
   const statusCode = typeof fastifyError.statusCode === 'number' ? fastifyError.statusCode : 500;
 
+  if (statusCode === 413) {
+    return {
+      statusCode,
+      body: problemDetails({
+        statusCode,
+        code: 'payload_too_large',
+        message: errorMessage(
+          'payload_too_large',
+          language,
+          fastifyError.message || 'Request body is too large',
+        ),
+        url,
+      }),
+    };
+  }
   if (statusCode === 429) {
     return {
       statusCode,

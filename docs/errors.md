@@ -49,6 +49,14 @@ Repeating the same request gives the same answer; change it first.
 parameter failed the route's schema, the URL could not be decoded, or a parameter was too long
 (`414`). `details` holds the schema issues when there are any.
 
+### payload_too_large
+
+`413`. The request body is bigger than this API reads: 64 KiB. No route needs a body near that size.
+
+### payload_too_deep
+
+`400`. The JSON body nests objects or arrays more than 32 levels deep.
+
 ### invalid_query
 
 `400`. A query or path parameter is malformed or out of range. `details` lists each issue with

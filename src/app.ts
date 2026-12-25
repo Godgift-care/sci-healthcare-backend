@@ -23,6 +23,12 @@ import {
 
 import { env } from './env.js';
 import {
+  assertPositiveInteger,
+  DEFAULT_MAX_BODY_BYTES,
+  DEFAULT_MAX_JSON_DEPTH,
+  installBodyLimits,
+} from './lib/body-limits.js';
+import {
   CACHE_CONTROL,
   cacheEtag,
   cachePolicy,
@@ -140,6 +146,10 @@ class QuietProbeLogController extends LogController {
 export type BuildAppOptions = {
   logger?: FastifyServerOptions['logger'];
   maintenanceMode?: boolean;
+  /** Largest request body in bytes (default 64 KiB). */
+  bodyLimit?: number;
+  /** Deepest JSON nesting a request body may have (default 32). */
+  maxJsonDepth?: number;
 };
 
 declare module 'fastify' {
@@ -206,11 +216,17 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
 export async function buildApp(
   opts: BuildAppOptions = { logger: { level: env.LOG_LEVEL } },
 ): Promise<FastifyInstance> {
+  const bodyLimit = opts.bodyLimit ?? DEFAULT_MAX_BODY_BYTES;
+  const maxJsonDepth = opts.maxJsonDepth ?? DEFAULT_MAX_JSON_DEPTH;
+  assertPositiveInteger(bodyLimit, 'bodyLimit');
+  assertPositiveInteger(maxJsonDepth, 'maxJsonDepth');
+
   const app: FastifyInstance = Fastify({
     logger: withRedactedLogging(opts.logger),
     logController: new QuietProbeLogController(),
     trustProxy: true,
     genReqId,
+    bodyLimit,
     // Fastify answers a URL it cannot decode, and Node a request it cannot
     // parse, before any handler or hook runs. Both have their own body shape
     // by default; these keep them on the one every other error uses (#472).
@@ -225,6 +241,8 @@ export async function buildApp(
       socket.destroy(err);
     },
   });
+
+  installBodyLimits(app, { maxBodyBytes: bodyLimit, maxJsonDepth });
 
   // One server span per request, continuing an incoming W3C trace context
   // when the caller supplied one (#451), and active for the rest of the
