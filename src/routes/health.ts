@@ -145,7 +145,7 @@ async function aggregateStats(): Promise<AggregateStatsResponse> {
     voucherRepository.countVouchers(),
     statsRepository.totalVoucherValue(),
     providerRepository.countProviders({ status: 'Active' }),
-    voucherRepository.countVouchers({ status: 'Settled' }),
+    voucherRepository.countVouchers({ status: ['Settled'] }),
   ]);
 
   return {
