@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from 'fastify';
 
 import { prisma } from '../db.js';
 import { contractName, env, getAllDeployments, INDEXED_CONTRACTS } from '../env.js';
+import { isDatabaseUnavailable } from '../lib/errors.js';
 import { refreshDueProviderMetadata } from '../lib/provider-metadata.js';
 import { hasStreamListeners, publishVoucherSignals, type VoucherSignal } from '../lib/event-bus.js';
 import {
@@ -20,6 +21,13 @@ import { asId, decodeEvent, serialiseEventData, type DecodedEvent } from './even
 import { recordFailure } from './failed.js';
 import { IndexerLease } from './lease.js';
 import { collectEvents } from './paging.js';
+import {
+  migrateContractUpgrades,
+  recordNewEventType,
+  recordUpgradeEvent,
+  UPGRADE_EVENTS,
+  type UpgradeMigrationResult,
+} from './upgrades.js';
 import { withSpan } from '../tracing.js';
 import {
   readVoucherFromChain,
@@ -30,7 +38,7 @@ import {
   type VoucherOptionsReader,
   type VoucherReader,
 } from './reconcile.js';
-import { pruneContractEvents, purgeExpiredOperationalData } from '../lib/retention.js';
+import { archiveContractEvents, purgeExpiredOperationalData } from '../lib/retention.js';
 import type { rpc } from '@stellar/stellar-sdk';
 import {
   type Db,
@@ -71,6 +79,48 @@ export type { PendingSignal };
  * ignore would hide a contract upgrade that emits something new.
  */
 const IGNORED_EVENTS = new Set(['initialized', 'minter_changed']);
+
+/** Every label `contractLabelOf` can return. */
+const CONTRACT_LABELS = ['registry', 'voucher', 'receipt', 'faucet', 'sponsor'] as const;
+type ContractLabel = (typeof CONTRACT_LABELS)[number] | 'unknown';
+
+/**
+ * Every event name `project` has a handler for. The contract-upgrade
+ * migration (#483) asks this to decide whether a held event can be replayed
+ * yet, so a new `case` below must be listed here in the same change; a test
+ * holds the two together.
+ */
+export const PROJECTED_EVENTS: ReadonlySet<string> = new Set([
+  'provider_registered',
+  'provider_status_changed',
+  'provider_metadata_changed',
+  'capacity_changed',
+  'service_upserted',
+  'service_price_scheduled',
+  'service_removed',
+  'admin_proposed',
+  'admin_changed',
+  'attester_added',
+  'attester_removed',
+  'dispute_resolved',
+  'voucher_created',
+  'voucher_claimed',
+  'voucher_attested',
+  'voucher_disputed',
+  'voucher_settled',
+  'voucher_refunded',
+  'receipt_minted',
+  'dripped',
+  'budget_deposited',
+  'budget_withdrawn',
+  'rules_set',
+  'match_created',
+  'match_settled',
+  'match_refunded',
+]);
+
+/** The shape of one RPC event as the poll loop receives it. */
+type RawEvent = Parameters<typeof decodeEvent>[0];
 
 /**
  * The voucher an event is about, if any. Events without a `voucher_id`
@@ -226,6 +276,12 @@ export class Indexer {
   private holdsLease = false;
   /** Unknown event names already warned about; one warning per process. */
   private readonly unknownEvents = new Set<string>();
+  /**
+   * True until this process has run the contract-upgrade migration once
+   * (#483). A deploy is what brings new handlers, so once per process is
+   * exactly when there can be something new to replay.
+   */
+  private upgradeMigrationDue = true;
   /** Consecutive failed cycles; drives the backoff and is reset on success. */
   private failures = 0;
   /** Wall-clock ms of the last provider-metadata due-check (#159). */
@@ -671,6 +727,8 @@ export class Indexer {
       this.hasMore = false;
       return 0;
     }
+    // Before the new range: held events are older than anything it holds.
+    await this.migrateUpgradesIfDue();
     const startLedger = state.lastLedger + 1;
 
     const health = await withSpan('rpc.getHealth', () => this.rpcServer.getHealth());
@@ -741,10 +799,10 @@ export class Indexer {
           for (const raw of events) {
             const decoded = decodeEvent(raw as never);
             if (!decoded) continue;
-            await tx.$executeRawUnsafe('SAVEPOINT event');
+            await tx.$executeRaw`SAVEPOINT event`;
             try {
-              const signal = await this.project(decoded, tx);
-              await tx.$executeRawUnsafe('RELEASE SAVEPOINT event');
+              const signal = await this.project(decoded, tx, raw as RawEvent);
+              await tx.$executeRaw`RELEASE SAVEPOINT event`;
               applied += 1;
               recordEventLatency(decoded.ledgerClosedAt);
               if (signal) pending.push(signal);
@@ -759,8 +817,15 @@ export class Indexer {
               const key = `${labels.contract}:${labels.name}`;
               appliedByName.set(key, (appliedByName.get(key) ?? 0) + 1);
             } catch (err) {
-              await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT event');
-              await tx.$executeRawUnsafe('RELEASE SAVEPOINT event');
+              // A database that is unreachable has not judged this event; it
+              // has failed the whole cycle. Dead-lettering it would move the
+              // cursor past an event that is perfectly valid and lose it from
+              // the read model until someone retries by hand (#484). Rethrow
+              // instead: the transaction rolls back, the cursor stays, and the
+              // indexer's backoff retries the same range.
+              if (isDatabaseUnavailable(err)) throw err;
+              await tx.$executeRaw`ROLLBACK TO SAVEPOINT event`;
+              await tx.$executeRaw`RELEASE SAVEPOINT event`;
               // One malformed event must not wedge the whole pipeline. It is
               // kept in FailedEvent so the gap in the read model is durable,
               // and the tx hash and ledger make it reproducible.
@@ -868,6 +933,40 @@ export class Indexer {
   }
 
   /**
+   * Replays events held for a contract upgrade once this build can handle
+   * them (#483). Runs on the first poll of the process, outside the cycle's
+   * transaction. Its failure is logged and retried next poll, never allowed
+   * to stop indexing: the held events are durable, and new ones keep
+   * arriving whether or not the old ones have been replayed yet.
+   */
+  private async migrateUpgradesIfDue(): Promise<void> {
+    if (!this.upgradeMigrationDue) return;
+    try {
+      const result = await this.migrateUpgrades();
+      this.upgradeMigrationDue = false;
+      if (result.pending > 0) {
+        this.log.warn(
+          { pending: result.pending },
+          'contract upgrades pending: a monitored contract emits events this build ' +
+            'has no handler for; they are held and will be replayed by a build that does ' +
+            '(see docs/RUNBOOK.md)',
+        );
+      }
+    } catch (err) {
+      this.log.warn({ err }, 'contract upgrade migration failed; retrying next poll');
+    }
+  }
+
+  /** Runs the contract-upgrade migration now. Public for tests and scripts. */
+  migrateUpgrades(): Promise<UpgradeMigrationResult> {
+    return migrateContractUpgrades({
+      handles: (name) => PROJECTED_EVENTS.has(name),
+      apply: (e) => this.applyEvent(e),
+      log: this.log,
+    });
+  }
+
+  /**
    * Purges delivered webhooks and resolved failed events older than RETENTION_DAYS.
    * Runs at most once an hour while this instance holds the single-writer lease.
    */
@@ -877,8 +976,8 @@ export class Indexer {
     this.lastRetentionCheckAt = now;
     try {
       await purgeExpiredOperationalData();
-      // No-op unless EVENT_RETENTION_DAYS is set (#275).
-      await pruneContractEvents();
+      // No-op unless EVENT_RETENTION_DAYS is set (#275, #457).
+      await archiveContractEvents();
     } catch (err) {
       this.log.warn({ err }, 'operational data retention cleanup failed');
     }
@@ -892,7 +991,7 @@ export class Indexer {
    * that is not a voucher state change. Nothing is published here: the caller
    * holds the transaction, and only it knows whether the writes survive.
    */
-  private async project(e: DecodedEvent, db: Db): Promise<PendingSignal | null> {
+  private async project(e: DecodedEvent, db: Db, raw?: RawEvent): Promise<PendingSignal | null> {
     // Logged in the same transaction as the projection, so the log can never
     // claim an event whose projection rolled back, or the reverse.
     await this.recordEvent(db, e);
@@ -981,25 +1080,67 @@ export class Indexer {
         await onMatchResolved(db, e, 'Refunded');
         return null;
       default:
+        if (UPGRADE_EVENTS.has(e.name)) {
+          await this.noteUpgrade(db, e);
+          return null;
+        }
         // Known-but-unprojected events stay silent; anything else is a name
-        // this backend has never seen and is reported once per process.
-        this.noteUnknown(e);
+        // this backend has never seen, held for replay and reported once per
+        // process.
+        await this.noteUnknown(db, e, raw);
         return null;
     }
   }
 
-  private noteUnknown(e: DecodedEvent): void {
-    if (IGNORED_EVENTS.has(e.name) || this.unknownEvents.has(e.name)) return;
+  /**
+   * The metric and upgrade-record label for the contract that emitted `e`.
+   *
+   * Always one of a fixed set of literals: the label is logged, and the
+   * deployment list it is looked up in is read from the environment, so the
+   * lookup result itself is never what gets written out.
+   */
+  private contractLabelOf(contractId: string): ContractLabel {
+    if (contractId === env.FAUCET_CONTRACT_ID) return 'faucet';
+    if (contractId === process.env.SPONSOR_CONTRACT_ID) return 'sponsor';
+    const name = contractName(contractId);
+    return CONTRACT_LABELS.find((label) => label === name) ?? 'unknown';
+  }
+
+  /** A monitored contract announced its own upgrade (#483). */
+  private async noteUpgrade(db: Db, e: DecodedEvent): Promise<void> {
+    const contract = this.contractLabelOf(e.contractId);
+    if (!(await recordUpgradeEvent(db, e, contract))) return;
+    // The contract id itself is stored on the `ContractUpgrade` row; the log
+    // carries only the fixed label, so nothing read from the environment is
+    // written out.
+    this.log.warn(
+      { event: e.name, contract, txHash: e.txHash, ledger: e.ledger },
+      'contract upgrade detected',
+    );
+  }
+
+  /**
+   * An event name with no handler: a sign the contract was upgraded (#483).
+   * The event is held so a build with the handler can replay it, instead of
+   * being dropped as it used to be.
+   */
+  private async noteUnknown(db: Db, e: DecodedEvent, raw?: RawEvent): Promise<void> {
+    if (IGNORED_EVENTS.has(e.name)) return;
+    const contract = this.contractLabelOf(e.contractId);
+    const opened = await recordNewEventType(db, e, contract, raw);
+    if (!opened && this.unknownEvents.has(e.name)) return;
     this.unknownEvents.add(e.name);
     this.log.warn(
       {
         event: e.name,
+        contract,
         id: e.id,
         txHash: e.txHash,
         ledger: e.ledger,
         unknownEventNames: this.unknownEvents.size,
       },
-      'unknown event ignored; this name will not be logged again',
+      'unknown event held for replay: contract upgrade suspected; ' +
+        'this name will not be logged again',
     );
   }
 
