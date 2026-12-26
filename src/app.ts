@@ -57,6 +57,7 @@ import { feedRoutes } from './routes/feed.js';
 import { governanceRoutes } from './routes/governance.js';
 import { healthRoutes } from './routes/health.js';
 import { providerRoutes } from './routes/providers.js';
+import { searchRoutes } from './routes/search.js';
 import { receiptRoutes } from './routes/receipts.js';
 import { serviceRoutes } from './routes/services.js';
 import { sponsorRoutes } from './routes/sponsors.js';
@@ -196,6 +197,7 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
   await scope.register(healthRoutes);
   await scope.register(providerRoutes);
   await scope.register(serviceRoutes);
+  await scope.register(searchRoutes);
   await scope.register(voucherRoutes);
   await scope.register(disputeRoutes);
   await scope.register(transactionRoutes);
