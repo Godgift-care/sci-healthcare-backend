@@ -55,6 +55,12 @@ const envShape = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   /**
+   * Public frontend base URL for the voucher claim page. `GET /vouchers/:id/qr`
+   * encodes `<CLAIM_URL_BASE>/<url-encoded voucher id>`; it is the page that
+   * signs the claim, not this read-only API.
+   */
+  CLAIM_URL_BASE: z.string().url().default('http://localhost:3000/claim'),
+  /**
    * When 'true', every data route answers 503 Service Unavailable with
    * a Retry-After header while /health stays 200 OK (#322).
    */
