@@ -27,7 +27,12 @@ export function listUnresolvedFailedEvents(
   take: number,
 ): Promise<FailedEvent[]> {
   const beyondCursor = after
-    ? { OR: [{ lastSeen: { lt: after.lastSeen } }, { lastSeen: after.lastSeen, id: { lt: after.id } }] }
+    ? {
+        OR: [
+          { lastSeen: { lt: after.lastSeen } },
+          { lastSeen: after.lastSeen, id: { lt: after.id } },
+        ],
+      }
     : {};
   return prisma.failedEvent.findMany({
     where: { resolvedAt: null, ...beyondCursor },
