@@ -30,7 +30,7 @@ const funderSummaryResponse = z.object({
  * 2^63-1 to float64, which is exactly the precision these columns exist to
  * keep. The same pass therefore gives the same exact strings on both engines.
  */
-function funderSummary(address: string, rows: { status: string; amount: string }[]) {
+function funderSummary(address: string, rows: { status: string; amount: DecimalAmount }[]) {
   const byStatus: Record<string, number> = Object.fromEntries(
     STATUSES.map((status) => [status, 0]),
   );
@@ -42,7 +42,7 @@ function funderSummary(address: string, rows: { status: string; amount: string }
 
   for (const row of rows) {
     byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
-    const amount = BigInt(row.amount);
+    const amount = BigInt(decimalString(row.amount));
     totals.set(row.status, (totals.get(row.status) ?? 0n) + amount);
     totalValue += amount;
   }

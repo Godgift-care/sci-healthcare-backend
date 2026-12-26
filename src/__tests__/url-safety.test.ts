@@ -44,10 +44,33 @@ describe('isPrivateAddress', () => {
     '1.1.1.1',
     '93.184.216.34',
     '172.32.0.1',
+    '11.0.0.1',
+    '100.63.0.1',
+    '100.128.0.1',
+    '169.253.0.1',
+    '169.255.0.1',
+    '172.15.0.1',
+    '192.0.1.1',
+    '192.0.3.1',
+    '192.167.0.1',
+    '192.169.0.1',
+    '198.17.0.1',
+    '198.20.0.1',
+    '198.51.99.1',
+    '198.51.101.1',
+    '203.0.112.1',
+    '203.0.114.1',
     '2606:4700:4700::1111',
     '::ffff:8.8.8.8',
+    '0:0:0:0:0:0:8.8.8.8',
+    'fbff::1',
+    'fec0::1',
   ])('allows %s', (address) => {
     expect(isPrivateAddress(address)).toBe(false);
+  });
+
+  it.each(['fe80::1%eth0', '0:0:0:0:0:0:127.0.0.1'])('refuses %s', (address) => {
+    expect(isPrivateAddress(address)).toBe(true);
   });
 
   it('refuses anything that is not an IP address', () => {
@@ -130,6 +153,11 @@ describe('assertSafeDestination (#264)', () => {
     await expect(
       assertSafeDestination('https://clinic.example/hooks', { resolve: publicResolve }),
     ).resolves.toBeUndefined();
+    await expect(assertSafeDestination('http://93.184.216.34/hooks')).resolves.toBeUndefined();
+  });
+
+  it('resolves a hostname through the system resolver when no seam is given', async () => {
+    await expect(assertSafeDestination('http://localhost/hooks')).rejects.toThrow(/is a private/);
   });
 
   it('lets local development opt in without resolving anything', async () => {

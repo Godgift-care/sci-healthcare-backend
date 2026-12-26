@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { prisma } from '../db.js';
+import { decimalString } from '../lib/amounts.js';
 import {
   assertLocalDatabase,
   deleteSeedRows,
@@ -170,9 +171,9 @@ describe('seedLocalData', () => {
     expect(settled?.attestedAt).toBeInstanceOf(Date);
     expect(settled?.settledNet).not.toBeNull();
     expect(settled?.settledFee).not.toBeNull();
-    expect(BigInt(settled!.settledNet!) + BigInt(settled!.settledFee!)).toBe(
-      BigInt(settled!.amount),
-    );
+    expect(
+      BigInt(decimalString(settled!.settledNet!)) + BigInt(decimalString(settled!.settledFee!)),
+    ).toBe(BigInt(decimalString(settled!.amount)));
 
     const funded = await prisma.voucher.findFirst({
       where: { providerAddress: { startsWith: SEED_ADDRESS_PREFIX }, status: 'Funded' },

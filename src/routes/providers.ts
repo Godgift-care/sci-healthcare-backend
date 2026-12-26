@@ -786,7 +786,9 @@ export function providerRoutes(app: FastifyInstance): void {
         vouchers += row.count;
       }
 
-      const settledValue = settled.reduce((acc, v) => acc + BigInt(v.amount), 0n).toString();
+      const settledValue = settled
+        .reduce((acc, v) => acc + BigInt(decimalString(v.amount)), 0n)
+        .toString();
 
       // Measure each completed stage independently, including vouchers that
       // have since settled, been disputed or refunded. A missing timestamp
@@ -858,12 +860,15 @@ export function providerRoutes(app: FastifyInstance): void {
     return {
       providerAddress: address,
       code: serviceCode,
-      history: changes.map((c) => ({
-        price: c.price,
-        priceDisplay: fromBaseUnits(c.price),
-        ledger: c.ledger,
-        changedAt: c.changedAt,
-      })),
+      history: changes.map((c) => {
+        const price = decimalString(c.price);
+        return {
+          price,
+          priceDisplay: fromBaseUnits(price),
+          ledger: c.ledger,
+          changedAt: c.changedAt,
+        };
+      }),
     };
   });
 

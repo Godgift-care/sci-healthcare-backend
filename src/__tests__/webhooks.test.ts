@@ -50,6 +50,7 @@ function dispatcherWith(fetchImpl: typeof fetch, opts: object = {}) {
   return new WebhookDispatcher(fakeLog(), {
     fetchImpl,
     intervalMs: 60_000,
+    allowPrivate: true,
     ...opts,
   });
 }

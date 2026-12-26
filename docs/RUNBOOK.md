@@ -310,6 +310,28 @@ wrong order, one of two things goes wrong:
 blueprint, so add it as an environment variable on the service (Render
 dashboard → Environment) or extend `render.yaml` alongside the contract ids.
 
+### Keeping `deployments/testnet.env` in step (#230)
+
+Contract ids are copied by hand from `Godgift-care/sci-healthcare-contracts`
+into `render.yaml`, so a stale id can silently point the indexer at a dead
+contract. `deployments/testnet.env` is a checked-in copy of the contracts
+repository's published `deployments/testnet.env`, and
+`src/__tests__/render-testnet-env.test.ts` fails when any contract id in
+`render.yaml` differs from it (or is missing/blank).
+
+Refresh the copy after a contracts deployment with one command:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Godgift-care/sci-healthcare-contracts/main/deployments/testnet.env -o deployments/testnet.env
+```
+
+Then update the contract ids in `render.yaml` as part of the switch below.
+Run the drift test before opening the pull request:
+
+```bash
+npx vitest run src/__tests__/render-testnet-env.test.ts
+```
+
 ### Procedure
 
 **0. Gather the facts first.**

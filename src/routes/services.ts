@@ -141,7 +141,7 @@ async function computeServiceStats() {
     const label = labelOf.get(serviceKey(v.providerAddress, v.serviceCode));
     if (label) agg.labels.add(label);
     agg.count += 1;
-    agg.value += BigInt(v.amount);
+    agg.value += BigInt(decimalString(v.amount));
   }
 
   return {
@@ -196,7 +196,7 @@ export function serviceRoutes(app: FastifyInstance): void {
           code: row.code,
           label: row.label,
           providerAddress: row.providerAddress,
-          price: scheduledPriceOf(row, now).price,
+          price: decimalString(scheduledPriceOf(row, now).price),
         };
         const group = byCode.get(entry.code);
         if (group) group.push(entry);

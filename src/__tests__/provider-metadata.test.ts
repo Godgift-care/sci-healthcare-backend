@@ -64,6 +64,13 @@ function uri(path: string): string {
   return `${baseUrl}${path}`;
 }
 
+/** The fake host is on loopback, so each test opts in to private destinations. */
+const fetchLocalMetadata = (
+  target: string,
+  opts: Parameters<typeof fetchProviderMetadata>[1] = {},
+): ReturnType<typeof fetchProviderMetadata> =>
+  fetchProviderMetadata(target, { allowPrivate: true, ...opts });
+
 beforeAll(async () => {
   server = createServer((req, res) => {
     const path = req.url ?? '/';
@@ -183,25 +190,25 @@ async function resetClinic(): Promise<void> {
 
 describe('fetchProviderMetadata', () => {
   it('fetches a valid document and returns it validated', async () => {
-    const { metadata, etag, notModified } = await fetchProviderMetadata(uri('/ok.json'));
+    const { metadata, etag, notModified } = await fetchLocalMetadata(uri('/ok.json'));
     expect(metadata).toEqual(VALID_DOCUMENT);
     expect(etag).toBeNull();
     expect(notModified).toBe(false);
   });
 
   it('returns the ETag a host sends, for the next conditional request', async () => {
-    const { etag } = await fetchProviderMetadata(uri('/etag.json'));
+    const { etag } = await fetchLocalMetadata(uri('/etag.json'));
     expect(etag).toBe('"v1"');
   });
 
   it('normalises `geo` to `location`', async () => {
-    const { metadata } = await fetchProviderMetadata(uri('/geo.json'));
+    const { metadata } = await fetchLocalMetadata(uri('/geo.json'));
     expect(metadata).toEqual({ name: 'Geo Clinic', location: { lat: -1.29, lng: 36.82 } });
   });
 
   it('resolves an ipfs:// CID through the configured gateway (#269)', async () => {
     const cid = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi';
-    const { metadata } = await fetchProviderMetadata(`ipfs://${cid}`, {
+    const { metadata } = await fetchLocalMetadata(`ipfs://${cid}`, {
       ipfsGatewayUrl: `${baseUrl}/ipfs`,
     });
 
@@ -210,16 +217,16 @@ describe('fetchProviderMetadata', () => {
   });
 
   it('refuses a non-http(s)/ipfs URI, without dialling it', async () => {
-    await expect(fetchProviderMetadata('file:///etc/passwd')).rejects.toMatchObject({
+    await expect(fetchLocalMetadata('file:///etc/passwd')).rejects.toMatchObject({
       code: 'unsupported_scheme',
     });
-    await expect(fetchProviderMetadata('not a url')).rejects.toMatchObject({ code: 'invalid_url' });
+    await expect(fetchLocalMetadata('not a url')).rejects.toMatchObject({ code: 'invalid_url' });
   });
 
   it('refuses an ipfs URI with no valid CID or an escaping path', async () => {
-    await expect(fetchProviderMetadata('ipfs://')).rejects.toMatchObject({ code: 'invalid_url' });
+    await expect(fetchLocalMetadata('ipfs://')).rejects.toMatchObject({ code: 'invalid_url' });
     await expect(
-      fetchProviderMetadata('ipfs://bafyabc/../secret', { ipfsGatewayUrl: `${baseUrl}/ipfs` }),
+      fetchLocalMetadata('ipfs://bafyabc/../secret', { ipfsGatewayUrl: `${baseUrl}/ipfs` }),
     ).rejects.toMatchObject({ code: 'invalid_url' });
   });
 
@@ -345,44 +352,44 @@ describe('fetchProviderMetadata', () => {
   });
 
   it('reports a non-2xx status as the rejection reason', async () => {
-    await expect(fetchProviderMetadata(uri('/missing.json'))).rejects.toMatchObject({
+    await expect(fetchLocalMetadata(uri('/missing.json'))).rejects.toMatchObject({
       code: 'http_error',
       message: 'metadata fetch returned HTTP 404',
     });
   });
 
   it('reports a body that is not JSON', async () => {
-    await expect(fetchProviderMetadata(uri('/not-json'))).rejects.toMatchObject({
+    await expect(fetchLocalMetadata(uri('/not-json'))).rejects.toMatchObject({
       code: 'invalid_json',
     });
     expect(hits['/not-json']).toBe(1);
   });
 
   it('rejects a document with no recognised fields', async () => {
-    await expect(fetchProviderMetadata(uri('/empty.json'))).rejects.toThrow(/no recognised fields/);
+    await expect(fetchLocalMetadata(uri('/empty.json'))).rejects.toThrow(/no recognised fields/);
   });
 
   it('rejects a schema-invalid document, naming the failing field', async () => {
-    await expect(fetchProviderMetadata(uri('/invalid.json'))).rejects.toMatchObject({
+    await expect(fetchLocalMetadata(uri('/invalid.json'))).rejects.toMatchObject({
       code: 'invalid_document',
       message: expect.stringMatching(/location\.lat/),
     });
   });
 
   it('refuses an oversized body while streaming, before buffering it', async () => {
-    await expect(fetchProviderMetadata(uri('/big.json'), { maxBytes: 1024 })).rejects.toThrow(
+    await expect(fetchLocalMetadata(uri('/big.json'), { maxBytes: 1024 })).rejects.toThrow(
       'exceeds 1024 bytes',
     );
   });
 
   it('refuses up front when the declared content-length is over the cap', async () => {
-    await expect(
-      fetchProviderMetadata(uri('/big-declared.json'), { maxBytes: 1024 }),
-    ).rejects.toThrow('exceeds 1024 bytes');
+    await expect(fetchLocalMetadata(uri('/big-declared.json'), { maxBytes: 1024 })).rejects.toThrow(
+      'exceeds 1024 bytes',
+    );
   });
 
   it('times out a slow host and says so', async () => {
-    await expect(fetchProviderMetadata(uri('/slow'), { timeoutMs: 50 })).rejects.toMatchObject({
+    await expect(fetchLocalMetadata(uri('/slow'), { timeoutMs: 50 })).rejects.toMatchObject({
       code: 'timeout',
       message: 'metadata fetch timed out after 50ms',
     });
@@ -485,7 +492,7 @@ describe('refreshDueProviderMetadata', () => {
     await clinicWithUri(uri('/ok.json'));
     const { log } = fakeLog();
 
-    const result = await refreshDueProviderMetadata({ log });
+    const result = await refreshDueProviderMetadata({ log, allowPrivate: true });
 
     expect(result).toEqual({ fetched: 1, unchanged: 0, rejected: 0 });
     const row = await prisma.provider.findUniqueOrThrow({ where: { address: CLINIC } });
@@ -499,7 +506,7 @@ describe('refreshDueProviderMetadata', () => {
     await clinicWithUri(uri('/invalid.json'));
     const { log, warns } = fakeLog();
 
-    const result = await refreshDueProviderMetadata({ log });
+    const result = await refreshDueProviderMetadata({ log, allowPrivate: true });
 
     expect(result).toEqual({ fetched: 0, unchanged: 0, rejected: 1 });
     const row = await prisma.provider.findUniqueOrThrow({ where: { address: CLINIC } });
@@ -518,14 +525,14 @@ describe('refreshDueProviderMetadata', () => {
   it('keeps the previous document when a later refresh fails', async () => {
     await clinicWithUri(uri('/ok.json'));
     const { log } = fakeLog();
-    await refreshDueProviderMetadata({ log });
+    await refreshDueProviderMetadata({ log, allowPrivate: true });
 
     // The clinic repointed to a host that is now broken.
     await prisma.provider.update({
       where: { address: CLINIC },
       data: { metadataUri: uri('/missing.json'), metadataFetchedAt: new Date(0) },
     });
-    const second = await refreshDueProviderMetadata({ log });
+    const second = await refreshDueProviderMetadata({ log, allowPrivate: true });
 
     expect(second).toEqual({ fetched: 0, unchanged: 0, rejected: 1 });
     const row = await prisma.provider.findUniqueOrThrow({ where: { address: CLINIC } });
@@ -536,7 +543,7 @@ describe('refreshDueProviderMetadata', () => {
     await clinicWithUri(uri('/ok.json'), new Date());
     const { log } = fakeLog();
 
-    const result = await refreshDueProviderMetadata({ log });
+    const result = await refreshDueProviderMetadata({ log, allowPrivate: true });
 
     expect(result).toEqual({ fetched: 0, unchanged: 0, rejected: 0 });
     // No request reached the host at all, so the counter was never touched.
@@ -548,7 +555,7 @@ describe('refreshDueProviderMetadata', () => {
     await clinicWithUri(uri('/ok.json'), stale);
     const { log } = fakeLog();
 
-    const result = await refreshDueProviderMetadata({ log });
+    const result = await refreshDueProviderMetadata({ log, allowPrivate: true });
 
     expect(result).toEqual({ fetched: 1, unchanged: 0, rejected: 0 });
     expect(hits['/ok.json']).toBeGreaterThan(0);
@@ -557,7 +564,7 @@ describe('refreshDueProviderMetadata', () => {
   it('revalidates with the stored ETag and counts a 304 as unchanged (#270)', async () => {
     await clinicWithUri(uri('/etag.json'));
     const { log } = fakeLog();
-    await refreshDueProviderMetadata({ log });
+    await refreshDueProviderMetadata({ log, allowPrivate: true });
 
     const cached = await prisma.provider.findUniqueOrThrow({ where: { address: CLINIC } });
     expect(cached.metadataEtag).toBe('"v1"');
@@ -568,7 +575,7 @@ describe('refreshDueProviderMetadata', () => {
       where: { address: CLINIC },
       data: { metadataFetchedAt: new Date(0) },
     });
-    const second = await refreshDueProviderMetadata({ log });
+    const second = await refreshDueProviderMetadata({ log, allowPrivate: true });
 
     expect(second).toEqual({ fetched: 0, unchanged: 1, rejected: 0 });
     // The second request cost a conditional round trip and no body.
@@ -623,7 +630,11 @@ describe('refreshDueProviderMetadata', () => {
     await clinicWithUri(`ipfs://${cid}`);
     const { log } = fakeLog();
 
-    const result = await refreshDueProviderMetadata({ log, ipfsGatewayUrl: `${baseUrl}/ipfs` });
+    const result = await refreshDueProviderMetadata({
+      log,
+      allowPrivate: true,
+      ipfsGatewayUrl: `${baseUrl}/ipfs`,
+    });
 
     expect(result).toEqual({ fetched: 1, unchanged: 0, rejected: 0 });
     const row = await prisma.provider.findUniqueOrThrow({ where: { address: CLINIC } });
@@ -635,7 +646,7 @@ describe('refreshDueProviderMetadata', () => {
     await clinicWithUri('ftp://clinic.example/meta.json');
     const { log, warns } = fakeLog();
 
-    expect(await refreshDueProviderMetadata({ log })).toEqual({
+    expect(await refreshDueProviderMetadata({ log, allowPrivate: true })).toEqual({
       fetched: 0,
       unchanged: 0,
       rejected: 1,
@@ -647,7 +658,7 @@ describe('refreshDueProviderMetadata', () => {
     const stampedAt = failed.metadataFetchedAt;
 
     // A permanent failure is not selected again until the URI changes.
-    expect(await refreshDueProviderMetadata({ log })).toEqual({
+    expect(await refreshDueProviderMetadata({ log, allowPrivate: true })).toEqual({
       fetched: 0,
       unchanged: 0,
       rejected: 0,
@@ -660,7 +671,7 @@ describe('refreshDueProviderMetadata', () => {
     await clinicWithUri(null);
     const { log } = fakeLog();
 
-    expect(await refreshDueProviderMetadata({ log })).toEqual({
+    expect(await refreshDueProviderMetadata({ log, allowPrivate: true })).toEqual({
       fetched: 0,
       unchanged: 0,
       rejected: 0,

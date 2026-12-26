@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { env, WEBHOOKS_ENABLED } from '../env.js';
+import { decimalString } from '../lib/amounts.js';
 import { clearLedgerMemos, lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { aggregateDailySeries, utcDateString } from '../lib/daily-stats.js';
 import { ApiError } from '../lib/errors.js';

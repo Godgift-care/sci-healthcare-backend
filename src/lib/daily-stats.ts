@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { prisma } from '../db.js';
+import { decimalString, type DecimalAmount } from './amounts.js';
 
 type Db = Prisma.TransactionClient | PrismaClient;
 
@@ -138,8 +139,9 @@ export function aggregateDailySeries(
 export async function recordDailyStatFunded(
   db: Prisma.TransactionClient,
   date: Date | string,
-  amount: string,
+  amount: DecimalAmount,
 ): Promise<void> {
+  const value = decimalString(amount);
   const dateStr = utcDateString(date);
   const existing = await db.dailyStat.findUnique({ where: { date: dateStr } });
   await db.dailyStat.upsert({
@@ -147,11 +149,11 @@ export async function recordDailyStatFunded(
     create: {
       date: dateStr,
       fundedCount: 1,
-      fundedAmount: amount,
+      fundedAmount: value,
     },
     update: {
       fundedCount: (existing?.fundedCount ?? 0) + 1,
-      fundedAmount: (BigInt(existing?.fundedAmount ?? '0') + BigInt(amount)).toString(),
+      fundedAmount: (BigInt(existing?.fundedAmount ?? '0') + BigInt(value)).toString(),
     },
   });
 }
@@ -159,8 +161,9 @@ export async function recordDailyStatFunded(
 export async function recordDailyStatSettled(
   db: Prisma.TransactionClient,
   date: Date | string,
-  amount: string,
+  amount: DecimalAmount,
 ): Promise<void> {
+  const value = decimalString(amount);
   const dateStr = utcDateString(date);
   const existing = await db.dailyStat.findUnique({ where: { date: dateStr } });
   await db.dailyStat.upsert({
@@ -168,11 +171,11 @@ export async function recordDailyStatSettled(
     create: {
       date: dateStr,
       settledCount: 1,
-      settledAmount: amount,
+      settledAmount: value,
     },
     update: {
       settledCount: (existing?.settledCount ?? 0) + 1,
-      settledAmount: (BigInt(existing?.settledAmount ?? '0') + BigInt(amount)).toString(),
+      settledAmount: (BigInt(existing?.settledAmount ?? '0') + BigInt(value)).toString(),
     },
   });
 }
@@ -180,8 +183,9 @@ export async function recordDailyStatSettled(
 export async function recordDailyStatRefunded(
   db: Prisma.TransactionClient,
   date: Date | string,
-  amount: string,
+  amount: DecimalAmount,
 ): Promise<void> {
+  const value = decimalString(amount);
   const dateStr = utcDateString(date);
   const existing = await db.dailyStat.findUnique({ where: { date: dateStr } });
   await db.dailyStat.upsert({
@@ -189,11 +193,11 @@ export async function recordDailyStatRefunded(
     create: {
       date: dateStr,
       refundedCount: 1,
-      refundedAmount: amount,
+      refundedAmount: value,
     },
     update: {
       refundedCount: (existing?.refundedCount ?? 0) + 1,
-      refundedAmount: (BigInt(existing?.refundedAmount ?? '0') + BigInt(amount)).toString(),
+      refundedAmount: (BigInt(existing?.refundedAmount ?? '0') + BigInt(value)).toString(),
     },
   });
 }
@@ -242,13 +246,13 @@ export async function backfillDailyStats(db: Db = prisma): Promise<number> {
     const fundedDate = utcDateString(v.createdAt);
     const f = getOrCreate(fundedDate);
     f.fundedCount += 1;
-    f.fundedAmount += BigInt(v.amount);
+    f.fundedAmount += BigInt(decimalString(v.amount));
 
     if (v.refundedAt) {
       const refundedDate = utcDateString(v.refundedAt);
       const r = getOrCreate(refundedDate);
       r.refundedCount += 1;
-      r.refundedAmount += BigInt(v.amount);
+      r.refundedAmount += BigInt(decimalString(v.amount));
     }
   }
 
@@ -256,7 +260,7 @@ export async function backfillDailyStats(db: Db = prisma): Promise<number> {
     const settledDate = utcDateString(rc.settledAt);
     const s = getOrCreate(settledDate);
     s.settledCount += 1;
-    s.settledAmount += BigInt(rc.amount);
+    s.settledAmount += BigInt(decimalString(rc.amount));
   }
 
   await db.dailyStat.deleteMany();
