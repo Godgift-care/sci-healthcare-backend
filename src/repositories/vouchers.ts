@@ -228,6 +228,11 @@ export function findVoucherWithProvider(id: string) {
   return prisma.voucher.findUnique({ where: { id }, include: { provider: true } });
 }
 
+/** Whether the read model holds this voucher. */
+export async function voucherExists(id: string): Promise<boolean> {
+  return (await prisma.voucher.findUnique({ where: { id }, select: { id: true } })) !== null;
+}
+
 /** The clinic a voucher belongs to, or null when there is no such voucher. */
 export async function findVoucherProvider(id: string): Promise<string | null> {
   const row = await prisma.voucher.findUnique({
