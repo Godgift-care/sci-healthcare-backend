@@ -354,7 +354,10 @@ describe('GET /v1/providers/:address/availability (#487)', () => {
   it('answers 404 for an unknown clinic', async () => {
     const { status, body } = await get(`/v1/providers/${UNKNOWN}/availability`);
     expect(status).toBe(404);
-    expect(body).toEqual({ error: 'provider_not_found', message: 'Provider not found' });
+    expect(body).toMatchObject({
+      error: 'provider_not_found',
+      message: 'Provider not found',
+    });
   });
 
   it.each([

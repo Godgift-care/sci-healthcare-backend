@@ -65,6 +65,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     dispute_not_found: 'Dispute not found',
     maintenance_mode: 'Service is undergoing maintenance, retry in {seconds} seconds',
     filter_required: 'Provide at least one of: {filters}',
+    admin_disabled: 'Admin API is disabled because ADMIN_SIGNING_SECRET is not configured',
+    admin_signature_required: 'Signed admin request headers are required',
+    admin_signature_invalid: 'Admin request signature is invalid',
+    indexer_not_initialized: 'Indexer state has not been initialized',
   },
   fr: {
     attester_not_found: 'Attestateur introuvable',
@@ -92,6 +96,11 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     voucher_not_found: 'Bon de soins introuvable',
     dispute_not_found: 'Litige introuvable',
     filter_required: 'Fournissez au moins l’un des éléments suivants : {filters}',
+    admin_disabled:
+      'L’API d’administration est désactivée car ADMIN_SIGNING_SECRET n’est pas configuré',
+    admin_signature_required: 'Les en-têtes signés de la requête d’administration sont requis',
+    admin_signature_invalid: 'La signature de la requête d’administration est invalide',
+    indexer_not_initialized: 'L’état de l’indexeur n’a pas été initialisé',
     stream_full: 'Cette instance détient déjà trop de flux ouverts ; réessayez dans un instant.',
   },
   sw: {
@@ -119,6 +128,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     voucher_not_found: 'Cheti haipatikani',
     dispute_not_found: 'Mgogoro haupatikani',
     filter_required: 'Toa angalau moja kati ya: {filters}',
+    admin_disabled: 'API ya msimamizi imezimwa kwa sababu ADMIN_SIGNING_SECRET haijasanidiwa',
+    admin_signature_required: 'Vichwa vya ombi vya msimamizi vilivyosainiwa vinahitajika',
+    admin_signature_invalid: 'Sahihi ya ombi la msimamizi si sahihi',
+    indexer_not_initialized: 'Hali ya kielekezi haijaanzishwa',
     stream_full: 'Kiolesura hiki kina mifumo mingi mno iliyowazi; jaribu tena baada ya muda mfupi.',
   },
   pt: {
@@ -146,6 +159,11 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     voucher_not_found: 'Vale de saúde não encontrado',
     dispute_not_found: 'Disputa não encontrada',
     filter_required: 'Forneça pelo menos um dos seguintes: {filters}',
+    admin_disabled:
+      'A API de administração está desativada porque ADMIN_SIGNING_SECRET não está configurado',
+    admin_signature_required: 'São necessários cabeçalhos assinados do pedido de administração',
+    admin_signature_invalid: 'A assinatura do pedido de administração é inválida',
+    indexer_not_initialized: 'O estado do indexador não foi inicializado',
     stream_full: 'Esta instância já tem demasiados fluxos abertos; tente novamente em breve.',
   },
   ha: {
@@ -174,6 +192,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     dispute_not_found: 'Ba a samu jayayya ba',
     maintenance_mode: 'Ana kula da sabis, sake gwada bayan daƙiƙa {seconds}',
     filter_required: 'Samar da akalla ɗaya daga cikin: {filters}',
+    admin_disabled: 'An kashe API na mai aiki saboda ba a saita ADMIN_SIGNING_SECRET ba',
+    admin_signature_required: 'Ana buƙatar kanun shigarwar buƙatun mai aiki da aka sa hannu',
+    admin_signature_invalid: 'Sa hannun buƙatun mai aiki ba daidai ba ne',
+    indexer_not_initialized: 'Ba a fara yanayin mai jeri ba',
     stream_full:
       'Wannan misali yana riƙe da yawa na buɗaɗɗun matakai; sake gwada bayan ɗan lokaci.',
   },
@@ -202,6 +224,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     dispute_not_found: 'Àríyànjiyàn kò sí',
     maintenance_mode: 'Iṣẹ́ ń ṣe àtúnṣe, gbìyànjú lẹ́ẹ̀kan sí lẹ́yìn ìṣẹ́jú {seconds}',
     filter_required: 'Pèsè ó kéré jù ọ̀kan nínú: {filters}',
+    admin_disabled: 'A ti pa API aládàáṣeṣe mọ́ nítorí a kò ṣètò ADMIN_SIGNING_SECRET',
+    admin_signature_required: 'Àwọn àkọlé ìbéèrè alábùwọ́n aládàáṣeṣe ni a nílò',
+    admin_signature_invalid: 'Ìbùwọ́n ìbéèrè aládàáṣeṣe kò tọ́',
+    indexer_not_initialized: 'A kò tíì bẹ̀rẹ̀ ipò atọ́ka',
     stream_full: 'Àpẹẹrẹ yìí ní ọ̀pọ̀lọpọ̀ àwọn ìsopọ̀ tí a ṣí; gbìyànjú lẹ́ẹ̀kan sí lẹ́yìn ìṣéjú díẹ̀.',
   },
   ig: {
@@ -229,6 +255,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     dispute_not_found: 'Esemokwu adịghị',
     maintenance_mode: 'A na-eme ntụzi ọrụ, nwaa ọzọ mgbe sekọnd {seconds} gachara',
     filter_required: "Nyere ma ọ bụ otu n'ime ndị a: {filters}",
+    admin_disabled: 'Emechiri API nke onye nchịkwa n’ihi na edeghị ADMIN_SIGNING_SECRET',
+    admin_signature_required: 'Achọrọ isiokwu arịrịọ ndị nyere aka bịanyere aka',
+    admin_signature_invalid: 'Mbinye aka arịrịọ onye nchịkwa ezighi ezi',
+    indexer_not_initialized: 'Ebidoghị ọnọdụ ndemekwe',
     stream_full: "Nlele a nọ n'olu ọtụtụ ihe n'ime ya ugbu a; nwaa ọzọ oge ntakịrị.",
   },
   ar: {
@@ -256,6 +286,10 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
     dispute_not_found: 'النزاع غير موجود',
     maintenance_mode: 'الخدمة في وضع الصيانة، أعد المحاولة بعد {seconds} ثانية',
     filter_required: 'قدّم على الأقل أحد العناصر التالية: {filters}',
+    admin_disabled: 'واجهة API للإدارة معطلة لأن ADMIN_SIGNING_SECRET غير مُعد',
+    admin_signature_required: 'ترويسات طلب الإدارة الموقّعة مطلوبة',
+    admin_signature_invalid: 'توقيع طلب الإدارة غير صالح',
+    indexer_not_initialized: 'لم تتم تهيئة حالة المفهرس',
     stream_full: 'تحتفظ هذه الواجهة بعدد كبير من الاتصالات المفتوحة؛ أعد المحاولة بعد لحظات.',
   },
 };

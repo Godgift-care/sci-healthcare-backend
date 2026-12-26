@@ -56,6 +56,9 @@ import {
 } from './lib/json-api.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
+import { parseAdminSecrets } from './lib/admin-signature.js';
+import { openapiDocsTransform } from './lib/openapi.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
 import { adminRoutes } from './routes/admin.js';
 import { attesterRoutes } from './routes/attesters.js';
@@ -158,6 +161,8 @@ export type BuildAppOptions = {
   bodyLimit?: number;
   /** Deepest JSON nesting a request body may have (default 32). */
   maxJsonDepth?: number;
+  /** Override `ADMIN_SIGNING_SECRET` for tests; empty disables admin routes. */
+  adminSigningSecret?: string;
 };
 
 declare module 'fastify' {
@@ -217,6 +222,7 @@ async function registerRoutes(
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
   await scope.register(failureRoutes);
+  await scope.register(adminRoutes, { secrets: adminSecrets });
 }
 
 /**

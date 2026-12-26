@@ -33,7 +33,7 @@ async function post(
   const body = options.body ?? '{}';
   const timestamp = options.timestamp ?? Math.floor(Date.now() / 1000);
   const headers: Record<string, string> = {
-    'content-type': 'application/json',
+    ...(body === '' ? {} : { 'content-type': 'application/json' }),
     'x-forwarded-for': `10.${(id >>> 16) & 255}.${(id >>> 8) & 255}.${id & 255}`,
     ...(options.headers ?? {}),
   };

@@ -1,7 +1,9 @@
+import { PassThrough } from 'node:stream';
+
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
+import { setIndexerPaused as setIndexerPausedInRepository } from '../repositories/operations.js';
 import {
   ADMIN_SIGNATURE_HEADER,
   ADMIN_TIMESTAMP_HEADER,
@@ -62,7 +64,7 @@ async function setIndexerPaused(
   paused: boolean,
 ): Promise<z.infer<typeof adminActionResponse>> {
   const action = parseActionBody(req);
-  const state = await prisma.indexerState.findUnique({ where: { id: 1 } });
+  const state = await setIndexerPausedInRepository(paused);
   if (!state) {
     throw new ApiError(
       409,
@@ -70,13 +72,12 @@ async function setIndexerPaused(
       'IndexerState does not exist; start the indexer once before changing its pause state',
     );
   }
-  await prisma.indexerState.update({ where: { id: 1 }, data: { paused } });
   recordIndexerPaused(paused);
   req.log.info(
     { adminAction: paused ? 'indexer_pause' : 'indexer_resume', reason: action.reason },
     'admin indexer control',
   );
-  return { paused, lastLedger: state.lastLedger };
+  return state;
 }
 
 /**
@@ -91,12 +92,19 @@ async function setIndexerPaused(
  */
 export function adminRoutes(app: FastifyInstance, opts: AdminRoutesOptions): void {
   // Keep the exact bytes for HMAC verification instead of re-serialising the
-  // parsed object; leave JSON parsing to the handler so the signature is
-  // checked before the body is interpreted.
-  app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => {
-    const raw = (body as Buffer).toString('utf8');
-    (req as RawAdminRequest).adminRawBody = raw;
-    done(null, raw);
+  // parsed object. The app-level JSON parser already owns
+  // `application/json`, so the raw stream is mirrored here before it is parsed.
+  app.addHook('preParsing', (req, _reply, payload, done) => {
+    const chunks: Buffer[] = [];
+    const mirror = new PassThrough();
+    mirror.on('data', (chunk: Buffer | string) => {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    });
+    mirror.on('end', () => {
+      (req as RawAdminRequest).adminRawBody = Buffer.concat(chunks).toString('utf8');
+    });
+    payload.pipe(mirror);
+    done(null, mirror);
   });
 
   app.addHook('preHandler', (req, _reply, done) => {

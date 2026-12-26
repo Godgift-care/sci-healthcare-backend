@@ -631,21 +631,7 @@ export function providerRoutes(app: FastifyInstance): void {
       }
       const { from, days, limit, slotMinutes } = parsed.data;
 
-      const provider = await prisma.provider.findUnique({
-        where: { address },
-        select: {
-          address: true,
-          name: true,
-          status: true,
-          metadata: true,
-          capacity: true,
-          services: {
-            where: { active: true, available: true },
-            select: { code: true, label: true },
-            orderBy: { code: 'asc' },
-          },
-        },
-      });
+      const provider = await providerRepository.findProviderAvailability(address);
       if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
       const openVouchers = (await openVoucherCounts([address])).get(address) ?? 0;
