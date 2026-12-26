@@ -51,6 +51,21 @@ jobs:
       - run: npx prisma generate
       - run: npm run typecheck
 
+  # Dependency licence compliance (#465): scans every installed package from
+  # node_modules and fails if any declares a GPL or AGPL licence, which would
+  # impose copyleft terms on this Apache-2.0 service.
+  licenses:
+    name: licences
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run licenses:check
+
   # The same suite runs on both engines. SQLite is what contributors get
   # with no setup; Postgres is what production runs, and the two disagree on
   # string ordering and comparison in ways that only show up with real data.

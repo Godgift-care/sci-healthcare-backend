@@ -115,8 +115,16 @@ shared cache never hands one client's French error to another who asked in Swahi
 `GET /vouchers` **requires at least one filter**. An unfiltered dump of every voucher is not a useful endpoint and invites scraping. It accepts `sort=createdAt|expiresAt|amount|updated` and `order=asc|desc` (defaults: `createdAt`, `desc`; `asc` for `updated`). Amounts are compared with `BigInt`, so `amount` sorting is numeric rather than lexicographic.
 
 The filters, any of which satisfies the requirement and all of which combine:
-`funder`, `provider`, `beneficiaryRef`, `status` (comma-separated),
-`createdFrom`/`createdTo`, `minAmount`/`maxAmount`, and:
+`funder`, `provider`, `beneficiaryRef`, `ids` (comma-separated, at most 50),
+`status` (comma-separated), `createdFrom`/`createdTo`, `minAmount`/`maxAmount`,
+and:
+
+- `ids=42,43,99` — look up a known set of vouchers in one request (#235). At
+  most 50 ids are accepted; 51 or more answers `400 invalid_query`. Found rows
+  come back in ascending id order and unknown ids are ignored.
+  The response is the normal list shape (`limit`, `offset`, `vouchers`, plus
+  `total` when `?count=true`), so a page can replace ten single-voucher reads
+  with one call.
 
 - `attester=G…` — vouchers that attester signed off (`attestedBy`). The address
   is checksum-validated like `funder` and `provider`, so a typo is

@@ -110,6 +110,32 @@ export function voucherOrder(sort: VoucherSort, order: 'asc' | 'desc' | undefine
   return order ?? (sort === 'updated' ? 'asc' : 'desc');
 }
 
+/** Maximum number of voucher ids one `GET /vouchers?ids=` request may look up. */
+export const MAX_BATCH_IDS = 50;
+
+/**
+ * `?ids=1,2,3` — a known set of voucher ids to fetch in one request (#235).
+ *
+ * Ids are trimmed, blanks dropped and duplicates removed while the first
+ * occurrence order is kept. More than 50 ids is a 400 rather than a query that
+ * grows without bound. Unknown ids are simply absent from the result.
+ */
+const idsParam = z
+  .string()
+  .max(4096)
+  .transform((raw) => {
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    for (const part of raw.split(',')) {
+      const id = part.trim();
+      if (id === '' || seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+    }
+    return ids;
+  })
+  .pipe(z.array(z.string().min(1).max(128)).min(1).max(MAX_BATCH_IDS));
+
 const statusList = z
   .string()
   .max(256)
@@ -132,6 +158,7 @@ export const listQuery = z
     funder: accountAddress.optional(),
     provider: accountAddress.optional(),
     beneficiaryRef: z.string().max(64).refine(isValidRef, 'must be 64 hex characters').optional(),
+    ids: idsParam.optional(),
     serviceCode: serviceCodeParam,
     status: statusList.optional(),
     createdFrom: z.string().max(64).datetime({ offset: true }).optional(),

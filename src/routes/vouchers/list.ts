@@ -143,6 +143,8 @@ export function registerVoucherList(app: FastifyInstance): void {
           'serves in place of the address/name/country summary. Both are read ' +
           'for the whole page in a fixed number of queries, never one per row. ' +
           'Filters (at least one is required): `funder`, `provider`, `beneficiaryRef`, ' +
+          '`ids` (comma-separated, at most 50; found rows are returned in ascending id ' +
+          'order and unknown ids are ignored), ' +
           '`serviceCode` (non-negative integer), `status`, `createdFrom`/`createdTo`, ' +
           '`minAmount`/`maxAmount`, `attester` (a Stellar account address), ' +
           '`disputeOutcome` (`Funder` or `Provider`), `disputeReason` (the integer ' +
@@ -162,6 +164,7 @@ export function registerVoucherList(app: FastifyInstance): void {
         funder,
         provider,
         beneficiaryRef,
+        ids,
         serviceCode,
         status,
         createdFrom,
@@ -191,6 +194,7 @@ export function registerVoucherList(app: FastifyInstance): void {
         !funder &&
         !provider &&
         !beneficiaryRef &&
+        !ids &&
         serviceCode === undefined &&
         !status &&
         !createdFrom &&
@@ -205,7 +209,7 @@ export function registerVoucherList(app: FastifyInstance): void {
         throw new ApiError(
           400,
           'filter_required',
-          'Provide at least one of: funder, provider, beneficiaryRef, serviceCode, status, createdFrom, createdTo, minAmount, maxAmount, attester, disputeOutcome, disputeReason, updatedSince',
+          'Provide at least one of: funder, provider, beneficiaryRef, ids, serviceCode, status, createdFrom, createdTo, minAmount, maxAmount, attester, disputeOutcome, disputeReason, updatedSince',
         );
       }
 
@@ -224,6 +228,23 @@ export function registerVoucherList(app: FastifyInstance): void {
         disputeReason,
         updatedSince: updatedSince ? new Date(updatedSince) : undefined,
       };
+
+      // #235: a known set of ids is answered as one lookup, in id order, with
+      // the normal list shape. Unknown ids are dropped by the repository.
+      if (ids) {
+        const rows = await voucherRepository.listVouchersByIds(
+          ids,
+          voucherSelect(fieldSet),
+          filter,
+        );
+        const vouchers = project(await serialisePage(rows, includes, fieldSet));
+        return {
+          ...(count ? { total: rows.length } : {}),
+          limit,
+          offset: 0,
+          vouchers,
+        };
+      }
 
       if (sort === 'updated') {
         return pageByUpdated(req.url, reply, filter, order, {

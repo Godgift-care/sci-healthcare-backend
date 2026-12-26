@@ -177,6 +177,17 @@ describe('ci.yml', () => {
     expect(pkg.scripts?.['lint:sql']).toBe('tsx scripts/check-sql-parameterisation.ts');
   });
 
+  it('checks dependency licences on every pull request (#465)', () => {
+    expect(yml).toMatch(/^ {2}licenses:/m);
+    expect(yml).toMatch(/npm run licenses:check/);
+    const pkg = JSON.parse(file('package.json')) as { scripts?: Record<string, string> };
+    expect(pkg.scripts?.['licenses:check']).toBe('node scripts/check-licenses.mjs');
+    const script = file('scripts/check-licenses.mjs');
+    expect(script).toMatch(/GPL/);
+    expect(script).toMatch(/AGPL/);
+    expect(script).toMatch(/process\.exitCode = 1/);
+  });
+
   it('tests the latest migration against existing rows before checking schema drift (#277)', () => {
     expect(yml).toMatch(/scripts\/check-populated-migrations\.sh/);
     expect(yml).not.toMatch(/npx prisma migrate deploy/);
