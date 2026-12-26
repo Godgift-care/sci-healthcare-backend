@@ -159,7 +159,12 @@ export function countProviders(filter: ProviderFilter = {}): Promise<number> {
 
 /** One clinic with its whole catalogue. */
 export function findProviderWithServices(address: string) {
-  return prisma.provider.findUnique({ where: { address }, include: { services: true } });
+  return prisma.provider.findUnique({
+    where: { address },
+    // Ordered by code for the same reason as the list route: physical
+    // row order is not stable across updates.
+    include: { services: { orderBy: { code: 'asc' } } },
+  });
 }
 
 /** The identity columns, for routes that only need to name or 404 a clinic. */

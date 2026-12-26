@@ -140,6 +140,10 @@ function providerSelect(fieldSet: readonly string[] | null, sort?: ProviderSort)
       ? {
           services: {
             where: { active: true },
+            // Without an explicit order Postgres returns the catalogue in
+            // physical row order, which an update to one service changes.
+            // Service codes are unique per clinic, so they order it stably.
+            orderBy: { code: 'asc' as const },
             select: {
               code: true,
               label: true,
