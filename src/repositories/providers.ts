@@ -175,6 +175,25 @@ export function findProviderSummary(address: string) {
   });
 }
 
+/** The columns the availability endpoint derives its slots and status from (#487). */
+export function findProviderAvailability(address: string) {
+  return prisma.provider.findUnique({
+    where: { address },
+    select: {
+      address: true,
+      name: true,
+      status: true,
+      metadata: true,
+      capacity: true,
+      services: {
+        where: { active: true, available: true },
+        select: { code: true, label: true },
+        orderBy: { code: 'asc' },
+      },
+    },
+  });
+}
+
 /** What the onboarding status is derived from (#454). */
 export function findProviderOnboarding(address: string) {
   return prisma.provider.findUnique({

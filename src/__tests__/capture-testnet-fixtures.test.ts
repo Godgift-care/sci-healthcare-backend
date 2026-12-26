@@ -14,6 +14,7 @@ import {
   scValBase64,
   writeFixtures,
 } from '../scripts/capture-testnet-fixtures.js';
+import { parseRecordArgs, recordRpcPages } from '../scripts/record-rpc-fixtures.js';
 
 /**
  * Unit tests for the fixture capture script (#64): the helpers that turn raw
@@ -27,6 +28,71 @@ const { mockServer } = vi.hoisted(() => ({ mockServer: { getEvents: vi.fn() } })
 vi.mock('../stellar/client.js', () => ({ server: mockServer }));
 
 const sym = (s: string): string => xdr.ScVal.scvSymbol(s).toXDR('base64');
+
+describe('record-rpc-fixtures helpers', () => {
+  it('parses CLI options and falls back to defaults', () => {
+    expect(parseRecordArgs([])).toMatchObject({ pageSize: 100, maxPages: 5 });
+    const parsed = parseRecordArgs([
+      '--from',
+      '42',
+      '--page-size',
+      '2',
+      '--max-pages',
+      '3',
+      '--out',
+      '/tmp/recorded',
+    ]);
+    expect(parsed).toMatchObject({
+      startLedger: 42,
+      pageSize: 2,
+      maxPages: 3,
+      outDir: path.resolve('/tmp/recorded'),
+    });
+  });
+
+  it('records pages until a short page and uses a cursor for later pages', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sci-rpc-fixtures-'));
+    try {
+      const getEvents = vi
+        .fn()
+        .mockResolvedValueOnce({
+          events: [{ id: '1' }, { id: '2' }],
+          latestLedger: 5,
+          cursor: 'c1',
+        })
+        .mockResolvedValueOnce({ events: [{ id: '3' }], latestLedger: 5, cursor: 'c2' });
+      const pages = await recordRpcPages({ getEvents, getLatestLedger: vi.fn() } as never, {
+        startLedger: 1,
+        pageSize: 2,
+        maxPages: 5,
+        outDir: dir,
+        contracts: ['C1'],
+      });
+      expect(pages).toBe(2);
+      expect(getEvents).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ startLedger: 1, limit: 2 }),
+      );
+      expect(getEvents).toHaveBeenNthCalledWith(2, expect.objectContaining({ cursor: 'c1' }));
+      expect(readFileSync(path.join(dir, 'page-1.json'), 'utf8')).toContain('"page": 1');
+      expect(readFileSync(path.join(dir, 'page-2.json'), 'utf8')).toContain('"page": 2');
+
+      const defaultContracts = vi
+        .fn()
+        .mockResolvedValueOnce({ events: [], latestLedger: 5, cursor: 'c3' });
+      expect(
+        await recordRpcPages({ getEvents: defaultContracts, getLatestLedger: vi.fn() } as never, {
+          startLedger: 1,
+          pageSize: 2,
+          maxPages: 1,
+          outDir: dir,
+        }),
+      ).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('capture-testnet-fixtures helpers', () => {
   it('parseArgs applies defaults and option values', () => {
@@ -42,6 +108,12 @@ describe('capture-testnet-fixtures helpers', () => {
     expect(p.outDir).toBe(path.resolve('/tmp/fx'));
     expect(p.window).toBe(50);
     expect(p.maxLedgers).toBe(400);
+  });
+
+  it('parseArgs ignores flags without a value', () => {
+    const p = parseArgs(['--out', '--window']);
+    expect(p.window).toBe(500);
+    expect(p.maxLedgers).toBeNull();
   });
 
   it('parseArgs collects repeated --contract and null when none', () => {
@@ -97,6 +169,14 @@ describe('capture-testnet-fixtures helpers', () => {
     expect(mockServer.getEvents).toHaveBeenLastCalledWith(
       expect.objectContaining({ startLedger: 900, endLedger: 600 }),
     );
+    mockServer.getEvents.mockReset();
+  });
+
+  it('getEventsWindow rethrows a non-retention error, including a non-Error value', async () => {
+    mockServer.getEvents.mockRejectedValueOnce(new Error('RPC exploded'));
+    await expect(getEventsWindow(100, 600, [])).rejects.toThrow('RPC exploded');
+    mockServer.getEvents.mockRejectedValueOnce('plain failure');
+    await expect(getEventsWindow(100, 600, [])).rejects.toBe('plain failure');
     mockServer.getEvents.mockReset();
   });
 

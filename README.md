@@ -130,9 +130,11 @@ The image runs as the unprivileged `node` user. Override any environment value
 
 ## Running the indexer and the API separately
 
-One process runs both by default (`npm start`). That is the right shape for a
-single small deployment: fewer moving parts, and the one-click Render blueprint
-assumes it.
+One process runs the API and the indexer by default (`npm start`). That is the
+right shape for a single small deployment: fewer moving parts, and the
+one-click Render blueprint assumes it. Webhook delivery is a separate service
+(`npm run start:webhooks`); start it alongside the API and indexer whenever
+`WEBHOOK_URLS` or `WEBHOOK_ENDPOINTS` is configured.
 
 Split them when the API and the indexer have different scaling or failure needs
 — bursty API traffic alongside steady indexing, or more than one API replica.
@@ -141,13 +143,15 @@ The entry points are:
 ```bash
 npm run start:api        # HTTP API only, no indexer
 npm run start:indexer    # indexer only, no HTTP server
+npm run start:webhooks   # webhook outbox delivery only
 ```
 
-In development, `npm run dev:api` and `npm run dev:indexer` are the same split
-with a watch loop. The indexer holds the cursor lease, so extra replicas are
-safe: one indexes, the others log standby and retry. That also means combined
-mode can be scaled to several replicas without racing — but it wastes the
-standby replicas, which is the case for splitting.
+In development, `npm run dev:api`, `npm run dev:indexer` and
+`npm run dev:webhooks` are the same split with a watch loop. The indexer holds
+the cursor lease, so extra replicas are safe: one indexes, the others log
+standby and retry. That also means combined mode can be scaled to several
+replicas without racing — but it wastes the standby replicas, which is the case
+for splitting.
 
 `render.yaml` carries a commented two-service example. A background worker
 needs a paid instance type, so the free-tier blueprint stays combined.
@@ -158,7 +162,7 @@ Suited to a platform that runs long-lived processes with a database attached, su
 
 - Runtime: Node 22
 - Build: `npm ci && npx prisma generate && npm run build`
-- Start: `npm run db:migrate && npm start` (or `npm run start:api` / `npm run start:indexer` when split)
+- Start: `npm run db:migrate && npm start` (or `npm run start:api` / `npm run start:indexer` / `npm run start:webhooks` when split)
 - Run `./scripts/use-postgres.sh` before `prisma generate` to switch the schema from `sqlite` to `postgresql`
 - Provision the database in the **same region** and use its internal connection string
 - To size the pool, caches and indexes, follow [docs/performance-tuning.md](docs/performance-tuning.md).
@@ -196,7 +200,7 @@ tier spins the process down after ~15 minutes idle.
 
 ## Operations
 
-- **Metrics**: `GET /metrics` is Prometheus text (not rate limited). `api_key_requests_total` tracks requests by an anonymous label or the first eight hex characters of a configured key hash. `ops/grafana-dashboard.json` is a ready-made Grafana dashboard (import it, pick your Prometheus datasource) with panels for request rate, latency, error rate, indexer lag, seconds since the last successful poll, events applied/skipped and the webhook backlog; a test keeps it in sync with `src/lib/metrics.ts`. Alert on `indexer_lag_ledgers` and `indexer_seconds_since_success`; both are set by the process running the indexer. `stream_connections` is the number of `GET /stream` clients this process is holding, so `rate-limited`-looking `503 stream_full` responses can be seen before they happen; it only moves in the process that serves the streams (combined mode, or the API in a split deployment). `webhook_deliveries_pending` and `webhook_deliveries_abandoned` are the outbox backlog, refreshed by the process running the delivery loop, and are the series `/ready` reports as `checks.webhooks`.
+- **Metrics**: `GET /metrics` is Prometheus text (not rate limited). `api_key_requests_total` tracks requests by an anonymous label or the first eight hex characters of a configured key hash. `ops/grafana-dashboard.json` is a ready-made Grafana dashboard (import it, pick your Prometheus datasource) with panels for request rate, latency, error rate, indexer lag, seconds since the last successful poll, events applied/skipped and the webhook backlog; a test keeps it in sync with `src/lib/metrics.ts`. Alert on `indexer_lag_ledgers` and `indexer_seconds_since_success`; both are set by the process running the indexer. `stream_connections` is the number of `GET /stream` clients this process is holding, so `rate-limited`-looking `503 stream_full` responses can be seen before they happen; it only moves in the process that serves the streams (combined mode, or the API in a split deployment). `webhook_deliveries_pending` and `webhook_deliveries_abandoned` are the outbox backlog, refreshed by the webhook worker and the API's readiness check, and are the series `/ready` reports as `checks.webhooks`.
 - **Alerts**: `ops/alerts.yml` holds the Prometheus rules that should page someone — indexer lag past `READY_MAX_LAG_LEDGERS`, an indexer that has not completed a poll in five minutes, failed projections, a 5xx rate above 5%, and a webhook backlog that never drains. Load it with `rule_files:` in Prometheus (or as a `PrometheusRule`); CI validates it with `promtool check rules` in the `alerts` job, and `src/__tests__/alerts.test.ts` fails if a rule references a metric the service does not serve. Thresholds and what each alert means are commented in the file.
 - **Logs**: Render's log explorer keeps a short window, so incident forensics need a stream to somewhere searchable. See [docs/logging.md](docs/logging.md) for the fields worth indexing, the Better Stack and Axiom recipes, and an end-to-end check that one request is one line.
 - **Tracing**: with `OTEL_EXPORTER_OTLP_ENDPOINT` set, the OpenTelemetry SDK starts and emits spans for HTTP routes, Prisma queries, Soroban RPC calls and indexer cycles, and propagates W3C trace context (`traceparent`/`tracestate`) from incoming API requests through outgoing RPC and webhook calls; unset means no tracing at all. See [docs/tracing.md](docs/tracing.md).
