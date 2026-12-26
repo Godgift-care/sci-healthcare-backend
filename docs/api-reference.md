@@ -792,6 +792,28 @@ address to scope the results; both filters can be combined. Medians exclude
 missing or reversed timestamps and are `null` when a stage has no complete
 intervals. Settlement times come from receipt records.
 
+## JSON:API representation
+
+`/providers`, `/vouchers`, `/receipts` and `/sponsors` answer in
+[JSON:API 1.1](https://jsonapi.org/format/1.1/) when the request says
+`Accept: application/vnd.api+json`. Without it the responses are unchanged.
+
+- Filters, `limit`, `cursor`, `fields` and `include` work as they do for JSON.
+  `fields` must keep the resource id (`address`, `id` or `voucherId`).
+- Pagination totals and cursors are in `meta`; `links.next` is the next page.
+- Embedded clinics and receipts appear as `relationships`, with their data in
+  `included`.
+- Errors raised by these routes use a JSON:API `errors` array. A media type
+  parameter other than `profile` is answered with `406`.
+- The JSON:API query parameters (`page[...]`, `sort=-field`, `fields[type]`) are
+  not implemented.
+
+## API key format
+
+Keys from `npm run apikey:new` look like `sci_<secret>_<checksum>`. A key in that
+form with a wrong checksum is treated as no key before it is compared with the
+configured hashes. Keys issued earlier keep working.
+
 ## Pagination ordering
 
 Every cursor-paginated list has a total order: the sort column, then a unique
