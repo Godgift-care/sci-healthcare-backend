@@ -790,3 +790,14 @@ vouchers plus `medianHours` for `fundedToClaimed`, `claimedToAttested` and
 address to scope the results; both filters can be combined. Medians exclude
 missing or reversed timestamps and are `null` when a stage has no complete
 intervals. Settlement times come from receipt records.
+
+## Pagination ordering
+
+Every cursor-paginated list has a total order: the sort column, then a unique
+tie-break. While the indexer writes, following `nextCursor` returns every row
+that existed when the walk started exactly once, as long as its sort value does
+not change (a clinic renamed mid-walk under `sort=name` can move). Rows written
+during the walk may or may not appear. `offset` paging makes no such promise.
+
+A voucher cursor belongs to the `sort` and `order` that produced it; using it
+with another ordering is `400 invalid_cursor`.

@@ -22,6 +22,9 @@ export type VoucherSort = 'createdAt' | 'expiresAt' | 'amount';
 /** The position of one voucher in newest-first order, for keyset paging. */
 export type VoucherPosition = { createdAt: Date; id: string };
 
+/** The position of one voucher in any ordering: its sort value and its id. */
+export type SortedVoucherPosition = { value: Date | string; id: string };
+
 /**
  * A voucher as the list routes read it (#321).
  *
@@ -109,8 +112,20 @@ function idOrder(order: SortDirection): Prisma.VoucherOrderByWithRelationInput[]
   return [{ seq: { sort: order, nulls: 'last' } }, { id: order }];
 }
 
+/** The sort column's part of an order-by. */
+function voucherOrder(
+  sort: VoucherSort,
+  order: SortDirection,
+): Prisma.VoucherOrderByWithRelationInput {
+  if (sort === 'createdAt') return { createdAt: order };
+  return sort === 'expiresAt' ? { expiresAt: order } : { amountKey: order };
+}
+
+/** The column a voucher sort orders by; amounts sort by their padded key (#96). */
+const sortColumn = (sort: VoucherSort) => (sort === 'amount' ? 'amountKey' : sort);
+
 /**
- * The rows strictly after `position` in `(createdAt, seq, id)` descending.
+ * The rows strictly after `position` in `(sort column, seq, id)`, in `order`.
  *
  * `seq` is the numeric voucher id — ordering by the `id` string would put
  * voucher 10 before voucher 9 (#61). A keyset predicate has to compare the
@@ -118,48 +133,61 @@ function idOrder(order: SortDirection): Prisma.VoucherOrderByWithRelationInput[]
  * by primary key, exact even for a row whose `seq` is null because its id was
  * hand-written (`bulk-0001`) rather than indexed off the chain.
  */
-async function afterVoucher(position: VoucherPosition): Promise<Prisma.VoucherWhereInput> {
-  const { createdAt: at, id } = position;
+async function afterVoucher(
+  { value, id }: SortedVoucherPosition,
+  sort: VoucherSort,
+  order: SortDirection,
+): Promise<Prisma.VoucherWhereInput> {
   const cursorRow = await prisma.voucher.findUnique({ where: { id }, select: { seq: true } });
   // A cursor can outlive its row (a rebuilt read model, a pruned fixture):
   // then the id's own numeric value is all there is to go on.
   const cursorSeq = cursorRow ? cursorRow.seq : voucherSeq(id);
-  if (cursorSeq === null) {
-    return {
-      OR: [
-        { createdAt: { lt: at } },
-        // The cursor row is in the unnumbered tail, which is ordered by id,
-        // so the boundary is an id comparison.
-        { createdAt: at, seq: null, id: { lt: id } },
-      ],
-    };
-  }
-  return {
-    OR: [
-      { createdAt: { lt: at } },
-      { createdAt: at, seq: { lt: cursorSeq } },
-      // Same numeric id, different string id — only reachable for ids that
-      // differ in form alone (`9` and `09`). Listed so the predicate matches
-      // the `id` tie-break of the order exactly.
-      { createdAt: at, seq: cursorSeq, id: { lt: id } },
-      // Rows with no seq sort after every numbered one.
-      { createdAt: at, seq: null },
-    ],
-  };
+  const column = sortColumn(sort);
+  const past = (bound: Date | string | bigint) =>
+    order === 'desc' ? { lt: bound } : { gt: bound };
+  const boundaries =
+    cursorSeq === null
+      ? [
+          { [column]: past(value) },
+          // The cursor row is in the unnumbered tail, which is ordered by id,
+          // so the boundary is an id comparison.
+          { [column]: value, seq: null, id: past(id) },
+        ]
+      : [
+          { [column]: past(value) },
+          { [column]: value, seq: past(cursorSeq) },
+          // Same numeric id, different string id — only reachable for ids that
+          // differ in form alone (`9` and `09`). Listed so the predicate
+          // matches the `id` tie-break of the order exactly.
+          { [column]: value, seq: cursorSeq, id: past(id) },
+          // Rows with no seq sort after every numbered one.
+          { [column]: value, seq: null },
+        ];
+  // The computed key widens the literal, so TypeScript cannot check it.
+  return { OR: boundaries as Prisma.VoucherWhereInput[] };
 }
 
-/** One keyset page, newest first: the rows strictly after `after`. */
-export async function listVouchersAfter(query: {
-  filter: VoucherFilter;
-  after: VoucherPosition;
-  select: Prisma.VoucherSelect;
-  take: number;
-}): Promise<VoucherRow[]> {
-  const { filter, after, select, take } = query;
+/**
+ * One keyset page: the rows strictly after `after`. Newest first unless `sort`
+ * and `order` name another ordering, with the position's `value` in it (#424).
+ */
+export async function listVouchersAfter(
+  query: {
+    filter: VoucherFilter;
+    select: Prisma.VoucherSelect;
+    take: number;
+  } & (
+    | { after: VoucherPosition; sort?: undefined; order?: undefined }
+    | { after: SortedVoucherPosition; sort: VoucherSort; order: SortDirection }
+  ),
+): Promise<VoucherRow[]> {
+  const { filter, select, take, sort = 'createdAt', order = 'desc' } = query;
+  const { after } = query;
+  const position = 'value' in after ? after : { value: after.createdAt, id: after.id };
   const rows = await prisma.voucher.findMany({
-    where: { ...voucherWhere(filter), ...(await afterVoucher(after)) },
+    where: { ...voucherWhere(filter), ...(await afterVoucher(position, sort, order)) },
     select,
-    orderBy: [{ createdAt: 'desc' }, ...idOrder('desc')],
+    orderBy: [voucherOrder(sort, order), ...idOrder(order)],
     take,
   });
   return rows;
@@ -180,16 +208,10 @@ export async function listVouchers(query: {
   skip: number;
 }): Promise<VoucherRow[]> {
   const { filter, select, sort, order, take, skip } = query;
-  const primary =
-    sort === 'createdAt'
-      ? { createdAt: order }
-      : sort === 'expiresAt'
-        ? { expiresAt: order }
-        : { amountKey: order };
   const rows = await prisma.voucher.findMany({
     where: voucherWhere(filter),
     select,
-    orderBy: [primary, ...idOrder(order)],
+    orderBy: [voucherOrder(sort, order), ...idOrder(order)],
     take,
     skip,
   });
