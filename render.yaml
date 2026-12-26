@@ -77,6 +77,10 @@ services:
       # Set to the Vercel URL after the frontend is deployed.
       - key: CORS_ORIGIN
         sync: false
+      # The same frontend's voucher page (<Vercel URL>/vouchers), encoded in the
+      # QR code of GET /vouchers/:id/qr.
+      - key: CLAIM_URL_BASE
+        sync: false
       - key: API_KEY_HASHES
         sync: false
       - key: RATE_LIMIT_KEYED_MAX

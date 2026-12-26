@@ -748,6 +748,7 @@ const REQUESTS: ReadonlyArray<readonly [string, string]> = [
   ['GET /v1/vouchers/due', `/v1/vouchers/due?funder=${FUNDER}&within=7d`],
   ['GET /v1/vouchers/{id}', '/v1/vouchers/1'],
   ['GET /v1/vouchers/{id}/events', '/v1/vouchers/1/events'],
+  ['GET /v1/vouchers/{id}/qr', '/v1/vouchers/1/qr'],
   ['GET /v1/disputes/{id}/timeline', '/v1/disputes/5/timeline'],
   ['GET /v1/transactions/{hash}/events', `/v1/transactions/${TX_HASH}/events`],
   ['GET /v1/receipts', `/v1/receipts?provider=${CLINIC}`],

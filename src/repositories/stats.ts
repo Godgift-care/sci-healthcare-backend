@@ -63,10 +63,9 @@ export async function settledTotals(): Promise<SettledTotals> {
 }
 
 /**
- * Exact sum of every voucher amount, in base units (#456).
- *
- * Postgres sums in SQL so the value stays exact at the top of i128; SQLite
- * uses BigInt for the same reason as `settledTotals` (issue #60).
+ * Exact sum of every voucher amount, in base units (#456). Postgres sums in
+ * SQL so the value stays exact at the top of i128; SQLite uses BigInt for the
+ * same reason as `settledTotals` (issue #60).
  */
 export async function totalVoucherValue(): Promise<string> {
   if (isPostgres) {

@@ -254,7 +254,7 @@ export type IndexerOptions = {
   rpcServer?: Pick<rpc.Server, 'getEvents' | 'getLatestLedger' | 'getHealth'>;
   /** Batch page size passed to collectEvents. */
   pageSize?: number;
-  /** Interval for structured health log entries; defaults to 60 seconds. */
+  /** Interval for structured health log entries; defaults to INDEXER_HEALTH_INTERVAL_MS. */
   healthIntervalMs?: number;
   /** Interval for scheduled reconciliation; defaults to RECONCILE_INTERVAL_MS. */
   reconcileIntervalMs?: number;
@@ -323,7 +323,7 @@ export class Indexer {
       opts.optionsReader ?? (env.NODE_ENV === 'test' ? undefined : readVoucherOptionsFromChain);
     this.rpcServer = opts.rpcServer ?? server;
     this.pageSize = opts.pageSize ?? env.INDEXER_PAGE_SIZE;
-    this.healthIntervalMs = opts.healthIntervalMs ?? 60_000;
+    this.healthIntervalMs = opts.healthIntervalMs ?? env.INDEXER_HEALTH_INTERVAL_MS;
     this.reconcileIntervalMs = opts.reconcileIntervalMs ?? env.RECONCILE_INTERVAL_MS ?? 0;
     this.reconciliationRunner = opts.reconciliationRunner ?? reconcile;
   }
