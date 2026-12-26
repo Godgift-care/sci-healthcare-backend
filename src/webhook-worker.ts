@@ -26,7 +26,16 @@ export async function start(opts: WebhookWorkerOptions = {}): Promise<WebhookDis
   startTracingIfConfigured();
 
   const log: FastifyBaseLogger = opts.logger ?? pino({ level: env.LOG_LEVEL });
-  const webhooks = new WebhookDispatcher(log, { keepAlive: true });
+  const webhooks = new WebhookDispatcher(log);
+  // The dispatcher's own timer is unref'd for embedded callers. Keep this
+  // standalone process alive between delivery cycles, and release the handle
+  // when the dispatcher stops.
+  const keepAlive = setInterval(() => {}, 60_000);
+  const stopDispatcher = webhooks.stop.bind(webhooks);
+  webhooks.stop = async (): Promise<void> => {
+    clearInterval(keepAlive);
+    await stopDispatcher();
+  };
   webhooks.start();
 
   let shuttingDown = false;
@@ -35,6 +44,7 @@ export async function start(opts: WebhookWorkerOptions = {}): Promise<WebhookDis
     shuttingDown = true;
     log.info({ signal }, 'shutting down webhook worker');
     try {
+      clearInterval(keepAlive);
       await webhooks.stop();
       await disconnect();
       log.info({ signal }, 'webhook worker shutdown complete');

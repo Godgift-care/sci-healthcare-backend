@@ -38,8 +38,6 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "build:all": "node scripts/build.mjs",
-    "prepack": "npm run build:all"
+    "build": "tsc -p tsconfig.json"
   }
 }

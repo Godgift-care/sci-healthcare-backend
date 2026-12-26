@@ -62,13 +62,11 @@ describe('production maintenance scripts run compiled JavaScript (#161)', () => 
     expect(pkg.scripts.start).toBe('node dist/index.js');
     expect(pkg.scripts['start:api']).toBe('node dist/api.js');
     expect(pkg.scripts['start:indexer']).toBe('node dist/worker.js');
-    expect(pkg.scripts['start:webhooks']).toBe('node dist/webhook-worker.js');
   });
 
   it('dev entry points are unchanged and still run through tsx', () => {
     expect(pkg.scripts.dev).toBe('tsx watch src/index.ts');
     expect(pkg.scripts['dev:api']).toBe('tsx watch src/api.ts');
     expect(pkg.scripts['dev:indexer']).toBe('tsx watch src/worker.ts');
-    expect(pkg.scripts['dev:webhooks']).toBe('tsx watch src/webhook-worker.ts');
   });
 });

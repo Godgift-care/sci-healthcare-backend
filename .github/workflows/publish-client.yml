@@ -46,12 +46,17 @@ jobs:
       - name: Build the package
         run: npm run client:build
 
+      - name: Build the CommonJS entry
+        run: |
+          npx tsc -p packages/client/tsconfig.cjs.json
+          node -e "require('node:fs').writeFileSync('packages/client/dist/cjs/package.json', '{\\n  \"type\": \"commonjs\"\\n}\\n')"
+
       - name: Check the packed contents
         working-directory: packages/client
         run: npm pack --dry-run
 
       - name: Check package metadata and exports
-        run: npm run client:publint
+        run: npx publint packages/client
 
       - name: Publish with provenance
         working-directory: packages/client

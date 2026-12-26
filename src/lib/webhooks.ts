@@ -513,12 +513,6 @@ export type WebhookDispatcherOptions = {
   allowPrivate?: boolean;
   /** Resolver seam for tests. */
   resolveHost?: ResolveHost;
-  /**
-   * Keep the delivery timer referenced so a standalone worker stays alive.
-   * Embedded callers leave this false: the API or indexer loop already keeps
-   * the process running and the timer alone must not stop it exiting.
-   */
-  keepAlive?: boolean;
 };
 
 /**
@@ -547,7 +541,6 @@ export class WebhookDispatcher {
   private readonly now: () => Date;
   private readonly allowPrivate: boolean;
   private readonly resolveHost: ResolveHost | undefined;
-  private readonly keepAlive: boolean;
 
   constructor(
     private readonly log: FastifyBaseLogger,
@@ -584,7 +577,6 @@ export class WebhookDispatcher {
     this.now = opts.now ?? (() => new Date());
     this.allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
     this.resolveHost = opts.resolveHost;
-    this.keepAlive = opts.keepAlive ?? false;
   }
 
   get enabled(): boolean {
@@ -622,10 +614,9 @@ export class WebhookDispatcher {
     this.timer = setTimeout(() => {
       void this.cycle();
     }, this.intervalMs);
-    // Embedded callers have an API server or indexer loop keeping the
-    // process alive. A standalone worker opts in to keeping its own timer
-    // referenced so it does not exit between delivery cycles.
-    if (!this.keepAlive) this.timer.unref();
+    // The API server or the indexer loop is what keeps the process alive;
+    // the delivery loop must never be the only reason it cannot exit.
+    this.timer.unref();
   }
 
   private async cycle(): Promise<void> {

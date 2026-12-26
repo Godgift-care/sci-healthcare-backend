@@ -46,12 +46,8 @@ describe('@sci-healthcare/client package metadata (#229)', () => {
     expect(pkg.exports?.['./package.json']).toBe('./package.json');
   });
 
-  it('builds both module formats and does not commit dist', () => {
+  it('builds the package and ignores dist output', () => {
     expect(pkg.scripts?.build).toBe('tsc -p tsconfig.json');
-    expect(pkg.scripts?.['build:all']).toBe('node scripts/build.mjs');
-    expect(existsSync(new URL('../../packages/client/scripts/build.mjs', import.meta.url))).toBe(
-      true,
-    );
     expect(gitignore).toMatch(/^dist\/$/m);
   });
 });
