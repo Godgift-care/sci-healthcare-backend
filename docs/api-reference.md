@@ -18,18 +18,29 @@ validation); otherwise the server generates a UUID. The same value appears as
 `reqId` in the log line for the request, so an id from a user is enough to find
 the matching log entry.
 
-Errors all use one envelope, whatever layer rejected the request:
+Errors are all [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details with
+`Content-Type: application/problem+json`, whatever layer rejected the request:
 
 ```json
-{ "error": "invalid_query", "message": "Invalid query parameters", "details": [] }
+{
+  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+  "title": "Invalid query parameters",
+  "status": 400,
+  "detail": "Invalid query parameters",
+  "instance": "/v1/vouchers",
+  "error": "invalid_query",
+  "message": "Invalid query parameters",
+  "details": []
+}
 ```
 
 `details` is present only when there is something structured to add (for
-example the Zod issues for a bad query). Error codes: `invalid_query`,
-`filter_required`, `invalid_code`, `provider_not_found`, `service_not_found`,
-`voucher_not_found`, `receipt_not_found`, `route_not_found`, `method_not_allowed`,
-`rate_limited`, `stream_full`, `bad_request`, `internal_error`, `database_unavailable`.
-Any other 5xx is `internal_error`; the cause stays in the log, never in the response.
+example the Zod issues for a bad query). `error` and `message` predate the RFC format
+and stay for existing clients; `message` is always the same text as `detail`. Every code
+is listed with its meaning in the [error catalogue](errors.md). Any other 5xx is
+`internal_error`; the cause stays in the log, never in the response.
+
+The examples below show only the members that differ from one error to the next.
 
 When the database cannot be reached at all — the server is down, the connection pool is
 exhausted, a query timed out — the API answers `503 database_unavailable` with a
@@ -49,13 +60,13 @@ The API is read-only, so a known path called with another verb answers
 
 A path that does not exist stays a `404`, whatever the method.
 
-The `message` is human-readable and is localised: send `Accept-Language` (`fr`, `sw`,
+The `detail` (and `message`) is human-readable and is localised: send `Accept-Language` (`fr`, `sw`,
 `pt`, `ha`, `yo`, `ig`, `ar`, or a regional form such as `fr-CA`) and it is translated,
 falling back to English for anything unsupported or absent. `error` is the machine-readable
-code, is never translated, and is what to switch on — never `message`. English is unchanged
+code, is never translated, and is what to switch on — never `detail`. `title` stays in English. English is unchanged
 from earlier releases.
 
-Every error response says which language its `message` is in with `Content-Language` (`en`
+Every error response says which language its `detail` is in with `Content-Language` (`en`
 when the request asked for something unsupported), and carries `Vary: Accept-Language` so a
 shared cache never hands one client's French error to another who asked in Swahili.
 
@@ -65,6 +76,7 @@ shared cache never hands one client's French error to another who asked in Swahi
 | `GET /ready` | Readiness; 503 once the indexer trails by more than `READY_MAX_LAG_LEDGERS`, a failed event is dead-lettered, or a webhook delivery is stuck in the outbox |
 | `GET /version` | Build version and commit, network, RPC endpoints, contract ids, indexer start ledger and process start time |
 | `GET /stats` | Protocol counters for the dashboard |
+| `GET /stats/aggregate` | System-wide KPIs for programme dashboards: total vouchers, total value, active providers and settlement rate |
 | `GET /stats/daily?days=30` | Funded / settled / refunded counts and value per UTC day, ISO week or month (`days` 1–365; `granularity=day|week|month`, `fill=false` for sparse) |
 | `GET /stats/funnel` | Voucher counts and median hours between funded, claimed, attested and settled stages; optionally filter by `country` or clinic address |
 | `GET /providers` | Clinics filterable by `status`, `country`, `q` and `serviceCode`, and sortable by `name`, `registered` or `country`; each carries the clinic's cached off-chain `metadata` (`null` until fetched). `near=lat,lng` with `radiusKm` instead returns clinics within that radius of the point, nearest first, each with `distanceKm` (paged by `limit`/`offset`) |
@@ -81,6 +93,8 @@ shared cache never hands one client's French error to another who asked in Swahi
 | `GET /vouchers` | Vouchers by `funder`, `provider`, `beneficiaryRef` or `status`; `?include=receipt,provider` embeds related records |
 | `GET /vouchers/:id` | One voucher, with its care receipt if settled, attester and dispute outcome; `?include=receipt,provider` embeds the canonical forms |
 | `GET /vouchers/:id/events` | Every contract event for a voucher, oldest first, with transaction hashes |
+| `GET /vouchers/:id/qr` | QR code encoding the voucher claim URL (`CLAIM_URL_BASE/<id>`); SVG by default, `?format=png` for PNG |
+| `GET /disputes/:id/timeline` | Every event in a dispute's lifecycle, oldest first, with its status and outcome; `id` is the voucher id |
 | `GET /transactions/:hash/events` | Contract events for a 64-hex transaction hash, in ledger order; unknown hashes return an empty list, invalid hashes return 400 |
 | `GET /receipts?beneficiaryRef=` | A patient's settled care history |
 | `GET /countries` | Countries with at least one active clinic and their clinic counts |
@@ -125,6 +139,8 @@ reference column**.
 **Pagination.** Every list route — `/vouchers`, `/providers`, `/receipts`, `/sponsors` and `/attesters` — pages by keyset cursor (ADR-0002): each page carries `nextCursor` (and a `Link: <…>; rel="next"` header) until the last. `?offset=` is still answered so deployed clients keep working, but it is **deprecated**: a request that names `offset` gets `Deprecation: true`, and every offset page also carries `nextCursor` so a client can switch over mid-walk. `/providers?near=` is the one exception and still pages by offset, because a radius search ranks by distance rather than by a column a cursor can point into.
 
 `GET /vouchers/:id/events` is the receipt trail: each event the indexer processed for that voucher, in ledger order, with the transaction hash that proved it. Events are appended in the same transaction as the state they update and keyed by the RPC event id, so replaying a ledger never duplicates a row.
+
+`GET /vouchers/:id/qr` renders the voucher's public claim URL (`CLAIM_URL_BASE/<url-encoded id>`) as a QR code: SVG by default (`image/svg+xml`) or a 512 px PNG with `?format=png` (`image/png`). The QR carries only the voucher id in that claim link — never a beneficiary reference. An unknown voucher answers `404 voucher_not_found`, and any `format` other than `svg` or `png` answers `400 invalid_query`.
 
 `/receipts` requires an exact `beneficiaryRef` (or a `provider` for the clinic view). Because the reference is an HMAC under a key held by the patient, the endpoint cannot be walked to enumerate people. `from` and `to` bound `settledAt` for a reconciliation period: **`from` is inclusive and `to` is exclusive**, so adjacent months never double-count a receipt settled at exactly midnight. `order=asc|desc` walks the history oldest- or newest-first (default `desc`), and `nextCursor` is bound to that order — a cursor from the other order answers `400 invalid_cursor`. An unparseable date, or `from` later than `to`, is a `400 invalid_query`.
 
@@ -542,6 +558,11 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
     "expiresAt": "2026-09-09T10:00:00.000Z"
   }
   ```
+- **`GET /v1/vouchers/:id/qr`**: QR code for a voucher's claim URL (SVG default, PNG with `format=png`).
+  ```bash
+  curl -o voucher-1.svg http://localhost:8080/v1/vouchers/1/qr
+  curl -o voucher-1.png "http://localhost:8080/v1/vouchers/1/qr?format=png"
+  ```
 - **`GET /v1/vouchers/:id/events`**: Chronological event history for a voucher.
   ```bash
   curl http://localhost:8080/v1/vouchers/1/events
@@ -558,6 +579,62 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
     ]
   }
   ```
+- **`GET /v1/disputes/:id/timeline`**: What happened in one dispute, oldest first. `id` is the voucher id: a voucher is disputed at most once. An unknown voucher and one that was never disputed both return `404 dispute_not_found`.
+  ```bash
+  curl http://localhost:8080/v1/disputes/5/timeline
+  ```
+  ```json
+  {
+    "disputeId": "5",
+    "status": "Resolved",
+    "reason": 2,
+    "outcome": "Provider",
+    "resolvedAt": "2026-10-14T16:00:00.000Z",
+    "resolvedBy": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "total": 3,
+    "events": [
+      {
+        "id": "ce-5",
+        "contract": "voucher",
+        "name": "voucher_attested",
+        "ledger": 40,
+        "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+        "closedAt": "2026-10-14T06:00:00.000Z",
+        "data": {
+          "voucher_id": "5",
+          "attester": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "id": "ce-6",
+        "contract": "voucher",
+        "name": "voucher_disputed",
+        "ledger": 42,
+        "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+        "closedAt": "2026-10-14T11:00:00.000Z",
+        "data": {
+          "voucher_id": "5",
+          "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+          "reason_code": 2
+        }
+      },
+      {
+        "id": "ce-7",
+        "contract": "voucher",
+        "name": "dispute_resolved",
+        "ledger": 44,
+        "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+        "closedAt": "2026-10-14T16:00:00.000Z",
+        "data": {
+          "voucher_id": "5",
+          "admin": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "refunded_funder": false
+        }
+      }
+    ]
+  }
+  ```
+  `status` is `Open` or `Resolved`, `outcome` is `Funder` (refunded) or `Provider` (paid), and `reason` is the contract's reason code. `events` holds `voucher_attested`, `voucher_disputed`, `dispute_resolved`, and `voucher_settled` or `voucher_refunded`. The other fields come from the voucher itself, so they are still there when `EVENT_RETENTION_DAYS` has pruned the events.
 - **`GET /v1/vouchers/due`**: Unredeemed vouchers nearing expiration.
   ```bash
   curl "http://localhost:8080/v1/vouchers/due?withinHours=24"
@@ -714,3 +791,52 @@ vouchers plus `medianHours` for `fundedToClaimed`, `claimedToAttested` and
 address to scope the results; both filters can be combined. Medians exclude
 missing or reversed timestamps and are `null` when a stage has no complete
 intervals. Settlement times come from receipt records.
+
+## Projection failures (operators)
+
+`GET /v1/failures` lists unresolved events that could not be applied to the read
+model, newest first, with `?limit=` and `?cursor=`. `GET /v1/failures/{id}` adds
+the event's decoded fields. Both need `x-api-key` set to a key listed in
+`OPERATOR_API_KEY_HASHES` (`npm run apikey:new -- ops` prints a pair) and answer
+`401` otherwise. Patient references are removed from errors and fields.
+
+## Dashboard summary
+
+`GET /v1/summary` returns `totals` (the `/stats` body), `recentActivity` (the
+`/stats/daily?days=7` body), `vouchersByStatus`, and the indexer's `ledger`,
+`latestLedger` and `lagLedgers`. The aggregates are recomputed only when the
+ledger or the UTC day changes; `latestLedger` is read from the RPC on each
+request and is `null` if that fails.
+
+## JSON:API representation
+
+`/providers`, `/vouchers`, `/receipts` and `/sponsors` answer in
+[JSON:API 1.1](https://jsonapi.org/format/1.1/) when the request says
+`Accept: application/vnd.api+json`. Without it the responses are unchanged.
+
+- Filters, `limit`, `cursor`, `fields` and `include` work as they do for JSON.
+  `fields` must keep the resource id (`address`, `id` or `voucherId`).
+- Pagination totals and cursors are in `meta`; `links.next` is the next page.
+- Embedded clinics and receipts appear as `relationships`, with their data in
+  `included`.
+- Errors raised by these routes use a JSON:API `errors` array. A media type
+  parameter other than `profile` is answered with `406`.
+- The JSON:API query parameters (`page[...]`, `sort=-field`, `fields[type]`) are
+  not implemented.
+
+## API key format
+
+Keys from `npm run apikey:new` look like `sci_<secret>_<checksum>`. A key in that
+form with a wrong checksum is treated as no key before it is compared with the
+configured hashes. Keys issued earlier keep working.
+
+## Pagination ordering
+
+Every cursor-paginated list has a total order: the sort column, then a unique
+tie-break. While the indexer writes, following `nextCursor` returns every row
+that existed when the walk started exactly once, as long as its sort value does
+not change (a clinic renamed mid-walk under `sort=name` can move). Rows written
+during the walk may or may not appear. `offset` paging makes no such promise.
+
+A voucher cursor belongs to the `sort` and `order` that produced it; using it
+with another ordering is `400 invalid_cursor`.

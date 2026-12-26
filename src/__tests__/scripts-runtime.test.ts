@@ -33,7 +33,7 @@ const mocks = vi.hoisted(() => {
     reconcileRegistry: fn(),
     backfillDailyStats: fn(),
     purgeExpiredOperationalData: fn(),
-    pruneContractEvents: fn(),
+    archiveContractEvents: fn(),
     writeSnapshot: fn(),
     readSnapshot: fn(),
     importSnapshot: fn(),
@@ -82,7 +82,7 @@ vi.mock('../stellar/reconcile-registry.js', () => ({
 vi.mock('../lib/daily-stats.js', () => ({ backfillDailyStats: mocks.backfillDailyStats }));
 vi.mock('../lib/retention.js', () => ({
   purgeExpiredOperationalData: mocks.purgeExpiredOperationalData,
-  pruneContractEvents: mocks.pruneContractEvents,
+  archiveContractEvents: mocks.archiveContractEvents,
 }));
 vi.mock('../lib/snapshot.js', () => ({
   writeSnapshot: mocks.writeSnapshot,
@@ -157,7 +157,7 @@ beforeEach(() => {
   mocks.reconcileRegistry.mockResolvedValue({ checked: 0, mismatches: 0, errors: 0 });
   mocks.backfillDailyStats.mockResolvedValue(3);
   mocks.purgeExpiredOperationalData.mockResolvedValue({ failedEvents: 0 });
-  mocks.pruneContractEvents.mockResolvedValue(0);
+  mocks.archiveContractEvents.mockResolvedValue({ archived: 0, deleted: 0 });
   mocks.writeSnapshot.mockResolvedValue({
     tables: { voucher: [{}, {}] },
     cursor: { lastLedger: 12 },
@@ -354,7 +354,7 @@ describe('small operator scripts', () => {
 
   it('runs retention cleanup and reports failures', async () => {
     await run('cleanup-retention');
-    expect(mocks.pruneContractEvents).toHaveBeenCalled();
+    expect(mocks.archiveContractEvents).toHaveBeenCalled();
     expect(mocks.disconnect).toHaveBeenCalled();
 
     mocks.purgeExpiredOperationalData.mockRejectedValueOnce(new Error('boom'));

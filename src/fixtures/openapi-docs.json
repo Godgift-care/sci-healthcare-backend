@@ -419,6 +419,72 @@
       }
     }
   },
+  "GET /stats/aggregate": {
+    "ok": {
+      "description": "System-wide programme KPIs for dashboards, cached until the next indexed ledger: total vouchers, total voucher value in base units, active providers and settlement rate as a fixed four-decimal string.",
+      "example": {
+        "totalVouchers": 2503,
+        "totalValue": "125450000000",
+        "activeProviders": 11,
+        "settlementRate": "0.3488"
+      }
+    },
+    "errors": {
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 120
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 0
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          }
+        }
+      },
+      "503": {
+        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "example": {
+          "error": "database_unavailable",
+          "message": "Database is unavailable, retry in 5 seconds"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds to wait before retrying.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 5
+          }
+        }
+      }
+    }
+  },
   "GET /stats/funnel": {
     "ok": {
       "description": "Voucher stage counts and the median hours between stages. A stage with no completed interval is `null`, not 0.",
@@ -1411,7 +1477,8 @@
         "description": "`error: invalid_code` when `code` is not a non-negative integer.",
         "example": {
           "error": "invalid_code",
-          "message": "code must be a non-negative integer"
+          "message": "code must be a non-negative integer",
+          "instance": "/v1/providers/GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P/services/abc/history"
         }
       },
       "404": {
@@ -1772,7 +1839,8 @@
         "description": "`error: invalid_code` when `code` is not a non-negative integer.",
         "example": {
           "error": "invalid_code",
-          "message": "code must be a non-negative integer"
+          "message": "code must be a non-negative integer",
+          "instance": "/v1/services/abc"
         }
       },
       "404": {
@@ -3635,6 +3703,122 @@
       }
     }
   },
+  "GET /disputes/{id}/timeline": {
+    "ok": {
+      "description": "Every event in one dispute's lifecycle, oldest first: the attestation that opened the dispute window, the dispute, the ruling, and the settlement or refund that followed. `{id}` is the voucher id, because a voucher is disputed at most once. `status` is `Open` until the dispute is ruled on, then `Resolved`; `outcome` is `Funder` when the funder was refunded, otherwise `Provider`. These fields come from the voucher, so they are still reported when old events have been pruned and `events` is short or empty.",
+      "example": {
+        "disputeId": "5",
+        "status": "Resolved",
+        "reason": 2,
+        "outcome": "Provider",
+        "resolvedAt": "2026-10-14T16:00:00.000Z",
+        "resolvedBy": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "total": 3,
+        "events": [
+          {
+            "id": "ce-5",
+            "contract": "voucher",
+            "name": "voucher_attested",
+            "ledger": 40,
+            "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+            "closedAt": "2026-10-14T06:00:00.000Z",
+            "data": {
+              "voucher_id": "5",
+              "attester": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            }
+          },
+          {
+            "id": "ce-6",
+            "contract": "voucher",
+            "name": "voucher_disputed",
+            "ledger": 42,
+            "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+            "closedAt": "2026-10-14T11:00:00.000Z",
+            "data": {
+              "voucher_id": "5",
+              "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+              "reason_code": 2
+            }
+          },
+          {
+            "id": "ce-7",
+            "contract": "voucher",
+            "name": "dispute_resolved",
+            "ledger": 44,
+            "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+            "closedAt": "2026-10-14T16:00:00.000Z",
+            "data": {
+              "voucher_id": "5",
+              "admin": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "refunded_funder": false
+            }
+          }
+        ]
+      }
+    },
+    "errors": {
+      "404": {
+        "description": "`error: dispute_not_found`, for an unknown voucher and for one that was never disputed.",
+        "example": {
+          "error": "dispute_not_found",
+          "message": "Dispute not found"
+        }
+      },
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 120
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 0
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          }
+        }
+      },
+      "503": {
+        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "example": {
+          "error": "database_unavailable",
+          "message": "Database is unavailable, retry in 5 seconds"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds to wait before retrying.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 5
+          }
+        }
+      }
+    }
+  },
   "GET /transactions/{hash}/events": {
     "ok": {
       "description": "Every contract event that shares this transaction hash, in ledger order.",
@@ -3660,10 +3844,24 @@
     },
     "errors": {
       "400": {
-        "description": "`error: invalid_query` \u2014 the hash is not 64 hexadecimal characters.",
+        "description": "`error: bad_request` \u2014 the hash is not 64 hexadecimal characters. Fastify validates it from the route schema, so `details` holds its issue objects.",
         "example": {
-          "error": "invalid_query",
-          "message": "Invalid transaction hash"
+          "error": "bad_request",
+          "message": "params/hash Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+          "instance": "/v1/transactions/not-a-hash/events",
+          "details": [
+            {
+              "keyword": "invalid_format",
+              "instancePath": "/hash",
+              "schemaPath": "#/hash/invalid_format",
+              "message": "Invalid string: must match pattern /^[0-9a-fA-F]{64}$/",
+              "params": {
+                "origin": "string",
+                "format": "regex",
+                "pattern": "/^[0-9a-fA-F]{64}$/"
+              }
+            }
+          ]
         }
       },
       "429": {
@@ -3705,6 +3903,90 @@
       },
       "503": {
         "description": "The read model could not be reached \u2014 Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "example": {
+          "error": "database_unavailable",
+          "message": "Database is unavailable, retry in 5 seconds"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds to wait before retrying.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 5
+          }
+        }
+      }
+    }
+  },
+  "GET /vouchers/{id}/qr": {
+    "ok": {
+      "description": "A QR code encoding the voucher claim URL (`CLAIM_URL_BASE/<url-encoded id>`). SVG by default; `?format=png` returns a 512 px PNG. The QR carries only the public voucher id and claim-page URL, never a beneficiary reference.",
+      "mediaType": "image/svg+xml",
+      "example": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 33 33\" shape-rendering=\"crispEdges\"><path fill=\"#ffffff\" d=\"M0 0h33v33H0z\"/><path stroke=\"#000000\" d=\"M2 2.5h7m4 0h3m1 0h1m2 0h3m1 0h7M2 3.5h1m5 0h1m5 0h4m1 0h2m1 0h1m1 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h3m1 0h2m1 0h1m3 0h2m1 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h1m1 0h1m3 0h2m1 0h1m1 0h1m2 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h2m2 0h1m2 0h5m2 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h5m2 0h1m6 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h1m2 0h2m1 0h2m2 0h1M2 10.5h1m1 0h5m4 0h1m3 0h1m1 0h1m2 0h1m1 0h5M5 11.5h1m4 0h1m4 0h3m2 0h2m1 0h4m3 0h1M2 12.5h1m1 0h3m1 0h3m1 0h1m1 0h4m2 0h1m2 0h2m1 0h1M6 13.5h2m1 0h2m4 0h1m1 0h1m5 0h1m1 0h1m3 0h1M3 14.5h4m1 0h2m3 0h1m2 0h2m1 0h1m2 0h1m4 0h2M2 15.5h1m10 0h2m2 0h1m1 0h3m1 0h4m1 0h1m1 0h1M3 16.5h1m2 0h1m1 0h2m1 0h1m1 0h1m3 0h1m2 0h1m3 0h3m1 0h1M2 17.5h1m7 0h1m3 0h1m1 0h2m6 0h1m1 0h1m2 0h1M5 18.5h2m1 0h1m1 0h2m1 0h2m2 0h1m1 0h1m2 0h1m5 0h1M2 19.5h1m8 0h2m2 0h3m1 0h3m2 0h5m1 0h1M2 20.5h1m1 0h1m1 0h3m2 0h2m2 0h3m4 0h2m1 0h1m1 0h2M2 21.5h1m2 0h2m6 0h3m1 0h1m3 0h1m2 0h1m1 0h1m2 0h1M2 22.5h1m2 0h1m2 0h1m1 0h1m1 0h3m1 0h2m1 0h2m1 0h5m1 0h3M10 23.5h1m1 0h1m4 0h1m1 0h4m3 0h5M2 24.5h7m5 0h1m2 0h1m1 0h1m1 0h2m1 0h1m1 0h3M2 25.5h1m5 0h1m1 0h1m1 0h3m1 0h1m1 0h1m3 0h1m3 0h2m1 0h1M2 26.5h1m1 0h3m1 0h1m1 0h1m2 0h2m5 0h1m1 0h5m1 0h1m1 0h1M2 27.5h1m1 0h3m1 0h1m1 0h2m1 0h1m2 0h2m4 0h1m4 0h2M2 28.5h1m1 0h3m1 0h1m1 0h1m2 0h2m1 0h1m1 0h1m1 0h1m1 0h1m1 0h3m2 0h1M2 29.5h1m5 0h1m3 0h2m2 0h1m1 0h1m1 0h3m2 0h1m1 0h1m1 0h1M2 30.5h7m1 0h1m1 0h1m1 0h1m1 0h5m2 0h1m1 0h1m2 0h1\"/></svg>\n"
+    },
+    "errors": {
+      "400": {
+        "description": "`error: invalid_query` when `format` is not `svg` or `png`.",
+        "example": {
+          "error": "invalid_query",
+          "message": "Invalid query parameters",
+          "details": [
+            {
+              "code": "invalid_value",
+              "values": ["svg", "png"],
+              "path": ["format"],
+              "message": "Invalid option: expected one of \"svg\"|\"png\""
+            }
+          ]
+        }
+      },
+      "404": {
+        "description": "`error: voucher_not_found` for an id the chain never minted.",
+        "example": {
+          "error": "voucher_not_found",
+          "message": "Voucher not found"
+        }
+      },
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 120
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 0
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          }
+        }
+      },
+      "503": {
+        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
         "example": {
           "error": "database_unavailable",
           "message": "Database is unavailable, retry in 5 seconds"

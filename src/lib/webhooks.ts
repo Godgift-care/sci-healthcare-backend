@@ -21,7 +21,7 @@ import {
   webhookDeliveryDuration,
 } from './metrics.js';
 import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
-import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
+import { isTracingEnabled, traceContextHeaders, withSpan } from '../tracing.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
 
 export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
@@ -507,6 +507,7 @@ export type WebhookDispatcherOptions = {
   baseBackoffMs?: number;
   maxBackoffMs?: number;
   batchSize?: number;
+  concurrency?: number;
   now?: () => Date;
   /** Allow loopback/private destinations; defaults to WEBHOOK_ALLOW_PRIVATE. */
   allowPrivate?: boolean;
@@ -542,6 +543,7 @@ export class WebhookDispatcher {
   private readonly baseBackoffMs: number;
   private readonly maxBackoffMs: number;
   private readonly batchSize: number;
+  private readonly concurrency: number;
   private readonly now: () => Date;
   private readonly allowPrivate: boolean;
   private readonly resolveHost: ResolveHost | undefined;
@@ -577,7 +579,8 @@ export class WebhookDispatcher {
     this.maxAttempts = opts.maxAttempts ?? WEBHOOK_MAX_ATTEMPTS;
     this.baseBackoffMs = opts.baseBackoffMs ?? WEBHOOK_BASE_BACKOFF_MS;
     this.maxBackoffMs = opts.maxBackoffMs ?? WEBHOOK_MAX_BACKOFF_MS;
-    this.batchSize = opts.batchSize ?? 50;
+    this.batchSize = opts.batchSize ?? env.WEBHOOK_DELIVERY_BATCH_SIZE;
+    this.concurrency = opts.concurrency ?? env.WEBHOOK_DELIVERY_CONCURRENCY;
     this.now = opts.now ?? (() => new Date());
     this.allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
     this.resolveHost = opts.resolveHost;
@@ -677,11 +680,22 @@ export class WebhookDispatcher {
       });
 
       let delivered = 0;
-      for (const row of due) {
-        // Half-open admits exactly one probe; the rest of this endpoint's
-        // rows stay held until that probe reports back.
-        if (!this.circuit.admit(row.url)) continue;
-        if (await this.attempt(row)) delivered += 1;
+      // The workers share one iterator, so each row is taken exactly once.
+      const queue = due.values();
+      const worker = async (): Promise<void> => {
+        for (const row of queue) {
+          // Half-open admits exactly one probe; the rest of this endpoint's
+          // rows stay held until that probe reports back.
+          if (!this.circuit.admit(row.url)) continue;
+          if (await this.attempt(row)) delivered += 1;
+        }
+      };
+      // Settled, not all: `delivering` must stay set until every worker stops.
+      const results = await Promise.allSettled(
+        Array.from({ length: Math.min(this.concurrency, due.length) }, worker),
+      );
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason;
       }
       return delivered;
     } finally {
@@ -695,9 +709,9 @@ export class WebhookDispatcher {
    * The span carries the event, attempt and endpoint without its query
    * string, and never the payload: a voucher event is not patient data, but
    * the rule about not copying stored bodies into telemetry is easier to keep
-   * than to re-argue per field. A W3C `traceparent` is sent only when the span
-   * has a real context, so a receiver can join the delivery to the request or
-   * indexer cycle that caused it.
+   * than to re-argue per field. W3C `traceparent` (and `tracestate` when one
+   * is present) is sent only when the span has a real context, so a receiver
+   * can join the delivery to the request or indexer cycle that caused it.
    */
   private async post(row: OutboxRow, attempts: number): Promise<Response> {
     const headers: Record<string, string> = {
@@ -719,8 +733,7 @@ export class WebhookDispatcher {
       span.setAttribute('webhook.event', row.event);
       span.setAttribute('webhook.endpoint', endpointLabel(row.url));
       span.setAttribute('webhook.attempt', attempts);
-      const traceparent = traceparentHeader(span);
-      if (traceparent !== undefined) headers.traceparent = traceparent;
+      Object.assign(headers, traceContextHeaders(span));
       return send();
     });
   }

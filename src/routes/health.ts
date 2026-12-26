@@ -1,15 +1,17 @@
-import type { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
 import { env, WEBHOOKS_ENABLED } from '../env.js';
 import { clearLedgerMemos, lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { aggregateDailySeries, utcDateString } from '../lib/daily-stats.js';
 import { ApiError } from '../lib/errors.js';
-import { isPostgres } from '../lib/database.js';
 import { webhookBacklog, webhookCircuitSnapshot } from '../lib/webhooks.js';
 import { APP_VERSION, deployedCommit, STARTED_AT } from '../lib/version.js';
+import * as operationsRepository from '../repositories/operations.js';
+import * as providerRepository from '../repositories/providers.js';
+import * as receiptRepository from '../repositories/receipts.js';
+import * as statsRepository from '../repositories/stats.js';
+import * as voucherRepository from '../repositories/vouchers.js';
 import { server } from '../stellar/client.js';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -34,9 +36,6 @@ const funnelQuery = z.object({
 
 /** The precision `GET /stats/disputes` uses for its rate string. */
 const DISPUTE_RATE_PRECISION = 4;
-
-/** A status that can only have been reached after attestation. */
-const ATTESTED_STATUSES = ['Attested', 'Settled', 'Disputed'] as const;
 
 const disputeResponse = z.object({
   count: z.number().int().nonnegative().describe('Vouchers that were ever disputed.'),
@@ -110,62 +109,6 @@ function elapsedHours(from: Date, to: Date): number | null {
   return hours >= 0 ? hours : null;
 }
 
-/** Settled-voucher totals for `GET /stats` (issue #60). */
-type SettledTotals = {
-  settledVouchers: number;
-  settledValue: string;
-  feesCollected: string;
-};
-
-/**
- * Count and summed base units of settled vouchers, in exact i128 strings.
- *
- * On Postgres the sums are computed **in SQL** (#60): `SUM(x::numeric)` is
- * arbitrary-precision, so it is exact for every amount the chain can
- * produce, and the route stops fetching every settled voucher just to add
- * them up in JavaScript — the scaling problem the issue names. The columns
- * are `NUMERIC(39,0)` since migration
- * `20261119000001_amount_numeric_to_decimal` (#273); the `::numeric` cast is
- * a no-op there and keeps the query valid on a not-yet-migrated `text` column.
- *
- * On SQLite the BigInt pass stays: SQLite's arithmetic caps integers at
- * 2^63-1 and promotes larger sums to float64, so a SQL sum there would be
- * inexact for exactly the values these columns exist to hold ("i128 as
- * strings, never numbers"). Dropping this branch is the maintainers' call
- * once dev/test run on Postgres (issue #14); see
- * `docs/amount-numeric-migration-plan.md`.
- */
-async function settledTotals(): Promise<SettledTotals> {
-  if (isPostgres) {
-    const [row] = await prisma.$queryRaw<SettledTotals[]>`
-      SELECT
-        COUNT(*)::int AS "settledVouchers",
-        COALESCE(SUM("amount"::numeric), 0)::text AS "settledValue",
-        COALESCE(SUM("settledFee"::numeric), 0)::text AS "feesCollected"
-      FROM "Voucher"
-      WHERE "status" = 'Settled'`;
-    // An aggregate SELECT without GROUP BY returns exactly one row. If the
-    // driver ever says otherwise, that is a bug in this query or the
-    // connection; fail loud rather than serve a fabricated zero.
-    if (!row) throw new Error('settledTotals: Postgres aggregate returned no row');
-    return row;
-  }
-
-  const settled = await prisma.voucher.findMany({
-    where: { status: 'Settled' },
-    select: { amount: true, settledFee: true },
-  });
-  return {
-    settledVouchers: settled.length,
-    settledValue: settled.reduce((acc, v) => acc + BigInt(v.amount), 0n).toString(),
-    // #52: what the protocol has earned, in the same exact i128 base-unit
-    // string as every other amount. Summed with BigInt because settled fees
-    // can exceed Number.MAX_SAFE_INTEGER; a settled voucher from before the
-    // fee column existed carries no fee and contributes nothing.
-    feesCollected: settled.reduce((acc, v) => acc + BigInt(v.settledFee ?? '0'), 0n).toString(),
-  };
-}
-
 type StatsResponse = {
   providers: number;
   activeProviders: number;
@@ -178,6 +121,41 @@ type StatsResponse = {
   faucetWallets: number;
 };
 
+type AggregateStatsResponse = {
+  totalVouchers: number;
+  totalValue: string;
+  activeProviders: number;
+  settlementRate: string;
+};
+
+const aggregateStatsResponse = z.object({
+  totalVouchers: z.number().int().nonnegative(),
+  totalValue: z
+    .string()
+    .describe('Sum of every voucher amount, as an exact base-unit i128 decimal string.'),
+  activeProviders: z.number().int().nonnegative(),
+  settlementRate: z
+    .string()
+    .describe('Settled vouchers divided by total vouchers, fixed to four decimal places.'),
+});
+
+/** System-wide programme KPIs for the dashboard aggregate endpoint (#456). */
+async function aggregateStats(): Promise<AggregateStatsResponse> {
+  const [totalVouchers, totalValue, activeProviders, settledVouchers] = await Promise.all([
+    voucherRepository.countVouchers(),
+    statsRepository.totalVoucherValue(),
+    providerRepository.countProviders({ status: 'Active' }),
+    voucherRepository.countVouchers({ status: ['Settled'] }),
+  ]);
+
+  return {
+    totalVouchers,
+    totalValue,
+    activeProviders,
+    settlementRate: fixedRate(settledVouchers, totalVouchers),
+  };
+}
+
 /**
  * The computed answers for the aggregate routes, each tagged with the ledger
  * it was computed from (#320).
@@ -188,6 +166,7 @@ type StatsResponse = {
  * nothing in the read model can change without the indexer advancing it.
  */
 const statsMemo = ledgerMemo<StatsResponse>();
+const aggregateMemo = ledgerMemo<AggregateStatsResponse>();
 const funnelMemo = ledgerMemo<Awaited<ReturnType<typeof funnelStats>>>();
 
 /**
@@ -212,45 +191,16 @@ export function resetStatsCache(): void {
  * it but whose status is past attestation still counts.
  */
 async function disputeStats() {
-  const disputed: Prisma.VoucherWhereInput = {
-    OR: [{ status: 'Disputed' }, { disputeReason: { not: null } }],
-  };
-  const attested: Prisma.VoucherWhereInput = {
-    OR: [{ attestedAt: { not: null } }, { status: { in: [...ATTESTED_STATUSES] } }],
-  };
-
-  const [count, attestedVouchers, reasons, outcomes, resolved] = await Promise.all([
-    prisma.voucher.count({ where: disputed }),
-    prisma.voucher.count({ where: attested }),
-    prisma.voucher.groupBy({
-      by: ['disputeReason'],
-      where: { disputeReason: { not: null } },
-      _count: { _all: true },
-    }),
-    prisma.voucher.groupBy({
-      by: ['disputeOutcome'],
-      where: { disputeOutcome: { not: null } },
-      _count: { _all: true },
-    }),
-    prisma.voucher.findMany({
-      where: { disputeResolvedAt: { not: null } },
-      select: { createdAt: true, attestedAt: true, disputeResolvedAt: true },
-    }),
+  const [count, attestedVouchers, byReason, outcomes, resolved] = await Promise.all([
+    statsRepository.countDisputedVouchers(),
+    statsRepository.countAttestedVouchers(),
+    statsRepository.countDisputesByReason(),
+    statsRepository.countDisputesByOutcome(),
+    statsRepository.listDisputeResolutionTimes(),
   ]);
 
-  const byReason: Record<string, number> = {};
-  for (const row of reasons) {
-    if (row.disputeReason === null) continue;
-    byReason[String(row.disputeReason)] = row._count._all;
-  }
-
-  const byOutcome: Record<string, number> = { Funder: 0, Provider: 0 };
-  let resolvedCount = 0;
-  for (const row of outcomes) {
-    if (row.disputeOutcome === null) continue;
-    byOutcome[row.disputeOutcome] = row._count._all;
-    resolvedCount += row._count._all;
-  }
+  const byOutcome: Record<string, number> = { Funder: 0, Provider: 0, ...outcomes };
+  const resolvedCount = Object.values(outcomes).reduce((acc, n) => acc + n, 0);
   // A disputed voucher with no resolution yet is neither outcome; show it so
   // Funder + Provider is not silently less than `count`.
   byOutcome.Unresolved = Math.max(0, count - resolvedCount);
@@ -283,25 +233,12 @@ async function disputeStats() {
 async function funnelStats(country?: string, clinic?: string) {
   const providerAddresses =
     country !== undefined || clinic !== undefined
-      ? (
-          await prisma.provider.findMany({
-            where: { ...(country ? { country } : {}), ...(clinic ? { address: clinic } : {}) },
-            select: { address: true },
-          })
-        ).map((provider) => provider.address)
+      ? await providerRepository.listProviderAddresses({ country, address: clinic })
       : undefined;
-  const providerFilter =
-    providerAddresses === undefined ? {} : { providerAddress: { in: providerAddresses } };
 
   const [vouchers, receipts] = await Promise.all([
-    prisma.voucher.findMany({
-      where: providerFilter,
-      select: { id: true, createdAt: true, claimedAt: true, attestedAt: true },
-    }),
-    prisma.receipt.findMany({
-      where: providerAddresses === undefined ? {} : { providerAddress: { in: providerAddresses } },
-      select: { voucherId: true, settledAt: true },
-    }),
+    statsRepository.listVoucherStageTimes(providerAddresses),
+    receiptRepository.listSettlementTimes(providerAddresses),
   ]);
 
   const byVoucherId = new Map(vouchers.map((voucher) => [voucher.id, voucher]));
@@ -463,11 +400,11 @@ export function healthRoutes(app: FastifyInstance): void {
       let healthy = true;
 
       try {
-        await prisma.$queryRaw`SELECT 1`;
+        await operationsRepository.pingDatabase();
         checks.database = 'ok';
         // A failed event is missing data in the read model, so it is a
         // degradation until someone retries or investigates it.
-        const failedEvents = await prisma.failedEvent.count({ where: { resolvedAt: null } });
+        const failedEvents = await operationsRepository.countUnresolvedFailedEvents();
         checks.failedEvents = failedEvents;
         if (failedEvents > 0) healthy = false;
 
@@ -475,7 +412,7 @@ export function healthRoutes(app: FastifyInstance): void {
         // unlike a failed event, which is a write the indexer knows it lost,
         // a stale mismatch row says nothing about whether this instance can
         // serve traffic, and 503 would pull a working API out of rotation.
-        const reconcileMismatches = await prisma.reconcileMismatch.count();
+        const reconcileMismatches = await operationsRepository.countReconcileMismatches();
         checks.reconcileMismatches = reconcileMismatches;
         checks.reconcile = reconcileMismatches > 0 ? 'drift' : 'ok';
 
@@ -507,7 +444,7 @@ export function healthRoutes(app: FastifyInstance): void {
       try {
         const [latest, state] = await Promise.all([
           server.getLatestLedger(),
-          prisma.indexerState.findUnique({ where: { id: 1 } }),
+          operationsRepository.findIndexerState(),
         ]);
         const lag = state ? latest.sequence - state.lastLedger : null;
         checks.rpc = 'ok';
@@ -577,7 +514,7 @@ export function healthRoutes(app: FastifyInstance): void {
     },
     async () => {
       const [state, latest] = await Promise.all([
-        prisma.indexerState.findUnique({ where: { id: 1 } }),
+        operationsRepository.findIndexerState(),
         server.getLatestLedger(),
       ]);
       const lastLedger = state?.lastLedger ?? 0;
@@ -598,39 +535,33 @@ export function healthRoutes(app: FastifyInstance): void {
     {
       schema: { tags: ['health'], summary: 'Aggregate dashboard counters' },
     },
+    async () => currentStats(await lastIndexedLedger()),
+  );
+
+  /**
+   * System-wide KPIs for programme dashboards (#456): total vouchers, total
+   * voucher value, active providers and the settlement rate. The response is
+   * cached until the cursor moves, like the other aggregate routes.
+   */
+  app.get(
+    '/stats/aggregate',
+    {
+      schema: {
+        tags: ['health'],
+        summary: 'System-wide programme KPI aggregate',
+        description:
+          'Returns total vouchers, total voucher value in base units, active providers ' +
+          'and settlement rate (settled vouchers divided by total vouchers, four decimals).',
+        response: { 200: aggregateStatsResponse },
+      },
+    },
     async () => {
       const currentLedger = await lastIndexedLedger();
-      const cached = statsMemo.peek('', currentLedger);
+      const cached = aggregateMemo.peek('', currentLedger);
       if (cached !== undefined) return cached;
 
-      const [providers, activeProviders, vouchers, totals, receipts, faucetDrips, faucetWallets] =
-        await Promise.all([
-          prisma.provider.count(),
-          prisma.provider.count({ where: { status: 'Active' } }),
-          prisma.voucher.count(),
-          settledTotals(),
-          prisma.receipt.count(),
-          prisma.faucetDrip.count(),
-          // Distinct wallets, which is the figure worth reporting: one person
-          // pressing the faucet button four times is not four people.
-          prisma.faucetDrip.groupBy({ by: ['wallet'] }),
-        ]);
-
-      const result: StatsResponse = {
-        providers,
-        activeProviders,
-        vouchers,
-        settledVouchers: totals.settledVouchers,
-        settledValue: totals.settledValue,
-        feesCollected: totals.feesCollected,
-        receipts,
-        // Both are 0 when no FAUCET_CONTRACT_ID is configured, because no
-        // drip event ever reaches the indexer.
-        faucetDrips,
-        faucetWallets: faucetWallets.length,
-      };
-
-      statsMemo.remember('', currentLedger, result);
+      const result = await aggregateStats();
+      aggregateMemo.remember('', currentLedger, result);
       return result;
     },
   );
@@ -702,32 +633,111 @@ export function healthRoutes(app: FastifyInstance): void {
     }
     const { days, granularity, fill } = parsed.data;
 
-    // Anchor the window to UTC midnight so a day boundary is a day boundary
-    // regardless of the server's timezone. `to` is exclusive for the query.
-    const now = new Date();
-    const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-    const fromMs = todayUtcMs - (days - 1) * MS_PER_DAY;
+    return dailySeries(days, granularity, fill);
+  });
 
-    const fromDateStr = utcDateString(new Date(fromMs));
-    const toDateStr = utcDateString(new Date(todayUtcMs));
+  summaryRoute(app);
+}
 
-    const stats = await prisma.dailyStat.findMany({
-      where: {
-        date: {
-          gte: fromDateStr,
-          lte: toDateStr,
-        },
-      },
-      orderBy: { date: 'asc' },
-    });
+/** The `GET /stats` counters, memoized per ledger (#320). */
+async function currentStats(currentLedger: number | null): Promise<StatsResponse> {
+  const cached = statsMemo.peek('', currentLedger);
+  if (cached !== undefined) return cached;
 
-    return {
-      days,
-      granularity,
-      fill,
-      from: new Date(fromMs).toISOString(),
-      to: new Date(todayUtcMs).toISOString(),
-      series: aggregateDailySeries(stats, fromDateStr, toDateStr, granularity, fill),
-    };
+  const [providers, activeProviders, vouchers, totals, receipts, faucetDrips, faucetWallets] =
+    await Promise.all([
+      providerRepository.countProviders(),
+      providerRepository.countProviders({ status: 'Active' }),
+      voucherRepository.countVouchers(),
+      statsRepository.settledTotals(),
+      receiptRepository.countReceipts(),
+      statsRepository.countFaucetDrips(),
+      // Distinct wallets, which is the figure worth reporting: one person
+      // pressing the faucet button four times is not four people.
+      statsRepository.countFaucetWallets(),
+    ]);
+
+  const result: StatsResponse = {
+    providers,
+    activeProviders,
+    vouchers,
+    settledVouchers: totals.settledVouchers,
+    settledValue: totals.settledValue,
+    feesCollected: totals.feesCollected,
+    receipts,
+    // Both are 0 when no FAUCET_CONTRACT_ID is configured, because no
+    // drip event ever reaches the indexer.
+    faucetDrips,
+    faucetWallets,
+  };
+
+  statsMemo.remember('', currentLedger, result);
+  return result;
+}
+
+/** The `GET /stats/daily` body for a window ending today. */
+async function dailySeries(days: number, granularity: 'day' | 'week' | 'month', fill: boolean) {
+  // Anchor the window to UTC midnight so a day boundary is a day boundary
+  // regardless of the server's timezone. `to` is exclusive for the query.
+  const now = new Date();
+  const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const fromMs = todayUtcMs - (days - 1) * MS_PER_DAY;
+
+  const fromDateStr = utcDateString(new Date(fromMs));
+  const toDateStr = utcDateString(new Date(todayUtcMs));
+
+  const stats = await statsRepository.listDailyStats(fromDateStr, toDateStr);
+
+  return {
+    days,
+    granularity,
+    fill,
+    from: new Date(fromMs).toISOString(),
+    to: new Date(todayUtcMs).toISOString(),
+    series: aggregateDailySeries(stats, fromDateStr, toDateStr, granularity, fill),
+  };
+}
+
+/** How far back the summary's `recentActivity` reaches. */
+const SUMMARY_DAYS = 7;
+
+async function summaryAggregates(ledger: number | null) {
+  const [totals, recentActivity, statuses] = await Promise.all([
+    currentStats(ledger),
+    dailySeries(SUMMARY_DAYS, 'day', true),
+    voucherRepository.countVouchersByStatus(),
+  ]);
+  return {
+    totals,
+    recentActivity,
+    vouchersByStatus: Object.fromEntries(statuses.map((s) => [s.status, s.count])),
+  };
+}
+
+const summaryMemo = ledgerMemo<Awaited<ReturnType<typeof summaryAggregates>>>();
+
+/** Read on every request: the chain moves even while the cursor does not. */
+async function indexerLag(ledger: number | null) {
+  try {
+    const latestLedger = (await server.getLatestLedger()).sequence;
+    return { latestLedger, lagLedgers: ledger === null ? null : latestLedger - ledger };
+  } catch {
+    return { latestLedger: null, lagLedgers: null };
+  }
+}
+
+/** The headline numbers for a lightweight dashboard in one request (#419). */
+function summaryRoute(app: FastifyInstance): void {
+  // Hidden from the OpenAPI document; described in docs/api-reference.md.
+  app.get('/summary', { schema: { hide: true } }, async () => {
+    const ledger = await lastIndexedLedger();
+    // Keyed by day as well, so the activity window rolls over at midnight UTC.
+    const key = utcDateString(new Date());
+    let aggregates = summaryMemo.peek(key, ledger);
+    if (aggregates === undefined) {
+      aggregates = await summaryAggregates(ledger);
+      summaryMemo.remember(key, ledger, aggregates);
+    }
+    return { ledger, ...(await indexerLag(ledger)), ...aggregates };
   });
 }

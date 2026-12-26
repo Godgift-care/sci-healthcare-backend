@@ -1,15 +1,14 @@
 import { Readable } from 'node:stream';
 
-import type { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 
-import { prisma } from '../../db.js';
 import { fromBaseUnits } from '../../lib/amounts.js';
 import { csvRow } from '../../lib/csv.js';
 import { ApiError } from '../../lib/errors.js';
 import { isRefundable, isSettleable, refundableAt } from '../../lib/lifecycle.js';
 import { serviceKey, serviceLabels } from '../../lib/services.js';
-import { idOrder } from './query.js';
+import * as voucherRepository from '../../repositories/vouchers.js';
+import type { VoucherFilter } from '../../repositories/vouchers.js';
 import { csvQuery } from './schema.js';
 
 /** Columns exported as CSV. Deliberately no beneficiary reference. */
@@ -65,20 +64,14 @@ export function registerVoucherCsv(app: FastifyInstance): void {
       );
     }
 
-    const where: Prisma.VoucherWhereInput = {
-      ...(funder ? { funder } : {}),
-      ...(provider ? { providerAddress: provider } : {}),
-      ...(beneficiaryRef ? { beneficiaryRef } : {}),
-      ...(serviceCode !== undefined ? { serviceCode } : {}),
-      ...(status ? { status: { in: status } } : {}),
-    };
+    const filter: VoucherFilter = { funder, provider, beneficiaryRef, serviceCode, status };
 
     reply
       .header('content-type', 'text/csv; charset=utf-8')
       .header('content-disposition', 'attachment; filename="vouchers.csv"')
       .header('cache-control', 'no-store');
 
-    return reply.send(Readable.from(voucherCsv(where), { objectMode: false }));
+    return reply.send(Readable.from(voucherCsv(filter), { objectMode: false }));
   });
 }
 
@@ -86,20 +79,12 @@ export function registerVoucherCsv(app: FastifyInstance): void {
  * Yields the CSV one line at a time. Rows are paged by voucher id, which is
  * unique and ordered, so a batch boundary can never skip or duplicate a row.
  */
-async function* voucherCsv(where: Prisma.VoucherWhereInput): AsyncGenerator<string> {
+async function* voucherCsv(filter: VoucherFilter): AsyncGenerator<string> {
   yield `${csvRow(CSV_COLUMNS)}\r\n`;
 
   let cursor: string | undefined;
   for (;;) {
-    const batch = await prisma.voucher.findMany({
-      where,
-      include: { provider: true },
-      // Numeric id order (#61), with the string id as the final tie-break so
-      // the batch boundary below always lands on a deterministic total order.
-      orderBy: idOrder('asc'),
-      take: CSV_BATCH_SIZE,
-      ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
-    });
+    const batch = await voucherRepository.listVoucherBatch(filter, CSV_BATCH_SIZE, cursor);
     if (batch.length === 0) return;
 
     const labels = await serviceLabels(batch);

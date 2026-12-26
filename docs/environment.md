@@ -11,6 +11,7 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `HOST` | No | `0.0.0.0` | `0.0.0.0` | Address the API binds to |
 | `LOG_LEVEL` | No | `info` | `info` | pino log level: `fatal`, `error`, `warn`, `info`, `debug` or `trace` |
 | `CORS_ORIGIN` | No | `http://localhost:3000` | `https://sci-healthcare.vercel.app` | Comma-separated origins allowed to call the API |
+| `CLAIM_URL_BASE` | No | `http://localhost:3000/vouchers` | `https://sci-healthcare.vercel.app/vouchers` | Public frontend base URL for the voucher claim page; `GET /vouchers/:id/qr` encodes `<CLAIM_URL_BASE>/<url-encoded voucher id>` |
 | `API_KEY_HASHES` | No |  | `clinic-a:<sha256>,clinic-a:<sha256>` | Comma-separated `integrator-name:sha256hex` pairs for optional rate-limit keys; at most two hashes per integrator |
 | `RATE_LIMIT_KEYED_MAX` | No | `1200` | `1200` | Requests per minute allowed to each recognized API key |
 | `MAINTENANCE_MODE` | No | `false` | `true` | When `true`, every data route answers 503 with `Retry-After`; `/health` stays 200 (used during database restore) |
@@ -26,7 +27,11 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | A database query slower than this many milliseconds is logged as slow |
 | `IPFS_GATEWAY_URL` | No | `https://ipfs.io/ipfs` | `https://gateway.pinata.cloud/ipfs` | Base URL of the gateway used to resolve `ipfs://<cid>` provider metadata pointers. The CID and path are appended to it; only http(s) gateways are accepted |
 | `PROVIDER_METADATA_TTL_MS` | No | `86400000` | `86400000` | How long a cached provider metadata document is trusted before the refresh pass re-requests it. The request is conditional on the stored ETag, so an unchanged document costs one `304` |
-| `EVENT_RETENTION_DAYS` | No | `0` | `365` | Prune `ContractEvent` log rows older than this many days, in batches, for vouchers in a final status (`Settled`, `Refunded`) and for events that belong to no voucher. History of open vouchers is never pruned. `0` (default) keeps the log forever |
+| `EVENT_RETENTION_DAYS` | No | `0` | `365` | Archive `ContractEvent` rows older than this many days into `ContractEventArchive` and remove them from the hot log, in batches, for vouchers in a final status (`Settled`, `Refunded`) and for events that belong to no voucher. Each batch copies and deletes in one transaction, so no event is lost; repeat runs are idempotent. History of open vouchers is never archived. Integer `0`–`365`; `0` (default) keeps the full hot log forever |
+| `OPERATOR_API_KEY_HASHES` | No | `` | `ops:<sha256hex>` | Comma-separated `name:sha256hex` keys that may read `/v1/failures`. Blank refuses every request. Separate from `API_KEY_HASHES`, which only raises rate limits |
+| `WEBHOOK_DELIVERY_CONCURRENCY` | No | `1` | `4` | Webhook posts in flight at once, 1 to 16. Higher drains a backlog faster but sends more load to receivers and does not keep delivery order |
+| `WEBHOOK_DELIVERY_BATCH_SIZE` | No | `50` | `100` | Due deliveries taken per pass, 1 to 500. Larger drains faster and holds more rows in memory |
+| `EVENT_PRUNE_BATCH_SIZE` | No | `500` | `1000` | Rows deleted per round trip when pruning events, 1 to 5000. Larger finishes sooner and locks more rows at once |
 | `STELLAR_NETWORK` | No | `testnet` | `testnet` | Stellar network: `testnet`, `public` or `futurenet` |
 | `SOROBAN_RPC_URL` | No | — | `https://soroban-testnet.stellar.org` | Soroban RPC endpoint (used when `SOROBAN_RPC_URLS` is unset) |
 | `SOROBAN_RPC_URLS` | No | — | `https://rpc-a.example,https://rpc-b.example` | Comma-separated endpoints, tried in order on repeated failure |
@@ -41,6 +46,7 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `DEPLOYMENTS` | No | — | `[{"type":"registry","contractId":"C...","fromLedger":123}]` | Optional JSON array of previous contract deployments for redeployment support |
 | `INDEXER_START_LEDGER` | No | `0` | `4465529` | Ledger to index from; `0` means start at the current tip and skip prior history |
 | `INDEXER_POLL_MS` | No | `5000` | `5000` | Milliseconds between indexer polls once caught up |
+| `INDEXER_HEALTH_INTERVAL_MS` | No | `60000` | `60000` | Milliseconds between structured indexer health log entries (processed rate, queue depth and error count); the first completed cycle always emits one |
 | `INDEXER_PAGE_SIZE` | No | `200` | `200` | Maximum contract events requested per RPC page; valid range is 1–1000 |
 | `RECONCILE_INTERVAL_MS` | No | — | `3600000` | Optional interval in milliseconds for lease-holder reconciliation passes; unset disables automatic reconciliation, and each pass checks at most 100 non-terminal vouchers plus 25 terminal samples |
 | `INDEXER_BACKOFF_MAX_MS` | No | `60000` | `60000` | Ceiling for the backoff applied after RPC failures |

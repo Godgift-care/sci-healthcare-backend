@@ -123,7 +123,7 @@ describe('405 for a known path with an unsupported method', () => {
     const res = await call('POST', '/vouchers');
     expect(res.status).toBe(405);
     expect(res.allow).toBe('GET, HEAD');
-    expect(res.body).toEqual({
+    expect(res.body).toMatchObject({
       error: 'method_not_allowed',
       message: `Method POST not allowed for /vouchers; allowed: ${res.allow}`,
     });
@@ -161,7 +161,7 @@ describe('405 for a known path with an unsupported method', () => {
   it('still answers 404 for a path that does not exist', async () => {
     const res = await call('POST', '/does-not-exist');
     expect(res.status).toBe(404);
-    expect(res.body).toEqual({
+    expect(res.body).toMatchObject({
       error: 'route_not_found',
       message: 'Route POST /does-not-exist not found',
     });

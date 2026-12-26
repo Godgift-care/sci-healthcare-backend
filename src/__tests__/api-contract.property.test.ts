@@ -29,7 +29,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
+  // The properties create vouchers 1 to 16, so a row another file left behind
+  // under one of those ids would collide, depending on the order files run in.
+  await prisma.receipt.deleteMany();
+  await prisma.voucher.deleteMany();
   await prisma.provider.upsert({
     where: { address: PROPERTY_PROVIDER },
     create: {

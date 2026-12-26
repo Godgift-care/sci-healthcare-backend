@@ -47,7 +47,8 @@ describe('@sci-healthcare/client package metadata (#229)', () => {
   });
 
   it('builds both module formats and does not commit dist', () => {
-    expect(pkg.scripts?.build).toBe('node scripts/build.mjs');
+    expect(pkg.scripts?.build).toBe('tsc -p tsconfig.json');
+    expect(pkg.scripts?.['build:all']).toBe('node scripts/build.mjs');
     expect(existsSync(new URL('../../packages/client/scripts/build.mjs', import.meta.url))).toBe(
       true,
     );
