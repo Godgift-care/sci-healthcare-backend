@@ -264,7 +264,8 @@ describe('routes answer errors in the request’s language (#157)', () => {
       expect(body.error).toBe('filter_required');
       expect(body.message).toBe(
         'Fournissez au moins l’un des éléments suivants : ' +
-          'funder, provider, beneficiaryRef, serviceCode, status, createdFrom, createdTo, minAmount, maxAmount',
+          'funder, provider, beneficiaryRef, serviceCode, status, createdFrom, createdTo, ' +
+          'minAmount, maxAmount, attester, disputeOutcome, disputeReason, updatedSince',
       );
     });
   });

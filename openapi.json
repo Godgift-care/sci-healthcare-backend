@@ -1309,10 +1309,10 @@
     "/v1/providers": {
       "get": {
         "summary": "List clinics, optionally filtered by service and sortable",
-        "description": "Filters: `status`, `country`, `q` (name contains, case-insensitive) and `serviceCode` (clinics with that service active). Sorts by `sort=name`, `registered` (default) or `country`, with `order=asc` or `desc` (default: `desc` for `registered`, `asc` otherwise). The sort and order are encoded in `nextCursor`; a cursor from another ordering is `400 invalid_cursor`.",
+        "description": "Filters: `status`, `country`, `q` (name contains, case-insensitive), `serviceCode` (clinics with that service active) and `updatedSince` (ISO 8601, inclusive: clinics written at or after it). Sorts by `sort=name`, `registered` (default), `country` or `updated` (last write, for incremental sync), with `order=asc` or `desc` (default: `desc` for `registered`, `asc` otherwise). The sort and order are encoded in `nextCursor`; a cursor from another ordering is `400 invalid_cursor`.",
         "responses": {
           "200": {
-            "description": "A page of clinics with their active services. Filter by `status` (`Pending`, `Active`, `Suspended` or `Retired`), `country`, `q` or `serviceCode` (only clinics with that service active); sort by `name`, `registered` (default, newest first) or `country`, with `order=asc|desc`. `nextCursor` encodes the ordering and answers `400 invalid_cursor` if used with another one; `total` is only present without a cursor, because a keyset page does not count. `statusReason` is the last registry reason code, or null for events from older deployments. `capacity` is the clinic voucher cap the indexer read from the registry, `null` until the clinic has ever set one (`0` means unlimited), and `openVouchers` counts its `Funded` and `Claimed` vouchers.",
+            "description": "A page of clinics with their active services. Filter by `status` (`Pending`, `Active`, `Suspended` or `Retired`), `country`, `q` `serviceCode` (only clinics with that service active) or `updatedSince` (ISO 8601, inclusive); sort by `name`, `registered` (default, newest first), `country` or `updated` (last write, oldest first by default, for incremental sync), with `order=asc|desc`. `nextCursor` encodes the ordering and answers `400 invalid_cursor` if used with another one; `total` is only present without a cursor, because a keyset page does not count. `statusReason` is the last registry reason code, or null for events from older deployments. `capacity` is the clinic voucher cap the indexer read from the registry, `null` until the clinic has ever set one (`0` means unlimited), and `openVouchers` counts its `Funded` and `Claimed` vouchers. `updatedAt` is when the indexer last wrote the clinic, the watermark for the next `updatedSince`.",
             "content": {
               "application/json": {
                 "example": {
@@ -1358,7 +1358,8 @@
                           "upcomingPrice": null,
                           "upcomingFrom": null
                         }
-                      ]
+                      ],
+                      "updatedAt": "2026-11-18T16:34:28.834Z"
                     }
                   ]
                 }
@@ -1533,7 +1534,8 @@
                       "upcomingFrom": null,
                       "active": true
                     }
-                  ]
+                  ],
+                  "updatedAt": "2026-11-18T16:34:28.834Z"
                 }
               }
             }
@@ -4041,7 +4043,7 @@
     "/v1/vouchers": {
       "get": {
         "summary": "List vouchers, optionally embedding their receipt and clinic",
-        "description": "Filters: `funder`, `provider`, `beneficiaryRef`, `status`, `serviceCode` (non-negative integer), `createdFrom`, `createdTo`, `minAmount` and `maxAmount`; at least one is required. Accepts ?include=receipt,provider. `receipt` embeds the same object GET /receipts/{voucherId} serves (null before settlement); `provider` embeds the full clinic record GET /providers/{address} serves in place of the address/name/country summary. Both are read for the whole page in a fixed number of queries, never one per row.",
+        "description": "Accepts ?include=receipt,provider. `receipt` embeds the same object GET /receipts/{voucherId} serves (null before settlement); `provider` embeds the full clinic record GET /providers/{address} serves in place of the address/name/country summary. Both are read for the whole page in a fixed number of queries, never one per row. Filters (at least one is required): `funder`, `provider`, `beneficiaryRef`, `serviceCode` (non-negative integer), `status`, `createdFrom`/`createdTo`, `minAmount`/`maxAmount`, `attester` (a Stellar account address), `disputeOutcome` (`Funder` or `Provider`), `disputeReason` (the integer reason code) and `updatedSince` (ISO 8601, inclusive). `sort=createdAt|expiresAt|amount|updated`; `updated` pages by `(updatedAt, id)`, oldest change first unless `order=desc`, and its `nextCursor` is bound to that sort and order.",
         "responses": {
           "200": {
             "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `serviceCode` narrows the page to one care service and combines with every other filter and with cursor pagination. `refundableAt` and the two `is…` flags come from the same contract timing rules the app uses to choose which buttons to show.",
@@ -4079,6 +4081,7 @@
                       "disputeOutcome": null,
                       "settledNet": null,
                       "settledFee": null,
+                      "updatedAt": "2026-11-18T16:34:28.834Z",
                       "refundableAt": "2026-11-19T04:26:16.389Z",
                       "isSettleable": false,
                       "isRefundable": false
@@ -4109,6 +4112,7 @@
                       "disputeOutcome": null,
                       "settledNet": "24375000",
                       "settledFee": "625000",
+                      "updatedAt": "2026-11-18T16:34:28.834Z",
                       "refundableAt": null,
                       "isSettleable": false,
                       "isRefundable": false
@@ -4375,6 +4379,7 @@
                       "disputeOutcome": null,
                       "settledNet": null,
                       "settledFee": null,
+                      "updatedAt": "2026-11-18T16:34:28.834Z",
                       "refundableAt": "2026-11-19T04:26:16.389Z",
                       "isSettleable": false,
                       "isRefundable": false
@@ -4528,6 +4533,7 @@
                   "disputeOutcome": null,
                   "settledNet": "24375000",
                   "settledFee": "625000",
+                  "updatedAt": "2026-11-18T16:34:28.834Z",
                   "refundableAt": "2026-11-25T22:23:09.725Z",
                   "isSettleable": false,
                   "isRefundable": false,
@@ -8583,10 +8589,10 @@
     "/providers": {
       "get": {
         "summary": "List clinics, optionally filtered by service and sortable",
-        "description": "Filters: `status`, `country`, `q` (name contains, case-insensitive) and `serviceCode` (clinics with that service active). Sorts by `sort=name`, `registered` (default) or `country`, with `order=asc` or `desc` (default: `desc` for `registered`, `asc` otherwise). The sort and order are encoded in `nextCursor`; a cursor from another ordering is `400 invalid_cursor`.",
+        "description": "Filters: `status`, `country`, `q` (name contains, case-insensitive), `serviceCode` (clinics with that service active) and `updatedSince` (ISO 8601, inclusive: clinics written at or after it). Sorts by `sort=name`, `registered` (default), `country` or `updated` (last write, for incremental sync), with `order=asc` or `desc` (default: `desc` for `registered`, `asc` otherwise). The sort and order are encoded in `nextCursor`; a cursor from another ordering is `400 invalid_cursor`.",
         "responses": {
           "200": {
-            "description": "A page of clinics with their active services. Filter by `status` (`Pending`, `Active`, `Suspended` or `Retired`), `country`, `q` or `serviceCode` (only clinics with that service active); sort by `name`, `registered` (default, newest first) or `country`, with `order=asc|desc`. `nextCursor` encodes the ordering and answers `400 invalid_cursor` if used with another one; `total` is only present without a cursor, because a keyset page does not count. `statusReason` is the last registry reason code, or null for events from older deployments. `capacity` is the clinic voucher cap the indexer read from the registry, `null` until the clinic has ever set one (`0` means unlimited), and `openVouchers` counts its `Funded` and `Claimed` vouchers.",
+            "description": "A page of clinics with their active services. Filter by `status` (`Pending`, `Active`, `Suspended` or `Retired`), `country`, `q` `serviceCode` (only clinics with that service active) or `updatedSince` (ISO 8601, inclusive); sort by `name`, `registered` (default, newest first), `country` or `updated` (last write, oldest first by default, for incremental sync), with `order=asc|desc`. `nextCursor` encodes the ordering and answers `400 invalid_cursor` if used with another one; `total` is only present without a cursor, because a keyset page does not count. `statusReason` is the last registry reason code, or null for events from older deployments. `capacity` is the clinic voucher cap the indexer read from the registry, `null` until the clinic has ever set one (`0` means unlimited), and `openVouchers` counts its `Funded` and `Claimed` vouchers. `updatedAt` is when the indexer last wrote the clinic, the watermark for the next `updatedSince`.",
             "content": {
               "application/json": {
                 "example": {
@@ -8632,7 +8638,8 @@
                           "upcomingPrice": null,
                           "upcomingFrom": null
                         }
-                      ]
+                      ],
+                      "updatedAt": "2026-11-18T16:34:28.834Z"
                     }
                   ]
                 }
@@ -8807,7 +8814,8 @@
                       "upcomingFrom": null,
                       "active": true
                     }
-                  ]
+                  ],
+                  "updatedAt": "2026-11-18T16:34:28.834Z"
                 }
               }
             }
@@ -11315,7 +11323,7 @@
     "/vouchers": {
       "get": {
         "summary": "List vouchers, optionally embedding their receipt and clinic",
-        "description": "Filters: `funder`, `provider`, `beneficiaryRef`, `status`, `serviceCode` (non-negative integer), `createdFrom`, `createdTo`, `minAmount` and `maxAmount`; at least one is required. Accepts ?include=receipt,provider. `receipt` embeds the same object GET /receipts/{voucherId} serves (null before settlement); `provider` embeds the full clinic record GET /providers/{address} serves in place of the address/name/country summary. Both are read for the whole page in a fixed number of queries, never one per row.",
+        "description": "Accepts ?include=receipt,provider. `receipt` embeds the same object GET /receipts/{voucherId} serves (null before settlement); `provider` embeds the full clinic record GET /providers/{address} serves in place of the address/name/country summary. Both are read for the whole page in a fixed number of queries, never one per row. Filters (at least one is required): `funder`, `provider`, `beneficiaryRef`, `serviceCode` (non-negative integer), `status`, `createdFrom`/`createdTo`, `minAmount`/`maxAmount`, `attester` (a Stellar account address), `disputeOutcome` (`Funder` or `Provider`), `disputeReason` (the integer reason code) and `updatedSince` (ISO 8601, inclusive). `sort=createdAt|expiresAt|amount|updated`; `updated` pages by `(updatedAt, id)`, oldest change first unless `order=desc`, and its `nextCursor` is bound to that sort and order.",
         "responses": {
           "200": {
             "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `serviceCode` narrows the page to one care service and combines with every other filter and with cursor pagination. `refundableAt` and the two `is…` flags come from the same contract timing rules the app uses to choose which buttons to show.",
@@ -11353,6 +11361,7 @@
                       "disputeOutcome": null,
                       "settledNet": null,
                       "settledFee": null,
+                      "updatedAt": "2026-11-18T16:34:28.834Z",
                       "refundableAt": "2026-11-19T04:26:16.389Z",
                       "isSettleable": false,
                       "isRefundable": false
@@ -11383,6 +11392,7 @@
                       "disputeOutcome": null,
                       "settledNet": "24375000",
                       "settledFee": "625000",
+                      "updatedAt": "2026-11-18T16:34:28.834Z",
                       "refundableAt": null,
                       "isSettleable": false,
                       "isRefundable": false
@@ -11649,6 +11659,7 @@
                       "disputeOutcome": null,
                       "settledNet": null,
                       "settledFee": null,
+                      "updatedAt": "2026-11-18T16:34:28.834Z",
                       "refundableAt": "2026-11-19T04:26:16.389Z",
                       "isSettleable": false,
                       "isRefundable": false
@@ -11802,6 +11813,7 @@
                   "disputeOutcome": null,
                   "settledNet": "24375000",
                   "settledFee": "625000",
+                  "updatedAt": "2026-11-18T16:34:28.834Z",
                   "refundableAt": "2026-11-25T22:23:09.725Z",
                   "isSettleable": false,
                   "isRefundable": false,

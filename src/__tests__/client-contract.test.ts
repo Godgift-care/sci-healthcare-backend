@@ -281,6 +281,7 @@ const CONTRACTS = {
       'metadataStatus',
       'metadataError',
       'services',
+      'updatedAt',
     ],
     // The routes publish coordinates inside `metadata` only; the top-level
     // field exists for objects built elsewhere, which `providerLocation()`
@@ -381,6 +382,7 @@ const CONTRACTS = {
       'disputeOutcome',
       'settledNet',
       'settledFee',
+      'updatedAt',
       'refundableAt',
       'isSettleable',
       'isRefundable',
@@ -419,6 +421,7 @@ const CONTRACTS = {
       'disputeOutcome',
       'settledNet',
       'settledFee',
+      'updatedAt',
       'refundableAt',
       'isSettleable',
       'isRefundable',

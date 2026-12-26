@@ -164,7 +164,7 @@ describe('error envelope', () => {
     expect(res.json()).toMatchObject({
       error: 'filter_required',
       message:
-        'Provide at least one of: funder, provider, beneficiaryRef, serviceCode, status, createdFrom, createdTo, minAmount, maxAmount',
+        'Provide at least one of: funder, provider, beneficiaryRef, serviceCode, status, createdFrom, createdTo, minAmount, maxAmount, attester, disputeOutcome, disputeReason, updatedSince',
     });
     expect(res.json()).not.toHaveProperty('details');
   });
