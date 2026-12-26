@@ -17,6 +17,9 @@ function isValidHttpUrl(val: string): boolean {
   }
 }
 
+/** Upper bound on `EVENT_RETENTION_DAYS` (#457): one year of hot event history. */
+export const MAX_EVENT_RETENTION_DAYS = 365;
+
 /** The two parsed fields the CORS rule reads. */
 type CorsConfig = { NODE_ENV: string; CORS_ORIGIN: string };
 
@@ -52,6 +55,12 @@ const envShape = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   /**
+   * Public frontend base URL for the voucher page, where a voucher is claimed.
+   * `GET /vouchers/:id/qr` encodes `<CLAIM_URL_BASE>/<url-encoded voucher id>`;
+   * it is the page that signs the claim, not this read-only API.
+   */
+  CLAIM_URL_BASE: z.string().url().default('http://localhost:3000/vouchers'),
+  /**
    * When 'true', every data route answers 503 Service Unavailable with
    * a Retry-After header while /health stays 200 OK (#322).
    */
@@ -80,9 +89,10 @@ const envShape = z.object({
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
   DATABASE_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   DATABASE_SLOW_QUERY_MS: z.coerce.number().int().nonnegative().default(500),
-  // Prune ContractEvent rows older than this many days, for settled/refunded
-  // vouchers only (#275). 0 or unset keeps the full log forever.
-  EVENT_RETENTION_DAYS: z.coerce.number().int().nonnegative().default(0),
+  // Archive ContractEvent rows older than this many days, for settled/refunded
+  // vouchers only (#275, #457). 0 or unset keeps the full hot log forever;
+  // the upper bound keeps a misconfigured window from emptying the log at once.
+  EVENT_RETENTION_DAYS: z.coerce.number().int().min(0).max(MAX_EVENT_RETENTION_DAYS).default(0),
 
   STELLAR_NETWORK: z.enum(['testnet', 'public', 'futurenet']).default('testnet'),
   // One of these two is required. `SOROBAN_RPC_URLS` is the comma-separated
@@ -133,6 +143,12 @@ const envShape = z.object({
 
   INDEXER_START_LEDGER: z.coerce.number().int().nonnegative().default(0),
   INDEXER_POLL_MS: z.coerce.number().int().positive().default(5000),
+  /**
+   * How often the indexer emits a structured health log entry (#492) with
+   * its processed rate, queue depth and error count for monitoring. The first
+   * completed cycle always emits one.
+   */
+  INDEXER_HEALTH_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
   INDEXER_PAGE_SIZE: z.coerce.number().int().min(1).max(1000).default(200),
   /** Periodic chain reconciliation; unset disables automatic passes. */
   RECONCILE_INTERVAL_MS: z.preprocess(
