@@ -80,6 +80,8 @@ export const PROBLEM_TITLES: Readonly<Record<string, string>> = {
   voucher_not_found: 'Voucher not found',
   receipt_not_found: 'Receipt not found',
   dispute_not_found: 'Dispute not found',
+  failure_not_found: 'Failure not found',
+  unauthorized: 'Unauthorized',
   attester_not_found: 'Attester not found',
   sponsor_not_found: 'Sponsor not found',
   route_not_found: 'Route not found',

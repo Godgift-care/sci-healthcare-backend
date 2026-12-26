@@ -28,6 +28,10 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `IPFS_GATEWAY_URL` | No | `https://ipfs.io/ipfs` | `https://gateway.pinata.cloud/ipfs` | Base URL of the gateway used to resolve `ipfs://<cid>` provider metadata pointers. The CID and path are appended to it; only http(s) gateways are accepted |
 | `PROVIDER_METADATA_TTL_MS` | No | `86400000` | `86400000` | How long a cached provider metadata document is trusted before the refresh pass re-requests it. The request is conditional on the stored ETag, so an unchanged document costs one `304` |
 | `EVENT_RETENTION_DAYS` | No | `0` | `365` | Archive `ContractEvent` rows older than this many days into `ContractEventArchive` and remove them from the hot log, in batches, for vouchers in a final status (`Settled`, `Refunded`) and for events that belong to no voucher. Each batch copies and deletes in one transaction, so no event is lost; repeat runs are idempotent. History of open vouchers is never archived. Integer `0`–`365`; `0` (default) keeps the full hot log forever |
+| `OPERATOR_API_KEY_HASHES` | No | `` | `ops:<sha256hex>` | Comma-separated `name:sha256hex` keys that may read `/v1/failures`. Blank refuses every request. Separate from `API_KEY_HASHES`, which only raises rate limits |
+| `WEBHOOK_DELIVERY_CONCURRENCY` | No | `1` | `4` | Webhook posts in flight at once, 1 to 16. Higher drains a backlog faster but sends more load to receivers and does not keep delivery order |
+| `WEBHOOK_DELIVERY_BATCH_SIZE` | No | `50` | `100` | Due deliveries taken per pass, 1 to 500. Larger drains faster and holds more rows in memory |
+| `EVENT_PRUNE_BATCH_SIZE` | No | `500` | `1000` | Rows deleted per round trip when pruning events, 1 to 5000. Larger finishes sooner and locks more rows at once |
 | `STELLAR_NETWORK` | No | `testnet` | `testnet` | Stellar network: `testnet`, `public` or `futurenet` |
 | `SOROBAN_RPC_URL` | No | — | `https://soroban-testnet.stellar.org` | Soroban RPC endpoint (used when `SOROBAN_RPC_URLS` is unset) |
 | `SOROBAN_RPC_URLS` | No | — | `https://rpc-a.example,https://rpc-b.example` | Comma-separated endpoints, tried in order on repeated failure |

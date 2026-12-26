@@ -287,6 +287,15 @@ export function listServiceAmounts() {
   });
 }
 
+/** Every voucher per status; a status with none is absent. */
+export async function countVouchersByStatus(): Promise<{ status: string; count: number }[]> {
+  const grouped = await prisma.voucher.groupBy({
+    by: ['status'],
+    _count: { _all: true },
+  });
+  return grouped.map((row) => ({ status: row.status, count: row._count._all }));
+}
+
 /** One clinic's vouchers per status; a status it has none in is absent. */
 export async function countProviderVouchersByStatus(
   providerAddress: string,
