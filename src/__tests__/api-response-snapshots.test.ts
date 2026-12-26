@@ -752,6 +752,13 @@ const ADMIN_REQUEST_OPTIONS: RequestOptions = {
   payload: ADMIN_BODY,
 };
 
+/** One read that succeeds and one the batch refuses, each in its own slot. */
+const BATCH_REQUEST_OPTIONS: RequestOptions = {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  payload: JSON.stringify({ requests: [{ path: '/v1/vouchers/1' }, { path: '/v1/metrics' }] }),
+};
+
 /** Endpoint key -> request URL. Path parameters use one fixed fixture row. */
 const REQUESTS: ReadonlyArray<readonly [string, string, RequestOptions?]> = [
   ['GET /v1/health', '/v1/health'],
@@ -807,6 +814,7 @@ const REQUESTS: ReadonlyArray<readonly [string, string, RequestOptions?]> = [
   ['GET /.well-known/security.txt', '/.well-known/security.txt'],
   ['POST /v1/admin/indexer/pause', '/v1/admin/indexer/pause', ADMIN_REQUEST_OPTIONS],
   ['POST /v1/admin/indexer/resume', '/v1/admin/indexer/resume', ADMIN_REQUEST_OPTIONS],
+  ['POST /v1/batch', '/v1/batch', BATCH_REQUEST_OPTIONS],
 ];
 
 function normaliseBody(key: string, body: unknown): unknown {
