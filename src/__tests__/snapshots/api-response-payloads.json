@@ -400,7 +400,7 @@
       "paused": false,
       "gap": false,
       "gapOldestLedger": null,
-      "updatedAt": "2026-10-15T11:00:00.000Z"
+      "updatedAt": "<indexer updated>"
     }
   },
   "GET /v1/providers": {
@@ -555,6 +555,30 @@
           "upcomingPrice": null,
           "upcomingFrom": null,
           "active": false
+        }
+      ]
+    }
+  },
+  "GET /v1/providers/{address}/availability": {
+    "request": "/v1/providers/GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK/availability?from=2026-10-15T12:00:00.000Z",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+      "name": "Ikeja General Clinic",
+      "status": "Active",
+      "timezone": "UTC",
+      "acceptingVouchers": true,
+      "serviceHours": null,
+      "nextAvailableSlots": [],
+      "services": [
+        {
+          "code": 101,
+          "label": "Outpatient consult"
+        },
+        {
+          "code": 202,
+          "label": "Malaria rapid test"
         }
       ]
     }
@@ -2110,6 +2134,24 @@
           "isRefundable": false
         }
       ]
+    }
+  },
+  "POST /v1/admin/indexer/pause": {
+    "request": "/v1/admin/indexer/pause",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "paused": true,
+      "lastLedger": 150
+    }
+  },
+  "POST /v1/admin/indexer/resume": {
+    "request": "/v1/admin/indexer/resume",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "paused": false,
+      "lastLedger": 150
     }
   }
 }

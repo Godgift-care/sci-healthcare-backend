@@ -516,6 +516,11 @@ export const API_ERROR_CODES = [
   'maintenance_mode',
   'internal_error',
   'stream_full',
+  // Signed admin endpoint refusals (#475).
+  'admin_disabled',
+  'admin_signature_required',
+  'admin_signature_invalid',
+  'indexer_not_initialized',
 ] as const;
 
 /** One of the documented `error` codes; see `API_ERROR_CODES`. */

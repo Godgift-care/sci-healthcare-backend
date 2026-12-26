@@ -56,9 +56,11 @@ import {
 } from './lib/json-api.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
+import { parseAdminSecrets } from './lib/admin-signature.js';
 import { openapiDocsTransform } from './lib/openapi.js';
 import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
+import { adminRoutes } from './routes/admin.js';
 import { attesterRoutes } from './routes/attesters.js';
 import { failureRoutes } from './routes/failures.js';
 import { disputeRoutes } from './routes/disputes.js';
@@ -159,6 +161,8 @@ export type BuildAppOptions = {
   bodyLimit?: number;
   /** Deepest JSON nesting a request body may have (default 32). */
   maxJsonDepth?: number;
+  /** Override `ADMIN_SIGNING_SECRET` for tests; empty disables admin routes. */
+  adminSigningSecret?: string;
 };
 
 declare module 'fastify' {
@@ -201,7 +205,10 @@ function withRedactedLogging(logger: FastifyServerOptions['logger']): LoggerOpti
   };
 }
 
-async function registerRoutes(scope: FastifyInstance): Promise<void> {
+async function registerRoutes(
+  scope: FastifyInstance,
+  adminSecrets: readonly string[],
+): Promise<void> {
   await scope.register(healthRoutes);
   await scope.register(providerRoutes);
   await scope.register(serviceRoutes);
@@ -215,6 +222,7 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
   await scope.register(failureRoutes);
+  await scope.register(adminRoutes, { secrets: adminSecrets });
 }
 
 /**
@@ -406,6 +414,7 @@ export async function buildApp(
   });
   await app.register(rateLimit, {
     ...DEFAULT_RATE_LIMIT,
+    // #249: emit the IETF draft `RateLimit-*` response headers on every route.
     enableDraftSpec: true,
     keyGenerator: (req) => (req.apiKeyId ? `api-key:${req.apiKeyId}` : req.ip),
   });
@@ -588,9 +597,12 @@ export async function buildApp(
 
   // `/v1` is the canonical API. The unversioned paths stay as aliases for
   // clients already deployed against them, and say so on every response.
+  const adminSecrets = parseAdminSecrets(
+    opts.adminSigningSecret !== undefined ? opts.adminSigningSecret : env.ADMIN_SIGNING_SECRET,
+  );
   await app.register(
     async (v1) => {
-      await registerRoutes(v1);
+      await registerRoutes(v1, adminSecrets);
     },
     { prefix: '/v1' },
   );
@@ -608,7 +620,7 @@ export async function buildApp(
       );
       return payload;
     });
-    await registerRoutes(legacy);
+    await registerRoutes(legacy, adminSecrets);
   });
 
   return app;

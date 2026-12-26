@@ -54,6 +54,31 @@ describe('isPrivateAddress', () => {
     expect(isPrivateAddress('not-an-ip')).toBe(true);
     expect(isPrivateAddress('')).toBe(true);
   });
+
+  it('covers every reserved IPv4 and malformed IPv6 range', () => {
+    for (const address of [
+      '192.0.0.1',
+      '192.0.2.1',
+      '198.18.0.1',
+      '198.19.255.255',
+      '198.51.100.1',
+      '203.0.113.1',
+      '1.2.3.400',
+      '1.2.3',
+      'fe80::1%eth0',
+      '::ffff:1.2.3.400',
+      '1:2:3',
+      '1:2:3:4:5:6:7:8:9',
+      '1:2:3::4::5',
+      'gggg::1',
+      '1:2:3:4:5:6:7:8::',
+      '::1.2.3.400',
+    ]) {
+      expect(isPrivateAddress(address)).toBe(true);
+    }
+    expect(isPrivateAddress('::102:304')).toBe(false);
+    expect(isPrivateAddress('::ffff:8.8.8.8')).toBe(false);
+  });
 });
 
 describe('assertSafeDestination (#264)', () => {

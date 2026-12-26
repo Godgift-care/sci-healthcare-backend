@@ -42,6 +42,7 @@ const CACHEABLE_ROUTES = new Set([
   '/providers/:address',
   '/providers/:address/onboarding',
   '/providers/:address/history',
+  '/providers/:address/availability',
   '/providers/:address/services',
   '/providers/:address/services/:code/history',
   '/services',
@@ -84,6 +85,8 @@ const NO_STORE_ROUTES = new Set([
   '/docs/',
   '/docs/json',
   '/docs/yaml',
+  '/admin/indexer/pause',
+  '/admin/indexer/resume',
 ]);
 
 /** Strips the canonical `/v1` prefix so both aliases share one policy. */

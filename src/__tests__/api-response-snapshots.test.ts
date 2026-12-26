@@ -7,6 +7,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { prisma } from '../db.js';
 import { CONTRACTS } from '../env.js';
+import {
+  ADMIN_SIGNATURE_HEADER,
+  ADMIN_TIMESTAMP_HEADER,
+  signAdminRequest,
+} from '../lib/admin-signature.js';
 import { publishVoucherSignals } from '../lib/event-bus.js';
 import { resetStatsCache } from '../routes/health.js';
 import { server } from '../stellar/client.js';
@@ -36,6 +41,7 @@ const SPONSOR_B = 'GCSMG45VZYIB7UEYBHPRAUIAFB7AVCCUET33EC74Y6CSRFANXC47PP2A';
 const REF = '72676a6f4fff92b09ab1c6368672b05112062f683014d07c9518d4141d094745';
 const OTHER_REF = 'a'.repeat(64);
 const TX_HASH = 'e'.repeat(64);
+const ADMIN_SIGNING_SECRET = 'test-admin-signing-secret-0123456789';
 
 const REGISTRY = CONTRACTS.find((c) => c.contract === 'registry')!.contractId;
 const VOUCHER = CONTRACTS.find((c) => c.contract === 'voucher')!.contractId;
@@ -717,8 +723,27 @@ function normaliseMetrics(text: string): string {
   return [...new Set(lines)].sort().join('\n') + '\n';
 }
 
+type RequestOptions = {
+  method?: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  payload?: string;
+};
+
+/** Signed headers for the fixed admin timestamp; `NOW` is frozen by fake timers. */
+const ADMIN_TIMESTAMP = String(Math.floor(NOW.getTime() / 1000));
+const ADMIN_BODY = '{}';
+const ADMIN_REQUEST_OPTIONS: RequestOptions = {
+  method: 'POST',
+  headers: {
+    'content-type': 'application/json',
+    [ADMIN_TIMESTAMP_HEADER]: ADMIN_TIMESTAMP,
+    [ADMIN_SIGNATURE_HEADER]: signAdminRequest(ADMIN_BODY, ADMIN_SIGNING_SECRET, ADMIN_TIMESTAMP),
+  },
+  payload: ADMIN_BODY,
+};
+
 /** Endpoint key -> request URL. Path parameters use one fixed fixture row. */
-const REQUESTS: ReadonlyArray<readonly [string, string]> = [
+const REQUESTS: ReadonlyArray<readonly [string, string, RequestOptions?]> = [
   ['GET /v1/health', '/v1/health'],
   ['GET /v1/version', '/v1/version'],
   ['GET /v1/ready', '/v1/ready'],
@@ -734,6 +759,10 @@ const REQUESTS: ReadonlyArray<readonly [string, string]> = [
   ['GET /v1/providers/{address}/stats', `/v1/providers/${CLINIC}/stats`],
   ['GET /v1/providers/{address}/history', `/v1/providers/${CLINIC}/history`],
   ['GET /v1/providers/{address}/onboarding', `/v1/providers/${CLINIC}/onboarding`],
+  [
+    'GET /v1/providers/{address}/availability',
+    `/v1/providers/${CLINIC}/availability?from=2026-10-15T12:00:00.000Z`,
+  ],
   [
     'GET /v1/providers/{address}/services/{code}/history',
     `/v1/providers/${CLINIC}/services/101/history`,
@@ -766,6 +795,8 @@ const REQUESTS: ReadonlyArray<readonly [string, string]> = [
   ['GET /v1/sponsors/{address}', `/v1/sponsors/${SPONSOR_A}`],
   ['GET /schemas/provider-metadata.json', '/schemas/provider-metadata.json'],
   ['GET /.well-known/security.txt', '/.well-known/security.txt'],
+  ['POST /v1/admin/indexer/pause', '/v1/admin/indexer/pause', ADMIN_REQUEST_OPTIONS],
+  ['POST /v1/admin/indexer/resume', '/v1/admin/indexer/resume', ADMIN_REQUEST_OPTIONS],
 ];
 
 function normaliseBody(key: string, body: unknown): unknown {
@@ -775,18 +806,22 @@ function normaliseBody(key: string, body: unknown): unknown {
   if (key === 'GET /v1/version' && body && typeof body === 'object') {
     return { ...(body as Record<string, unknown>), startedAt: '<process start>' };
   }
+  if (key === 'GET /v1/indexer' && body && typeof body === 'object') {
+    return { ...(body as Record<string, unknown>), updatedAt: '<indexer updated>' };
+  }
   return body;
 }
 
 async function capture(
   key: string,
   url: string,
-  headers: Record<string, string> = {},
+  options: RequestOptions = {},
 ): Promise<SnapshotEntry> {
   const res = await app.inject({
-    method: 'GET',
+    method: options.method ?? 'GET',
     url,
-    headers: { 'x-forwarded-for': nextTestClientIp(), ...headers },
+    headers: { 'x-forwarded-for': nextTestClientIp(), ...(options.headers ?? {}) },
+    ...(options.payload === undefined ? {} : { payload: options.payload }),
   });
   if (res.statusCode !== 200) {
     throw new Error(`${key} (${url}) returned ${res.statusCode}: ${res.body}`);
@@ -907,8 +942,8 @@ describe('API response payload snapshots (#485)', () => {
   it('matches the committed response payload snapshot', async () => {
     const snapshots: Record<string, SnapshotEntry> = {};
 
-    for (const [key, url] of REQUESTS) {
-      snapshots[key] = await capture(key, url);
+    for (const [key, url, options] of REQUESTS) {
+      snapshots[key] = await capture(key, url, options);
     }
 
     // Metrics are cumulative over the requests above, so capturing them after
@@ -964,7 +999,7 @@ describe('API response payload snapshots (#485)', () => {
         const canonical = REQUESTS.find(([k]) => k === key);
         expect(canonical, `${key} must have a request`).toBeDefined();
         const aliasUrl = canonical![1].replace(/^\/v1\//, '/');
-        const alias = await capture(key, aliasUrl);
+        const alias = await capture(key, aliasUrl, canonical![2]);
         expect(alias.status).toBe(snapshot[key]!.status);
         expect(alias.body).toEqual(snapshot[key]!.body);
       }

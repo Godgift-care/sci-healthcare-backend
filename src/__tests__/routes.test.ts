@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { buildApp } from '../app.js';
 import { prisma, queryStats } from '../db.js';
 import { CONTRACTS, env } from '../env.js';
-import { encodeCursor } from '../lib/cursor.js';
+import { encodeCursor, encodeSortCursor } from '../lib/cursor.js';
 import { backfillDailyStats } from '../lib/daily-stats.js';
 import { CLAIM_GRACE_MS } from '../lib/lifecycle.js';
 import { LIST_ROUTE_PUBLIC_MAX } from '../lib/rate-limits.js';
@@ -1385,6 +1385,26 @@ describe('GET /indexer', () => {
       paused: true,
       gap: true,
       gapOldestLedger: 200,
+    });
+  });
+
+  it('uses zero defaults when the indexer has never written a state row', async () => {
+    await prisma.indexerState.deleteMany();
+    vi.spyOn(server, 'getLatestLedger').mockResolvedValue({ sequence: 42 } as never);
+
+    const { status, body } = await get('/indexer');
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      lastLedger: 0,
+      latestLedger: 42,
+      lagLedgers: 42,
+      paused: false,
+      gap: false,
+      gapOldestLedger: null,
+      updatedAt: null,
+    });
+    await prisma.indexerState.create({
+      data: { id: 1, lastLedger: 0, updatedAt: new Date('2026-10-01T00:00:00Z') },
     });
   });
 });
@@ -3281,6 +3301,36 @@ describe('GET /receipts/summary', () => {
     expect(body.firstVisit).toBe(list.receipts[list.receipts.length - 1].settledAt);
   });
 
+  it('tracks first and last visit when receipts are read newest first', async () => {
+    const newer = new Date('2026-12-10T12:00:00.000Z');
+    const older = new Date('2026-12-01T12:00:00.000Z');
+    await prisma.receipt.createMany({
+      data: [
+        {
+          voucherId: 'summary-newer',
+          beneficiaryRef: OTHER_REF,
+          providerAddress: CLINIC,
+          serviceCode: 101,
+          amount: '1000000',
+          settledAt: newer,
+        },
+        {
+          voucherId: 'summary-older',
+          beneficiaryRef: OTHER_REF,
+          providerAddress: CLINIC,
+          serviceCode: 101,
+          amount: '2000000',
+          settledAt: older,
+        },
+      ],
+    });
+    const { status, body } = await get(`/receipts/summary?beneficiaryRef=${OTHER_REF}`);
+    expect(status).toBe(200);
+    expect(body.count).toBe(2);
+    expect(body.firstVisit).toBe(older.toISOString());
+    expect(body.lastVisit).toBe(newer.toISOString());
+  });
+
   it('names the clinics visited', async () => {
     const { body } = await get(`/receipts/summary?beneficiaryRef=${REF}`);
     expect(body.clinics).toEqual([
@@ -4312,6 +4362,107 @@ describe('query parameter length limits', () => {
     const { status, body } = await get(`/receipts?beneficiaryRef=${longRef}`);
     expect(status).toBe(400);
     expect(body.error).toBe('invalid_query');
+  });
+});
+
+describe('list route edge cases', () => {
+  it('handles legacy, invalid and mismatched provider cursors', async () => {
+    expect((await get('/providers?cursor=not-valid')).status).toBe(400);
+    const legacy = encodeCursor(new Date(), 'whatever');
+    expect((await get(`/providers?sort=name&cursor=${legacy}`)).status).toBe(400);
+    expect((await get(`/providers?cursor=${legacy}`)).status).toBe(200);
+    const badDate = encodeSortCursor('not-a-date', 'x', 'registered', 'desc');
+    expect((await get(`/providers?cursor=${badDate}`)).status).toBe(400);
+  });
+
+  it('sets count and Link headers only when requested and another page exists', async () => {
+    const page = await getWithHeaders('/v1/providers?limit=1&count=true');
+    expect(page.body.total).toBeGreaterThanOrEqual(2);
+    expect(page.headers.link).toContain('cursor=');
+    const last = await getWithHeaders('/v1/providers?limit=100&count=true');
+    expect(typeof last.body.total).toBe('number');
+    expect(last.headers.link).toBeUndefined();
+    const noCount = await getWithHeaders('/v1/providers?limit=100');
+    expect(noCount.body.total).toBeUndefined();
+  });
+
+  it('handles legacy, ascending, invalid and ranged receipt cursors', async () => {
+    expect((await get(`/receipts?provider=${CLINIC}&cursor=not-valid`)).status).toBe(400);
+    const legacy = encodeCursor(new Date(), '1');
+    expect((await get(`/receipts?provider=${CLINIC}&order=asc&cursor=${legacy}`)).status).toBe(400);
+    const badDate = encodeSortCursor('not-a-date', '1', 'settledAt', 'desc');
+    expect((await get(`/receipts?provider=${CLINIC}&cursor=${badDate}`)).status).toBe(400);
+    const from = new Date(Date.now() - 20 * DAY).toISOString();
+    expect((await get(`/receipts?provider=${CLINIC}&from=${from}`)).status).toBe(200);
+    const to = new Date(Date.now() - 5 * DAY).toISOString();
+    expect((await get(`/receipts?provider=${CLINIC}&to=${to}`)).status).toBe(200);
+  });
+
+  it('pages receipts with count and Link headers', async () => {
+    const page = await getWithHeaders(`/v1/receipts?provider=${CLINIC}&limit=1&count=true`);
+    expect(page.body.total).toBe(2);
+    expect(page.headers.link).toContain('cursor=');
+    const last = await getWithHeaders(`/v1/receipts?provider=${CLINIC}&limit=100&count=true`);
+    expect(last.body.total).toBe(2);
+    expect(last.headers.link).toBeUndefined();
+    const noCount = await getWithHeaders(`/v1/receipts?provider=${CLINIC}&limit=100`);
+    expect(noCount.body.total).toBeUndefined();
+  });
+
+  it('exports CSV for providers and date-bounded ranges, and skips empty results', async () => {
+    const to = new Date(Date.now() - 5 * DAY).toISOString();
+    const csvTo = await getCsv(`/receipts.csv?provider=${CLINIC}&to=${to}`);
+    expect(csvTo.status).toBe(200);
+    const from = new Date(Date.now() - 4 * DAY).toISOString();
+    expect((await getCsv(`/receipts.csv?provider=${CLINIC}&from=${from}`)).status).toBe(200);
+    const desc = await getCsv(`/receipts.csv?beneficiaryRef=${REF}&order=desc`);
+    const rows = parseCsv(desc.body);
+    expect(rows[1]![0]).toBe('9');
+    expect(rows[2]![0]).toBe('1');
+    const empty = await getCsv(`/receipts.csv?beneficiaryRef=${OTHER_REF}`);
+    expect(parseCsv(empty.body)).toHaveLength(1);
+  });
+
+  it('reports a receipt that exists but has no proof events', async () => {
+    await prisma.receipt.create({
+      data: {
+        voucherId: 'no-events',
+        beneficiaryRef: REF,
+        providerAddress: CLINIC,
+        serviceCode: 101,
+        amount: '1000000',
+        settledAt: new Date(),
+      },
+    });
+    const proof = await get('/receipts/no-events/proof');
+    expect(proof.status).toBe(404);
+    expect(proof.body.error).toBe('receipt_not_found');
+  });
+
+  it('handles unknown-provider service history, language queries and price ties', async () => {
+    const history = await get(`/providers/${UNREGISTERED_CLINIC}/services/101/history`);
+    expect(history.status).toBe(404);
+    expect((await get('/countries?lang=fr')).status).toBe(200);
+    expect((await get('/services/abc')).status).toBe(400);
+    expect((await get('/services/99999')).status).toBe(404);
+    expect((await get('/stats/services?limit=0')).status).toBe(400);
+    expect((await get('/sponsors?limit=not-a-number')).status).toBe(400);
+    await prisma.service.create({
+      data: {
+        id: `${CLINIC}:999`,
+        providerAddress: CLINIC,
+        code: 999,
+        label: 'Same price',
+        price: '30000000',
+      },
+    });
+    const tied = await get('/services?minPrice=30000000&maxPrice=30000000&sort=price');
+    expect(tied.status).toBe(200);
+    expect(tied.body.services.map((s: { code: number }) => s.code)).toEqual([101, 999]);
+    const services = await get(`/providers/${CLINIC}/services?sort=price&order=desc`);
+    expect(services.status).toBe(200);
+    const codes = services.body.services.map((s: { code: number }) => s.code);
+    expect(codes.indexOf(999)).toBeLessThan(codes.indexOf(101));
   });
 });
 

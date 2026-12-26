@@ -186,6 +186,7 @@ jobs:
       - run: npm ci
       - run: ./scripts/use-postgres.sh
       - run: ./scripts/check-populated-migrations.sh
+      - run: ./scripts/check-migration-rollbacks.sh
 
   # Fails the pull request on high and critical advisories in production
   # dependencies. Threshold: `--audit-level=high` — moderate findings are

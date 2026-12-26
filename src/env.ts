@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { parseAdminSecrets } from './lib/admin-signature.js';
 import { parseApiKeyHashes } from './lib/api-keys.js';
 
 /**
@@ -74,6 +75,12 @@ const envShape = z.object({
    */
   READY_WEBHOOK_MAX_AGE_MS: z.coerce.number().int().positive().default(900_000),
   API_KEY_HASHES: z.string().default(''),
+  /**
+   * HMAC-SHA256 key(s) for signed admin endpoints (#475), comma-separated for
+   * rotation. Blank disables the admin surface. Every key must be at least 16
+   * characters when set.
+   */
+  ADMIN_SIGNING_SECRET: z.string().default(''),
   RATE_LIMIT_KEYED_MAX: z.coerce.number().int().positive().default(1200),
   /** `name:sha256hex` pairs that may read `/failures` (#417). Blank refuses everyone. */
   OPERATOR_API_KEY_HASHES: z.string().default(''),
@@ -207,11 +214,12 @@ const envShape = z.object({
 });
 
 /**
- * The CORS rule, applied after the shape parses. Kept off the object literal
- * so `env-docs.test.ts`, which reads the shape as text, stops at its closing
- * brace.
+ * The shape plus the CORS and API-key-hash rules, applied after the object
+ * parses. Kept off the object literal so `env-docs.test.ts`, which reads the
+ * shape as text, stops at its closing brace. The webhook rule is layered on
+ * top of this in `schema` below.
  */
-export const schema = envShape
+const corsSchema = envShape
   .refine((cfg) => corsViolation(cfg) === null, {
     error: (issue) => ({
       message:
@@ -236,26 +244,6 @@ export const schema = envShape
         code: z.ZodIssueCode.custom,
         path: ['API_KEY_HASHES'],
         message: error instanceof Error ? error.message : 'must contain valid API key hashes',
-      });
-    }
-  })
-  // Parse the webhook configuration once here so a malformed list fails as an
-  // ordinary environment error with the variable named, before any endpoint
-  // is used.
-  .superRefine((cfg, ctx) => {
-    try {
-      const secrets = parseWebhookSecrets(cfg.WEBHOOK_SECRETS, cfg.WEBHOOK_SECRET);
-      const endpoints = parseWebhookEndpoints(cfg.WEBHOOK_ENDPOINTS, secrets);
-      const urls = parseWebhookUrls(cfg.WEBHOOK_URLS);
-      if (endpoints.length === 0 && urls.length > 0 && secrets.length === 0) {
-        throw new Error('WEBHOOK_SECRETS (or WEBHOOK_SECRET) must be set when WEBHOOK_URLS is set');
-      }
-      for (const secret of secrets) validSecret(secret, 'WEBHOOK_SECRETS');
-    } catch (err) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['WEBHOOK_ENDPOINTS'],
-        message: (err as Error).message,
       });
     }
   });
@@ -446,6 +434,39 @@ function parseWebhookUrls(raw: string): string[] {
   }
   return urls;
 }
+
+/**
+ * The complete environment rule: shape, CORS, and webhook configuration.
+ * Exported so tests can drive it directly without touching `process.env`.
+ */
+export const schema = corsSchema.superRefine((value, ctx) => {
+  // Parse once here so a malformed list fails as an ordinary environment
+  // error with the variable named, before any endpoint is used.
+  try {
+    const secrets = parseWebhookSecrets(value.WEBHOOK_SECRETS, value.WEBHOOK_SECRET);
+    const endpoints = parseWebhookEndpoints(value.WEBHOOK_ENDPOINTS, secrets);
+    const urls = parseWebhookUrls(value.WEBHOOK_URLS);
+    if (endpoints.length === 0 && urls.length > 0 && secrets.length === 0) {
+      throw new Error('WEBHOOK_SECRETS (or WEBHOOK_SECRET) must be set when WEBHOOK_URLS is set');
+    }
+    for (const secret of secrets) validSecret(secret, 'WEBHOOK_SECRETS');
+  } catch (err) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['WEBHOOK_ENDPOINTS'],
+      message: (err as Error).message,
+    });
+  }
+  try {
+    parseAdminSecrets(value.ADMIN_SIGNING_SECRET);
+  } catch (err) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['ADMIN_SIGNING_SECRET'],
+      message: (err as Error).message,
+    });
+  }
+});
 
 function load(): Env {
   const parsed = schema.safeParse(process.env);
