@@ -410,6 +410,7 @@
     "body": {
       "limit": 50,
       "offset": 0,
+      "nextCursor": null,
       "providers": [
         {
           "address": "GBWBYKGC5OCRELVP5WHAKEMBSZMNUY3HOKVSYBQGLFNWWQHNH2SD53FZ",
@@ -774,6 +775,7 @@
     "body": {
       "limit": 50,
       "offset": 0,
+      "nextCursor": null,
       "totalSpend": "45000000",
       "totalSpendDisplay": "4.5000000",
       "receipts": [
@@ -952,6 +954,7 @@
       "total": 2,
       "limit": 50,
       "offset": 0,
+      "nextCursor": null,
       "sponsors": [
         {
           "address": "GCSMG45VZYIB7UEYBHPRAUIAFB7AVCCUET33EC74Y6CSRFANXC47PP2A",
@@ -1684,6 +1687,7 @@
     "body": {
       "limit": 50,
       "offset": 0,
+      "nextCursor": null,
       "vouchers": [
         {
           "id": "5",

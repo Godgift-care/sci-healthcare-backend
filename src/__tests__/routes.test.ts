@@ -3765,7 +3765,7 @@ describe('cursor pagination', () => {
 
   it('returns null nextCursor on the last page', async () => {
     const { body } = await get(`/vouchers?funder=${FUNDER}&limit=100`);
-    expect(body.nextCursor).toBeUndefined();
+    expect(body.nextCursor).toBeNull();
   });
 
   it('rejects an invalid cursor', async () => {
