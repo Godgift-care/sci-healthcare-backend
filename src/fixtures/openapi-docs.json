@@ -4279,9 +4279,7 @@
               "maximum": 20,
               "inclusive": true,
               "origin": "array",
-              "path": [
-                "requests"
-              ],
+              "path": ["requests"],
               "message": "Too big: expected array to have <=20 items"
             }
           ]
