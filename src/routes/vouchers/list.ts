@@ -137,19 +137,17 @@ export function registerVoucherList(app: FastifyInstance): void {
       schema: {
         summary: 'List vouchers, optionally embedding their receipt and clinic',
         description:
-          'Filters: `funder`, `provider`, `beneficiaryRef`, `status`, ' +
-          '`serviceCode` (non-negative integer), `createdFrom`, `createdTo`, ' +
-          '`minAmount` and `maxAmount`; at least one is required. Accepts ' +
-          '?include=receipt,provider. `receipt` embeds the same object ' +
+          'Accepts ?include=receipt,provider. `receipt` embeds the same object ' +
           'GET /receipts/{voucherId} serves (null before settlement); ' +
           '`provider` embeds the full clinic record GET /providers/{address} ' +
           'serves in place of the address/name/country summary. Both are read ' +
           'for the whole page in a fixed number of queries, never one per row. ' +
           'Filters (at least one is required): `funder`, `provider`, `beneficiaryRef`, ' +
-          '`status`, `createdFrom`/`createdTo`, `minAmount`/`maxAmount`, `attester` ' +
-          '(a Stellar account address), `disputeOutcome` (`Funder` or `Provider`), ' +
-          '`disputeReason` (the integer reason code) and `updatedSince` (ISO 8601, ' +
-          'inclusive). `sort=createdAt|expiresAt|amount|updated`; `updated` pages ' +
+          '`serviceCode` (non-negative integer), `status`, `createdFrom`/`createdTo`, ' +
+          '`minAmount`/`maxAmount`, `attester` (a Stellar account address), ' +
+          '`disputeOutcome` (`Funder` or `Provider`), `disputeReason` (the integer ' +
+          'reason code) and `updatedSince` (ISO 8601, inclusive). ' +
+          '`sort=createdAt|expiresAt|amount|updated`; `updated` pages ' +
           'by `(updatedAt, id)`, oldest change first unless `order=desc`, and its ' +
           '`nextCursor` is bound to that sort and order.',
       },
