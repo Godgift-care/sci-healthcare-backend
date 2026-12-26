@@ -56,6 +56,12 @@ const envShape = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   /**
+   * Public frontend base URL for the voucher page, where a voucher is claimed.
+   * `GET /vouchers/:id/qr` encodes `<CLAIM_URL_BASE>/<url-encoded voucher id>`;
+   * it is the page that signs the claim, not this read-only API.
+   */
+  CLAIM_URL_BASE: z.string().url().default('http://localhost:3000/vouchers'),
+  /**
    * When 'true', every data route answers 503 Service Unavailable with
    * a Retry-After header while /health stays 200 OK (#322).
    */
@@ -76,6 +82,14 @@ const envShape = z.object({
    */
   ADMIN_SIGNING_SECRET: z.string().default(''),
   RATE_LIMIT_KEYED_MAX: z.coerce.number().int().positive().default(1200),
+  /** `name:sha256hex` pairs that may read `/failures` (#417). Blank refuses everyone. */
+  OPERATOR_API_KEY_HASHES: z.string().default(''),
+  /** Webhook posts in flight at once (#421). Above 1, delivery order is not kept. */
+  WEBHOOK_DELIVERY_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(1),
+  /** Due webhook deliveries taken per pass (#421). */
+  WEBHOOK_DELIVERY_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+  /** Rows examined and deleted per round trip when pruning events (#421). */
+  EVENT_PRUNE_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(500),
 
   DATABASE_URL: z.string().min(1),
   DATABASE_POOL_SIZE: z.coerce.number().int().positive().optional(),
@@ -136,6 +150,12 @@ const envShape = z.object({
 
   INDEXER_START_LEDGER: z.coerce.number().int().nonnegative().default(0),
   INDEXER_POLL_MS: z.coerce.number().int().positive().default(5000),
+  /**
+   * How often the indexer emits a structured health log entry (#492) with
+   * its processed rate, queue depth and error count for monitoring. The first
+   * completed cycle always emits one.
+   */
+  INDEXER_HEALTH_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
   INDEXER_PAGE_SIZE: z.coerce.number().int().min(1).max(1000).default(200),
   /** Periodic chain reconciliation; unset disables automatic passes. */
   RECONCILE_INTERVAL_MS: z.preprocess(
@@ -208,6 +228,15 @@ const corsSchema = envShape
     path: ['CORS_ORIGIN'],
   })
   .superRefine((cfg, ctx) => {
+    try {
+      parseApiKeyHashes(cfg.OPERATOR_API_KEY_HASHES);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['OPERATOR_API_KEY_HASHES'],
+        message: error instanceof Error ? error.message : 'must contain valid API key hashes',
+      });
+    }
     try {
       parseApiKeyHashes(cfg.API_KEY_HASHES);
     } catch (error) {

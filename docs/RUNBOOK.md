@@ -704,6 +704,29 @@ status instead — see the monitor's **Settings** for its monitor-specific
 API key and the shields.io `uptimerobot` badge URL — and the workflow
 badge block in `README.md` can be replaced with it.
 
+## Reproducing a bug from a checkpoint
+
+```bash
+npm run indexer:pause
+npm run indexer:checkpoint -- --name before-bug     # writes checkpoints/before-bug.json.gz
+npm run indexer:resume
+# ... later
+npm run indexer:pause
+npm run indexer:rewind -- --name before-bug --yes   # replaces the read model
+npm run indexer:resume                              # re-indexes from that ledger
+```
+
+Both commands refuse to run unless the indexer is paused and no lease is live
+(a running indexer releases it on shutdown, or it expires within a minute).
+Use the `:dev` variants in a checkout that has not been built.
+
+- Do this on a copy of the database, not production: rewinding discards
+  everything indexed since, and re-indexing queues webhooks again, so receivers
+  get repeats. Leave the webhook variables unset on the copy.
+- Re-indexing needs the RPC to still hold the ledgers after the checkpoint
+  (or an archive endpoint).
+- A checkpoint holds the whole read model, patient references included. Protect
+  and delete it like a database backup.
 ## Common operational incidents
 
 ### Indexer lag

@@ -51,6 +51,7 @@ const CACHEABLE_ROUTES = new Set([
   '/vouchers',
   '/vouchers/due',
   '/vouchers/:id',
+  '/vouchers/:id/qr',
   '/disputes/:id/timeline',
   '/receipts',
   '/receipts/summary',
