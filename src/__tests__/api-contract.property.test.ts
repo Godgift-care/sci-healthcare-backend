@@ -181,7 +181,7 @@ describe('incremental sync cursor properties (#234)', () => {
             const response = await app.inject({
               method: 'GET',
               url: `/vouchers?${params}`,
-              headers: { 'x-forwarded-for': `10.2.${page}.1` },
+              headers: { 'x-forwarded-for': `10.4.${page}.1` },
             });
             expect(response.statusCode).toBe(200);
             const body = response.json() as {
