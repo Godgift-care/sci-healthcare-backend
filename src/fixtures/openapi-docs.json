@@ -295,6 +295,149 @@
       }
     }
   },
+  "GET /health/details": {
+    "ok": {
+      "description": "Every dependency — database, Soroban RPC, webhook queue and indexer lag — is healthy, with individual probe status and timing in milliseconds. Endpoints and error codes are sanitised so no credentials or secrets ever appear.",
+      "example": {
+        "status": "ok",
+        "checkedAt": "2026-11-18T16:34:28.834Z",
+        "durationMs": 4.12,
+        "dependencies": {
+          "database": {
+            "status": "ok",
+            "durationMs": 1.05,
+            "failedEvents": 0,
+            "reconcileMismatches": 0,
+            "reconcile": "ok",
+            "error": null
+          },
+          "rpc": {
+            "status": "ok",
+            "durationMs": 3.84,
+            "activeEndpoint": "http://localhost:8000/soroban/rpc",
+            "endpointsConfigured": 1,
+            "latestLedger": 5000000,
+            "error": null
+          },
+          "webhooks": {
+            "status": "ok",
+            "durationMs": 1.18,
+            "enabled": true,
+            "pending": 0,
+            "stale": 0,
+            "abandoned": 0,
+            "oldestPendingAgeSeconds": null,
+            "maxPendingAgeSeconds": 900,
+            "breakers": [],
+            "error": null
+          },
+          "indexer": {
+            "status": "ok",
+            "durationMs": 0.42,
+            "state": "ok",
+            "indexedLedger": 5000000,
+            "latestLedger": 5000000,
+            "lagLedgers": 0,
+            "maxLagLedgers": 120,
+            "paused": false,
+            "gap": null,
+            "updatedAt": "2026-11-18T16:34:25.000Z",
+            "error": null
+          }
+        }
+      }
+    },
+    "errors": {
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 120
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 0
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          }
+        }
+      },
+      "503": {
+        "description": "One or more dependencies are degraded or unreachable. Each entry under `dependencies` reports its own status, probe timing and fixed machine-readable error code, never raw connection strings or secrets.",
+        "example": {
+          "status": "degraded",
+          "checkedAt": "2026-11-18T16:34:28.834Z",
+          "durationMs": 12.5,
+          "dependencies": {
+            "database": {
+              "status": "ok",
+              "durationMs": 1.12,
+              "failedEvents": 0,
+              "reconcileMismatches": 0,
+              "reconcile": "ok",
+              "error": null
+            },
+            "rpc": {
+              "status": "error",
+              "durationMs": 12.31,
+              "activeEndpoint": "http://localhost:8000/soroban/rpc",
+              "endpointsConfigured": 1,
+              "latestLedger": null,
+              "error": "rpc_unavailable"
+            },
+            "webhooks": {
+              "status": "ok",
+              "durationMs": 0.98,
+              "enabled": true,
+              "pending": 0,
+              "stale": 0,
+              "abandoned": 0,
+              "oldestPendingAgeSeconds": null,
+              "maxPendingAgeSeconds": 900,
+              "breakers": [],
+              "error": null
+            },
+            "indexer": {
+              "status": "degraded",
+              "durationMs": 0.45,
+              "state": "unavailable",
+              "indexedLedger": 5000000,
+              "latestLedger": null,
+              "lagLedgers": null,
+              "maxLagLedgers": 120,
+              "paused": false,
+              "gap": null,
+              "updatedAt": "2026-11-18T16:34:25.000Z",
+              "error": "rpc_unavailable"
+            }
+          }
+        }
+      }
+    }
+  },
   "GET /indexer": {
     "ok": {
       "description": "The indexer cursor, latest ledger, calculated lag and persisted pause or retention-gap state.",

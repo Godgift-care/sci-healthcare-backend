@@ -389,6 +389,59 @@
       "uptimeSeconds": 0
     }
   },
+  "GET /v1/health/details": {
+    "request": "/v1/health/details",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "status": "ok",
+      "checkedAt": "<checked at>",
+      "durationMs": 0,
+      "dependencies": {
+        "database": {
+          "status": "ok",
+          "durationMs": 0,
+          "failedEvents": 0,
+          "reconcileMismatches": 0,
+          "reconcile": "ok",
+          "error": null
+        },
+        "rpc": {
+          "status": "ok",
+          "durationMs": 0,
+          "activeEndpoint": "http://localhost:8000/soroban/rpc",
+          "endpointsConfigured": 1,
+          "latestLedger": 170,
+          "error": null
+        },
+        "webhooks": {
+          "status": "ok",
+          "durationMs": 0,
+          "enabled": true,
+          "pending": 0,
+          "stale": 0,
+          "abandoned": 0,
+          "oldestPendingAgeSeconds": null,
+          "maxPendingAgeSeconds": 900,
+          "breakers": [],
+          "error": null
+        },
+        "indexer": {
+          "status": "ok",
+          "durationMs": 0,
+          "state": "ok",
+          "indexedLedger": 150,
+          "latestLedger": 170,
+          "lagLedgers": 20,
+          "maxLagLedgers": 120,
+          "paused": false,
+          "gap": null,
+          "updatedAt": "<indexer updated>",
+          "error": null
+        }
+      }
+    }
+  },
   "GET /v1/indexer": {
     "request": "/v1/indexer",
     "status": 200,
