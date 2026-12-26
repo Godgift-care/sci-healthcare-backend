@@ -72,6 +72,7 @@ import { sponsorRoutes } from './routes/sponsors.js';
 import { streamRoutes } from './routes/stream.js';
 import { transactionRoutes } from './routes/transactions.js';
 import { voucherRoutes } from './routes/vouchers/index.js';
+import { webhookRoutes } from './routes/webhooks.js';
 import { DEFAULT_RATE_LIMIT } from './lib/rate-limits.js';
 import { extractTraceContext, runWithTraceContext, startSpan } from './tracing.js';
 
@@ -215,6 +216,7 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
   await scope.register(failureRoutes);
+  await scope.register(webhookRoutes);
 }
 
 /**

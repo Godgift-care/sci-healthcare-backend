@@ -163,6 +163,37 @@ exits non-zero when the answer is not 2xx or the request fails. Usage errors
 exit 2. The production script runs the compiled `dist/` entry point; use
 `npm run webhooks:ping:dev` to run it from source without a build.
 
+## Subscription management and test delivery (#488, #490)
+
+The outbox can deliver to endpoints stored in the database in addition to the
+operator-configured `WEBHOOK_URLS` / `WEBHOOK_ENDPOINTS` entries. Manage them
+through the API (canonical paths under `/v1`, with the usual unversioned
+aliases):
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/v1/webhooks/subscriptions` | List subscriptions (`?active=true\|false`, `?limit=`, `?offset=`); returns `{ total, limit, offset, subscriptions }` |
+| `POST` | `/v1/webhooks/subscriptions` | Create a subscription (`url`, optional `secret`, `events`, `provider`, `active`); `201` |
+| `GET` | `/v1/webhooks/subscriptions/:id` | Fetch one subscription; `404 webhook_subscription_not_found` |
+| `PATCH` | `/v1/webhooks/subscriptions/:id` | Update fields; send `null` to clear `secret`, `events` or `provider` |
+| `DELETE` | `/v1/webhooks/subscriptions/:id` | Delete a subscription; returns the row with `deleted: true` |
+
+Secrets are write-only: responses expose `hasSecret` and never the key itself.
+A subscription's own `secret` signs deliveries to its URL; otherwise the
+deployment's `WEBHOOK_SECRETS` / `WEBHOOK_SECRET` is used. `events: null`
+means all events, and `provider` optionally filters to one clinic. A duplicate
+URL is `409 webhook_subscription_exists`; an invalid URL is `400 invalid_url`.
+Only active subscriptions are queued by the indexer.
+
+`POST /v1/webhooks/test` sends one signed sample event (`ping` by default, or
+pass `event`) to a URL so an integrator can verify signature handling before
+going live. The body is `{ "url": "...", optional "secret": "...", optional
+"event": "..." }` and the `200` response reports `{ ok, delivered, status,
+latencyMs, deliveryId, event, url, error }`. It uses the same headers and HMAC
+signature as real deliveries, applies the private-address guard (unless
+`WEBHOOK_ALLOW_PRIVATE=true`), and refuses unsafe destinations with `400
+invalid_url`.
+
 ## Tracing
 
 When tracing is configured (`OTEL_EXPORTER_OTLP_ENDPOINT` set), every delivery

@@ -45,13 +45,27 @@ describe('buildDatabaseUrl', () => {
     const parsed = new URL(result);
     expect(parsed.searchParams.get('connection_limit')).toBe('5');
     expect(parsed.searchParams.get('statement_timeout')).toBe('10000');
+    expect(parsed.searchParams.get('pgbouncer')).toBeNull();
     expect(parsed.protocol).toBe('postgresql:');
     expect(parsed.host).toBe('localhost:5432');
     expect(parsed.pathname).toBe('/sci_healthcare');
   });
 
+  it('enables PgBouncer compatibility only when asked', () => {
+    const raw = 'postgresql://sci:sci@localhost:5432/sci_healthcare';
+    const parsed = new URL(buildDatabaseUrl(raw, { pgbouncer: true }));
+    expect(parsed.searchParams.get('pgbouncer')).toBe('true');
+  });
+
+  it('can remove a PgBouncer parameter carried by the URL', () => {
+    const raw = 'postgresql://sci:sci@localhost:5432/sci_healthcare?pgbouncer=true';
+    const parsed = new URL(buildDatabaseUrl(raw, { pgbouncer: false }));
+    expect(parsed.searchParams.get('pgbouncer')).toBeNull();
+  });
+
   it('preserves existing query parameters on a Postgres URL', () => {
-    const raw = 'postgresql://sci:sci@localhost:5432/sci_healthcare?schema=public&sslmode=require';
+    const raw =
+      'postgresql://sci:sci@localhost:5432/sci_healthcare?schema=public&sslmode=require&pgbouncer=true';
     const result = buildDatabaseUrl(raw, {
       poolSize: 10,
       statementTimeoutMs: 5000,
@@ -60,6 +74,7 @@ describe('buildDatabaseUrl', () => {
     const parsed = new URL(result);
     expect(parsed.searchParams.get('schema')).toBe('public');
     expect(parsed.searchParams.get('sslmode')).toBe('require');
+    expect(parsed.searchParams.get('pgbouncer')).toBe('true');
     expect(parsed.searchParams.get('connection_limit')).toBe('10');
     expect(parsed.searchParams.get('statement_timeout')).toBe('5000');
   });
@@ -89,9 +104,9 @@ describe('buildDatabaseUrl', () => {
     }
   });
 
-  it('returns raw URL unchanged when no options are provided', () => {
+  it('does not enable PgBouncer transaction-mode compatibility by default', () => {
     const raw = 'postgresql://sci:sci@localhost:5432/sci_healthcare';
-    expect(buildDatabaseUrl(raw)).toBe(raw);
-    expect(buildDatabaseUrl(raw, {})).toBe(raw);
+    expect(new URL(buildDatabaseUrl(raw)).searchParams.get('pgbouncer')).toBeNull();
+    expect(new URL(buildDatabaseUrl(raw, {})).searchParams.get('pgbouncer')).toBeNull();
   });
 });

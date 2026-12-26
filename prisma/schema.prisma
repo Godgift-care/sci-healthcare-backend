@@ -639,6 +639,26 @@ model WebhookDelivery {
   @@index([deliveredAt, abandonedAt, nextAttemptAt])
 }
 
+/// A webhook subscription managed through the API by the frontend UI.
+///
+/// Environment-configured endpoints (`WEBHOOK_ENDPOINTS` / `WEBHOOK_URLS`)
+/// stay supported and are combined with the active rows here when an event is
+/// queued. `events` is a JSON array of contract event names, or null for all
+/// events; `secret` is the per-subscription HMAC key, or null to use the
+/// deployment's configured `WEBHOOK_SECRETS` / `WEBHOOK_SECRET`.
+model WebhookSubscription {
+  id        String   @id
+  url       String   @unique
+  secret    String?
+  events    String?
+  provider  String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([active])
+}
+
 /// Pre-aggregated daily voucher activity stats for GET /stats/daily.
 ///
 /// Maintained by the indexer in the same transaction as each voucher event,

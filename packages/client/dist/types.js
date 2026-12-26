@@ -25,6 +25,7 @@ export const API_ERROR_CODES = [
     'invalid_limit',
     'unknown_fields',
     'filter_required',
+    'invalid_url',
     // A lookup that found nothing, or an id the read model does not have.
     'provider_not_found',
     'service_not_found',
@@ -35,8 +36,10 @@ export const API_ERROR_CODES = [
     'receipt_not_found',
     'attester_not_found',
     'sponsor_not_found',
+    'webhook_subscription_not_found',
     'route_not_found',
     'method_not_allowed',
+    'webhook_subscription_exists',
     // Refusals that are about the server rather than the request.
     'rate_limited',
     'database_unavailable',

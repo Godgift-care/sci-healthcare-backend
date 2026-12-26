@@ -80,11 +80,27 @@ export function injectDatabaseFaults(injector: DatabaseFaultInjector | null): vo
 export type DatabaseUrlOptions = {
   poolSize?: number | undefined;
   statementTimeoutMs?: number | undefined;
+  /**
+   * Enable PgBouncer transaction-mode compatibility (`pgbouncer=true`), which
+   * disables prepared statements so pooled connections can be reused safely
+   * across clients (#491). Opt-in: only set it when the URL points at a
+   * transaction pooler, because losing prepared statements raises read latency
+   * on a direct Postgres connection.
+   */
+  pgbouncer?: boolean | undefined;
 };
 
 /**
- * Applies connection pool size and statement timeout query parameters to a
- * Postgres database URL. Ignored on non-Postgres URLs (e.g. SQLite file URLs).
+ * Applies connection pool size, statement timeout and PgBouncer transaction-mode
+ * parameters to a Postgres database URL. Ignored on non-Postgres URLs (e.g.
+ * SQLite file URLs).
+ *
+ * Production runs behind PgBouncer in transaction mode, where a connection is
+ * returned to the pool after each transaction. Prisma's prepared statements
+ * are tied to a session, so a deployment behind that pooler needs
+ * `pgbouncer=true`. It is opt-in (`pgbouncer: true` here or `?pgbouncer=true`
+ * in DATABASE_URL): forcing it on a direct connection disables prepared
+ * statements for no benefit and raises read latency.
  */
 export function buildDatabaseUrl(rawUrl: string, options?: DatabaseUrlOptions): string {
   if (!/^postgres(ql)?:\/\//i.test(rawUrl)) {
@@ -92,6 +108,11 @@ export function buildDatabaseUrl(rawUrl: string, options?: DatabaseUrlOptions): 
   }
   try {
     const url = new URL(rawUrl);
+    if (options?.pgbouncer === true) {
+      url.searchParams.set('pgbouncer', 'true');
+    } else if (options?.pgbouncer === false) {
+      url.searchParams.delete('pgbouncer');
+    }
     if (options?.poolSize !== undefined) {
       url.searchParams.set('connection_limit', String(options.poolSize));
     }

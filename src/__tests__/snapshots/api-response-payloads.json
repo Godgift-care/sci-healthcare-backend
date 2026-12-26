@@ -1,4 +1,20 @@
 {
+  "DELETE /v1/webhooks/subscriptions/{id}": {
+    "request": "/v1/webhooks/subscriptions/sub-1",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "sub-1",
+      "url": "https://clinic.example/hook",
+      "events": null,
+      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+      "active": false,
+      "hasSecret": true,
+      "createdAt": "2026-10-11T12:00:00.000Z",
+      "updatedAt": "<timestamp>",
+      "deleted": true
+    }
+  },
   "GET /.well-known/security.txt": {
     "request": "/.well-known/security.txt",
     "status": 200,
@@ -2110,6 +2126,94 @@
           "isRefundable": false
         }
       ]
+    }
+  },
+  "GET /v1/webhooks/subscriptions": {
+    "request": "/v1/webhooks/subscriptions",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "total": 1,
+      "limit": 50,
+      "offset": 0,
+      "subscriptions": [
+        {
+          "id": "sub-1",
+          "url": "https://clinic.example/hook",
+          "events": [
+            "voucher_settled"
+          ],
+          "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "active": true,
+          "hasSecret": true,
+          "createdAt": "2026-10-11T12:00:00.000Z",
+          "updatedAt": "2026-10-11T12:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "GET /v1/webhooks/subscriptions/{id}": {
+    "request": "/v1/webhooks/subscriptions/sub-1",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "sub-1",
+      "url": "https://clinic.example/hook",
+      "events": [
+        "voucher_settled"
+      ],
+      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+      "active": true,
+      "hasSecret": true,
+      "createdAt": "2026-10-11T12:00:00.000Z",
+      "updatedAt": "2026-10-11T12:00:00.000Z"
+    }
+  },
+  "PATCH /v1/webhooks/subscriptions/{id}": {
+    "request": "/v1/webhooks/subscriptions/sub-1",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "sub-1",
+      "url": "https://clinic.example/hook",
+      "events": null,
+      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+      "active": false,
+      "hasSecret": true,
+      "createdAt": "2026-10-11T12:00:00.000Z",
+      "updatedAt": "<timestamp>"
+    }
+  },
+  "POST /v1/webhooks/subscriptions": {
+    "request": "/v1/webhooks/subscriptions",
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "<generated>",
+      "url": "https://clinic.example/second-hook",
+      "events": [
+        "voucher_settled"
+      ],
+      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+      "active": true,
+      "hasSecret": true,
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>"
+    }
+  },
+  "POST /v1/webhooks/test": {
+    "request": "/v1/webhooks/test",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "delivered": true,
+      "status": 200,
+      "latencyMs": 0,
+      "deliveryId": "<generated>",
+      "event": "ping",
+      "url": "https://clinic.example.test/hook",
+      "error": null
     }
   }
 }

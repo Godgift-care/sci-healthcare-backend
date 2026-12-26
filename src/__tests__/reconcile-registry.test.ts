@@ -91,6 +91,56 @@ describe('registry reconciliation', () => {
     expect(await prisma.reconcileMismatch.count()).toBe(0);
   });
 
+  it('skips providers without services and counts read errors without fixing', async () => {
+    const noServices = 'GNOOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK';
+    await prisma.provider.create({
+      data: {
+        address: noServices,
+        name: 'Chain Clinic',
+        country: 'NG',
+        status: 'Active',
+        registeredAt: new Date(0),
+      },
+    });
+    const result = await reconcileRegistry({
+      read: {
+        ...read,
+        provider: async () => ({ name: 'Chain Clinic', country: 'NG', status: 1 }),
+      },
+    });
+    expect(result.matched).toBeGreaterThanOrEqual(1);
+
+    const servicesFail = await reconcileRegistry({
+      read: {
+        ...read,
+        services: async () => {
+          throw new Error('services unavailable');
+        },
+      },
+    });
+    expect(servicesFail.errors).toBeGreaterThanOrEqual(1);
+
+    const missingService = await reconcileRegistry({
+      read: {
+        ...read,
+        services: async () => [],
+        service: async () => null,
+      },
+    });
+    expect(missingService.errors).toBeGreaterThanOrEqual(1);
+
+    const serviceThrows = await reconcileRegistry({
+      read: {
+        ...read,
+        services: async () => [],
+        service: async () => {
+          throw new Error('service unavailable');
+        },
+      },
+    });
+    expect(serviceThrows.errors).toBeGreaterThanOrEqual(1);
+  });
+
   it('reads inactive services individually because get_services excludes them', async () => {
     const result = await reconcileRegistry({
       read: {

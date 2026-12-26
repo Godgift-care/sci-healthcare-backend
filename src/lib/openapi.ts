@@ -54,6 +54,8 @@ export type ResponseDoc = {
 
 /** Everything one route answers: its success body and its failure statuses. */
 export type OperationDoc = {
+  /** Success status when it is not 200 (POST create answers 201). */
+  okStatus?: string;
   ok: ResponseDoc;
   /**
    * Every status the route can return besides `200`. The set is read off the
@@ -245,7 +247,9 @@ export const openapiDocsTransform: SwaggerTransformObject = (documentObject) => 
       const doc = API_DOCS[docKey(method, url)];
       if (doc === undefined) continue;
       const responses = (operation.responses ??= {});
-      documentStatus(responses, '200', doc.ok);
+      const okStatus = doc.okStatus ?? '200';
+      if (okStatus !== '200') delete responses['200'];
+      documentStatus(responses, okStatus, doc.ok);
       for (const [status, error] of Object.entries(doc.errors ?? {})) {
         documentStatus(responses, status, error);
       }

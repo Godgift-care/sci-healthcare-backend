@@ -20,9 +20,10 @@ import {
   webhookDeliveriesTotal,
   webhookDeliveryDuration,
 } from './metrics.js';
-import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
-import { isTracingEnabled, traceContextHeaders, withSpan } from '../tracing.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
+import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
+import { activeSubscriptionEndpoints } from './webhook-subscriptions.js';
+import { isTracingEnabled, traceContextHeaders, withSpan } from '../tracing.js';
 
 export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 
@@ -209,7 +210,7 @@ export function webhookSignatureHeader(body: string, secrets: readonly string[])
  */
 export function endpointWantsEvent(
   endpoint: Pick<WebhookEndpoint, 'events' | 'provider'>,
-  event: Pick<VoucherWebhookEvent, 'event' | 'provider'>,
+  event: { event: string; provider?: string | null },
 ): boolean {
   if (endpoint.events !== null && !endpoint.events.includes(event.event)) return false;
   if (endpoint.provider !== null && endpoint.provider !== (event.provider ?? null)) return false;
@@ -247,11 +248,18 @@ export function deliveryId(eventId: string, url: string): string {
 export async function enqueueWebhook(
   tx: Prisma.TransactionClient,
   event: WebhookEvent,
-  endpoints: readonly WebhookEndpoint[] = WEBHOOK_ENDPOINTS,
+  endpoints?: readonly WebhookEndpoint[],
 ): Promise<void> {
+  // Operators configure endpoints with environment variables; the management
+  // UI adds active subscriptions in the database. Explicit endpoints (tests)
+  // replace both so a test stays isolated from rows other files created.
+  const targetsAll = endpoints ?? [
+    ...WEBHOOK_ENDPOINTS,
+    ...(await activeSubscriptionEndpoints(tx)),
+  ];
   // A filtered-out event produces no row at all: an endpoint that asked for
   // one clinic's `voucher_settled` does not get a row it will never be sent.
-  const targets = endpoints.filter((endpoint) => endpointWantsEvent(endpoint, event));
+  const targets = targetsAll.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
   const payload = JSON.stringify(webhookPayload(event));
   for (const endpoint of targets) {
@@ -588,9 +596,16 @@ export class WebhookDispatcher {
    * the global list. A row whose URL is no longer configured still gets a
    * signature rather than an unsigned request.
    */
-  private secretsFor(url: string): readonly string[] {
+  private async secretsFor(url: string): Promise<readonly string[]> {
     const endpoint = this.endpoints.find((candidate) => candidate.url === url);
-    return endpoint !== undefined && endpoint.secrets.length > 0 ? endpoint.secrets : this.secrets;
+    if (endpoint !== undefined && endpoint.secrets.length > 0) return endpoint.secrets;
+    // A subscription managed through the UI can exist without a matching
+    // environment entry; its own key signs rows addressed to it.
+    if (endpoint === undefined) {
+      const subscription = await prisma.webhookSubscription.findUnique({ where: { url } });
+      if (subscription?.secret) return [subscription.secret];
+    }
+    return this.secrets;
   }
 
   start(): void {
@@ -707,7 +722,10 @@ export class WebhookDispatcher {
   private async post(row: OutboxRow, attempts: number): Promise<Response> {
     const headers: Record<string, string> = {
       'content-type': 'application/json',
-      [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
+      [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(
+        row.payload,
+        await this.secretsFor(row.url),
+      ),
       [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
       [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
     };
