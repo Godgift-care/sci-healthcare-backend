@@ -230,8 +230,11 @@ jobs:
           node-version: '22'
       - run: node --test .github/scripts/automerge.test.cjs .github/scripts/security-scan.test.cjs
 
+  # Runs a subset of the load test on every pull request and compares p99
+  # latency against the baseline on the main branch (#493). A regression past
+  # the committed tolerance fails the job and therefore the pull request.
   perf:
-    name: read latency benchmark (postgres)
+    name: read latency benchmark (postgres, p99 regression check)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -251,6 +254,9 @@ jobs:
       DATABASE_URL: 'postgresql://sci:sci@localhost:5432/sci_healthcare_test'
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full refs so the baseline can be read from the main branch.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -258,4 +264,37 @@ jobs:
       - run: npm ci
       - run: ./scripts/use-postgres.sh
       - run: npx prisma generate
-      - run: npm run perf:check
+      - name: Compare p99 latency against the main branch baseline (#493)
+        run: |
+          git fetch origin main --depth=1
+          if git show origin/main:scripts/perf-baseline.json > "$RUNNER_TEMP/perf-baseline-main.json"; then
+            echo "Using scripts/perf-baseline.json from origin/main"
+          else
+            echo "::warning::Could not read the main branch baseline; using the pull request baseline"
+            cp scripts/perf-baseline.json "$RUNNER_TEMP/perf-baseline-main.json"
+          fi
+          # main may still carry the older p95-only baseline. Fill in p99
+          # thresholds (and new routes) from the pull request baseline so the
+          # check compares p99 with p99, while main's values always win when
+          # present.
+          node -e "
+            const fs = require('node:fs');
+            const file = process.env.RUNNER_TEMP + '/perf-baseline-main.json';
+            const main = JSON.parse(fs.readFileSync(file, 'utf8'));
+            const pr = JSON.parse(fs.readFileSync('scripts/perf-baseline.json', 'utf8'));
+            const routes = { ...(main.routes || {}) };
+            for (const [route, target] of Object.entries(pr.routes || {})) {
+              const base = routes[route];
+              if (!base) {
+                routes[route] = target;
+                continue;
+              }
+              routes[route] = {
+                ...target,
+                ...base,
+                ...(base.p99 === undefined && target.p99 !== undefined ? { p99: target.p99 } : {}),
+              };
+            }
+            fs.writeFileSync(file, JSON.stringify({ ...pr, ...main, routes }, null, 2));
+          "
+          npm run perf:check -- --baseline "$RUNNER_TEMP/perf-baseline-main.json"

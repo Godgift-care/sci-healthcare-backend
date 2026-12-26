@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
+import { amountKey } from '../../lib/amounts.js';
 import {
   decodeCursor,
   decodeSortCursor,
@@ -15,7 +16,7 @@ import { LIST_ROUTE_RATE_LIMIT } from '../../lib/rate-limits.js';
 import { serviceLabels } from '../../lib/services.js';
 import { matchesByOriginalVoucherId } from '../../lib/sponsors.js';
 import * as voucherRepository from '../../repositories/vouchers.js';
-import type { VoucherFilter } from '../../repositories/vouchers.js';
+import type { VoucherFilter, VoucherRow, VoucherSort } from '../../repositories/vouchers.js';
 import { parseWithin, voucherSelect } from './query.js';
 import { serialise, serialisePage } from './serialiser.js';
 import type { Include } from './schema.js';
@@ -87,6 +88,43 @@ async function pageByUpdated(
     nextCursor,
     vouchers: fieldSet ? vouchers.map((v) => applyFields(v, fieldSet)) : vouchers,
   };
+}
+
+/**
+ * The cursor after `last` in this ordering. The historical newest-first walk
+ * keeps its original format; every other ordering records which one it is, so
+ * it cannot be resumed as a different walk and skip rows (#424).
+ */
+// `sort=updated` is answered by `pageByUpdated`, which builds its own
+// `(updatedAt, id)` cursor (#234); this walk never sees it, and excluding
+// it here lets `last[sort]` stay a checked index into `VoucherRow`.
+function voucherCursor(
+  last: VoucherRow,
+  sort: Exclude<VoucherSort, 'updated'>,
+  order: 'asc' | 'desc',
+): string {
+  if (sort === 'createdAt' && order === 'desc') return encodeCursor(last.createdAt, last.id);
+  const value = sort === 'amount' ? amountKey(last.amount) : last[sort];
+  return encodeSortCursor(value, last.id, sort, order);
+}
+
+/** The sort value and id a cursor points after, or a 400 for the wrong walk. */
+function readVoucherCursor(cursor: string, sort: VoucherSort, order: 'asc' | 'desc') {
+  const sorted = decodeSortCursor(cursor);
+  const legacy = sorted ? null : decodeCursor(cursor);
+  const issuedFor = sorted ? `${sorted.sort} ${sorted.order}` : 'createdAt desc';
+  const raw = sorted?.value ?? legacy?.createdAt;
+  const id = sorted?.id ?? legacy?.id;
+  const value = raw === undefined ? undefined : sort === 'amount' ? raw : new Date(raw);
+  if (
+    id === undefined ||
+    value === undefined ||
+    issuedFor !== `${sort} ${order}` ||
+    (value instanceof Date && Number.isNaN(value.getTime()))
+  ) {
+    throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
+  }
+  return { id, value };
 }
 
 export function registerVoucherList(app: FastifyInstance): void {
@@ -195,20 +233,18 @@ export function registerVoucherList(app: FastifyInstance): void {
       }
 
       if (cursor) {
-        const decoded = decodeCursor(cursor);
-        if (!decoded) {
-          throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
-        }
         const rows = await voucherRepository.listVouchersAfter({
           filter,
-          after: { createdAt: new Date(decoded.createdAt), id: decoded.id },
+          after: readVoucherCursor(cursor, sort, order),
+          sort,
+          order,
           select: voucherSelect(fieldSet),
           take: limit + 1,
         });
         const hasNext = rows.length > limit;
         const page = hasNext ? rows.slice(0, limit) : rows;
         const last = page[page.length - 1];
-        const nextCursor = hasNext && last ? encodeCursor(last.createdAt, last.id) : null;
+        const nextCursor = hasNext && last ? voucherCursor(last, sort, order) : null;
         const link = nextPageLink(req.url, nextCursor);
         if (link) reply.header('link', link);
         // #247: a keyset page does not count unless asked, because that would
@@ -240,7 +276,7 @@ export function registerVoucherList(app: FastifyInstance): void {
       const hasNext = rows.length > limit;
       const page = hasNext ? rows.slice(0, limit) : rows;
       const last = page[page.length - 1];
-      const nextCursor = hasNext && last ? encodeCursor(last.createdAt, last.id) : undefined;
+      const nextCursor = hasNext && last ? voucherCursor(last, sort, order) : undefined;
       const link = nextPageLink(req.url, nextCursor);
       if (link) reply.header('link', link);
       return {
