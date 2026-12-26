@@ -2137,7 +2137,7 @@
   },
   "GET /vouchers": {
     "ok": {
-      "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `refundableAt` and the two `is\u2026` flags come from the same contract timing rules the app uses to choose which buttons to show.",
+      "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `serviceCode` narrows the page to one care service and combines with every other filter and with cursor pagination. `refundableAt` and the two `is\u2026` flags come from the same contract timing rules the app uses to choose which buttons to show.",
       "example": {
         "total": 3,
         "limit": 2,
@@ -2209,7 +2209,7 @@
     },
     "errors": {
       "400": {
-        "description": "`error: invalid_query` for a filter outside its range or an unknown `include`/`fields`, `filter_required` when the page would walk the whole read model, or `invalid_cursor` for a `cursor` this route did not issue.",
+        "description": "`error: invalid_query` for a filter outside its range (including a non-numeric `serviceCode`) or an unknown `include`/`fields`, `filter_required` when the page would walk the whole read model, or `invalid_cursor` for a `cursor` this route did not issue.",
         "example": {
           "error": "invalid_query",
           "message": "Invalid query parameters",
@@ -2282,7 +2282,7 @@
   },
   "GET /vouchers.csv": {
     "ok": {
-      "description": "The same rows as `GET /vouchers` as RFC 4180 CSV, one line per voucher, for a finance desk that wants a spreadsheet. `limit` and pagination do not apply: the whole filtered set streams.",
+      "description": "The same rows as `GET /vouchers` as RFC 4180 CSV, one line per voucher, for a finance desk that wants a spreadsheet. The same filters apply, including `serviceCode`; `limit` and pagination do not: the whole filtered set streams.",
       "mediaType": "text/csv",
       "example": "id,funder,providerAddress,providerName,providerCountry,serviceCode,serviceLabel,amount,amountDisplay,status,createdAt,expiresAt,claimedAt,attestedAt,disputeDeadline,disputeReason,settledNet,settledFee,refundableAt,isSettleable,isRefundable\n9100000000001,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,201,Routine bloodwork,25000000,2.5000000,Claimed,2026-06-02T04:03:55.837Z,2026-11-18T22:23:09.725Z,2026-06-05T04:03:55.837Z,2026-06-06T04:03:55.837Z,2026-06-09T04:03:55.837Z,,24375000,625000,2026-11-25T22:23:09.725Z,false,false\n9100000000002,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,201,Routine bloodwork,25000000,2.5000000,Settled,2026-06-02T04:03:55.837Z,2026-07-06T04:03:55.837Z,2026-06-05T04:03:55.837Z,2026-06-06T04:03:55.837Z,2026-06-09T04:03:55.837Z,,24375000,625000,,false,false\n9100000000003,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,101,Outpatient consult,15000000,1.5000000,Funded,2026-11-17T14:26:16.389Z,2026-11-19T04:26:16.389Z,,,,,,,2026-11-19T04:26:16.389Z,false,false\n"
     },

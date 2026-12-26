@@ -523,6 +523,7 @@ export type ListVouchersParams = {
     funder?: string;
     provider?: string;
     beneficiaryRef?: string;
+    serviceCode?: number;
     status?: VoucherStatus[] | string;
     createdFrom?: string;
     createdTo?: string;
@@ -556,6 +557,7 @@ export type CsvVouchersParams = {
     funder?: string;
     provider?: string;
     beneficiaryRef?: string;
+    serviceCode?: number;
     status?: VoucherStatus[] | string;
 };
 export type ListReceiptsParams = {

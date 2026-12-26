@@ -536,12 +536,12 @@ told about voucher events. `/ready` is what makes that visible.
 
 ### What to do
 
-1. **Is the delivery loop running?** It runs in the process that starts the
-   dispatcher (combined mode, or the API process in a split deployment);
-   look for `webhook delivery started` at boot and a recent
-   `webhook delivery cycle failed` if it is erroring. A process with no such
-   line at all has webhooks disabled — check `WEBHOOK_URLS` and
-   `WEBHOOK_SECRET`.
+1. **Is the delivery loop running?** It runs in the dedicated webhook worker
+   (`npm run start:webhooks`, `npm run dev:webhooks` in development); look for
+   `sci-healthcare webhook worker running` and `webhook delivery started` at
+   boot, and a recent `webhook delivery cycle failed` if it is erroring. A
+   worker with no `webhook delivery started` line has webhooks disabled — check
+   `WEBHOOK_URLS`, `WEBHOOK_ENDPOINTS` and `WEBHOOK_SECRET`.
 2. **Is it the endpoint?** The log line `webhook delivery failed` carries
    `url`, `attempts`, `error` and `abandoned`. `HTTP 5xx`, `408` and `429`
    are retried; any other 4xx is permanent and abandons the delivery
