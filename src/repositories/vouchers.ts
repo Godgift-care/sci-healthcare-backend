@@ -224,6 +224,15 @@ export function listVoucherBatch(filter: VoucherFilter, take: number, afterId?: 
   });
 }
 
+/** The voucher id when it exists, or null; routes that need only existence. */
+export async function findVoucherId(id: string): Promise<string | null> {
+  const row = await prisma.voucher.findUnique({
+    where: { id },
+    select: { id: true },
+  });
+  return row?.id ?? null;
+}
+
 export function findVoucherWithProvider(id: string) {
   return prisma.voucher.findUnique({ where: { id }, include: { provider: true } });
 }

@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../../db.js';
 import { ApiError } from '../../lib/errors.js';
 import { voucherClaimUrl, voucherQrPng, voucherQrSvg } from '../../lib/voucher-qr.js';
+import * as voucherRepository from '../../repositories/vouchers.js';
 
 const qrQuery = z.object({
   /** Default SVG keeps `?format=` optional and works in an `<img>` directly. */
@@ -34,16 +34,13 @@ export function registerVoucherQr(app: FastifyInstance): void {
         throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
       }
 
-      const voucher = await prisma.voucher.findUnique({
-        where: { id },
-        select: { id: true },
-      });
-      if (!voucher) {
+      const voucherId = await voucherRepository.findVoucherId(id);
+      if (!voucherId) {
         throw new ApiError(404, 'voucher_not_found', 'Voucher not found');
       }
 
-      const claimUrl = voucherClaimUrl(voucher.id);
-      const filename = `voucher-${safeFilename(voucher.id)}`;
+      const claimUrl = voucherClaimUrl(voucherId);
+      const filename = `voucher-${safeFilename(voucherId)}`;
 
       if (parsed.data.format === 'svg') {
         const svg = await voucherQrSvg(claimUrl);
