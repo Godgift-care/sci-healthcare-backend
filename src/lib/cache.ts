@@ -40,6 +40,7 @@ export const NO_STORE = 'no-store';
 const CACHEABLE_ROUTES = new Set([
   '/providers',
   '/providers/:address',
+  '/providers/:address/onboarding',
   '/providers/:address/history',
   '/providers/:address/services',
   '/providers/:address/services/:code/history',
@@ -49,6 +50,8 @@ const CACHEABLE_ROUTES = new Set([
   '/vouchers',
   '/vouchers/due',
   '/vouchers/:id',
+  '/vouchers/:id/qr',
+  '/disputes/:id/timeline',
   '/receipts',
   '/receipts/summary',
   '/receipts/:voucherId',
