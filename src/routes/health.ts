@@ -122,6 +122,41 @@ type StatsResponse = {
   faucetWallets: number;
 };
 
+type AggregateStatsResponse = {
+  totalVouchers: number;
+  totalValue: string;
+  activeProviders: number;
+  settlementRate: string;
+};
+
+const aggregateStatsResponse = z.object({
+  totalVouchers: z.number().int().nonnegative(),
+  totalValue: z
+    .string()
+    .describe('Sum of every voucher amount, as an exact base-unit i128 decimal string.'),
+  activeProviders: z.number().int().nonnegative(),
+  settlementRate: z
+    .string()
+    .describe('Settled vouchers divided by total vouchers, fixed to four decimal places.'),
+});
+
+/** System-wide programme KPIs for the dashboard aggregate endpoint (#456). */
+async function aggregateStats(): Promise<AggregateStatsResponse> {
+  const [totalVouchers, totalValue, activeProviders, settledVouchers] = await Promise.all([
+    voucherRepository.countVouchers(),
+    statsRepository.totalVoucherValue(),
+    providerRepository.countProviders({ status: 'Active' }),
+    voucherRepository.countVouchers({ status: ['Settled'] }),
+  ]);
+
+  return {
+    totalVouchers,
+    totalValue,
+    activeProviders,
+    settlementRate: fixedRate(settledVouchers, totalVouchers),
+  };
+}
+
 /**
  * The computed answers for the aggregate routes, each tagged with the ledger
  * it was computed from (#320).
@@ -132,6 +167,7 @@ type StatsResponse = {
  * nothing in the read model can change without the indexer advancing it.
  */
 const statsMemo = ledgerMemo<StatsResponse>();
+const aggregateMemo = ledgerMemo<AggregateStatsResponse>();
 const funnelMemo = ledgerMemo<Awaited<ReturnType<typeof funnelStats>>>();
 
 /**
@@ -500,37 +536,33 @@ export function healthRoutes(app: FastifyInstance): void {
     {
       schema: { tags: ['health'], summary: 'Aggregate dashboard counters' },
     },
+    async () => currentStats(await lastIndexedLedger()),
+  );
+
+  /**
+   * System-wide KPIs for programme dashboards (#456): total vouchers, total
+   * voucher value, active providers and the settlement rate. The response is
+   * cached until the cursor moves, like the other aggregate routes.
+   */
+  app.get(
+    '/stats/aggregate',
+    {
+      schema: {
+        tags: ['health'],
+        summary: 'System-wide programme KPI aggregate',
+        description:
+          'Returns total vouchers, total voucher value in base units, active providers ' +
+          'and settlement rate (settled vouchers divided by total vouchers, four decimals).',
+        response: { 200: aggregateStatsResponse },
+      },
+    },
     async () => {
       const currentLedger = await lastIndexedLedger();
-      const cached = statsMemo.peek('', currentLedger);
+      const cached = aggregateMemo.peek('', currentLedger);
       if (cached !== undefined) return cached;
 
-      const [providers, activeProviders, vouchers, totals, receipts, faucetDrips, faucetWallets] =
-        await Promise.all([
-          providerRepository.countProviders(),
-          providerRepository.countProviders({ status: 'Active' }),
-          voucherRepository.countVouchers(),
-          statsRepository.settledTotals(),
-          receiptRepository.countReceipts(),
-          statsRepository.countFaucetDrips(),
-          statsRepository.countFaucetWallets(),
-        ]);
-
-      const result: StatsResponse = {
-        providers,
-        activeProviders,
-        vouchers,
-        settledVouchers: totals.settledVouchers,
-        settledValue: totals.settledValue,
-        feesCollected: totals.feesCollected,
-        receipts,
-        // Both are 0 when no FAUCET_CONTRACT_ID is configured, because no
-        // drip event ever reaches the indexer.
-        faucetDrips,
-        faucetWallets,
-      };
-
-      statsMemo.remember('', currentLedger, result);
+      const result = await aggregateStats();
+      aggregateMemo.remember('', currentLedger, result);
       return result;
     },
   );
@@ -602,24 +634,111 @@ export function healthRoutes(app: FastifyInstance): void {
     }
     const { days, granularity, fill } = parsed.data;
 
-    // Anchor the window to UTC midnight so a day boundary is a day boundary
-    // regardless of the server's timezone. `to` is exclusive for the query.
-    const now = new Date();
-    const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-    const fromMs = todayUtcMs - (days - 1) * MS_PER_DAY;
+    return dailySeries(days, granularity, fill);
+  });
 
-    const fromDateStr = utcDateString(new Date(fromMs));
-    const toDateStr = utcDateString(new Date(todayUtcMs));
+  summaryRoute(app);
+}
 
-    const stats = await statsRepository.listDailyStats(fromDateStr, toDateStr);
+/** The `GET /stats` counters, memoized per ledger (#320). */
+async function currentStats(currentLedger: number | null): Promise<StatsResponse> {
+  const cached = statsMemo.peek('', currentLedger);
+  if (cached !== undefined) return cached;
 
-    return {
-      days,
-      granularity,
-      fill,
-      from: new Date(fromMs).toISOString(),
-      to: new Date(todayUtcMs).toISOString(),
-      series: aggregateDailySeries(stats, fromDateStr, toDateStr, granularity, fill),
-    };
+  const [providers, activeProviders, vouchers, totals, receipts, faucetDrips, faucetWallets] =
+    await Promise.all([
+      providerRepository.countProviders(),
+      providerRepository.countProviders({ status: 'Active' }),
+      voucherRepository.countVouchers(),
+      statsRepository.settledTotals(),
+      receiptRepository.countReceipts(),
+      statsRepository.countFaucetDrips(),
+      // Distinct wallets, which is the figure worth reporting: one person
+      // pressing the faucet button four times is not four people.
+      statsRepository.countFaucetWallets(),
+    ]);
+
+  const result: StatsResponse = {
+    providers,
+    activeProviders,
+    vouchers,
+    settledVouchers: totals.settledVouchers,
+    settledValue: totals.settledValue,
+    feesCollected: totals.feesCollected,
+    receipts,
+    // Both are 0 when no FAUCET_CONTRACT_ID is configured, because no
+    // drip event ever reaches the indexer.
+    faucetDrips,
+    faucetWallets,
+  };
+
+  statsMemo.remember('', currentLedger, result);
+  return result;
+}
+
+/** The `GET /stats/daily` body for a window ending today. */
+async function dailySeries(days: number, granularity: 'day' | 'week' | 'month', fill: boolean) {
+  // Anchor the window to UTC midnight so a day boundary is a day boundary
+  // regardless of the server's timezone. `to` is exclusive for the query.
+  const now = new Date();
+  const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const fromMs = todayUtcMs - (days - 1) * MS_PER_DAY;
+
+  const fromDateStr = utcDateString(new Date(fromMs));
+  const toDateStr = utcDateString(new Date(todayUtcMs));
+
+  const stats = await statsRepository.listDailyStats(fromDateStr, toDateStr);
+
+  return {
+    days,
+    granularity,
+    fill,
+    from: new Date(fromMs).toISOString(),
+    to: new Date(todayUtcMs).toISOString(),
+    series: aggregateDailySeries(stats, fromDateStr, toDateStr, granularity, fill),
+  };
+}
+
+/** How far back the summary's `recentActivity` reaches. */
+const SUMMARY_DAYS = 7;
+
+async function summaryAggregates(ledger: number | null) {
+  const [totals, recentActivity, statuses] = await Promise.all([
+    currentStats(ledger),
+    dailySeries(SUMMARY_DAYS, 'day', true),
+    voucherRepository.countVouchersByStatus(),
+  ]);
+  return {
+    totals,
+    recentActivity,
+    vouchersByStatus: Object.fromEntries(statuses.map((s) => [s.status, s.count])),
+  };
+}
+
+const summaryMemo = ledgerMemo<Awaited<ReturnType<typeof summaryAggregates>>>();
+
+/** Read on every request: the chain moves even while the cursor does not. */
+async function indexerLag(ledger: number | null) {
+  try {
+    const latestLedger = (await server.getLatestLedger()).sequence;
+    return { latestLedger, lagLedgers: ledger === null ? null : latestLedger - ledger };
+  } catch {
+    return { latestLedger: null, lagLedgers: null };
+  }
+}
+
+/** The headline numbers for a lightweight dashboard in one request (#419). */
+function summaryRoute(app: FastifyInstance): void {
+  // Hidden from the OpenAPI document; described in docs/api-reference.md.
+  app.get('/summary', { schema: { hide: true } }, async () => {
+    const ledger = await lastIndexedLedger();
+    // Keyed by day as well, so the activity window rolls over at midnight UTC.
+    const key = utcDateString(new Date());
+    let aggregates = summaryMemo.peek(key, ledger);
+    if (aggregates === undefined) {
+      aggregates = await summaryAggregates(ledger);
+      summaryMemo.remember(key, ledger, aggregates);
+    }
+    return { ledger, ...(await indexerLag(ledger)), ...aggregates };
   });
 }
