@@ -114,14 +114,6 @@ the `allowed` list.
 
 `404`. No dispute has been raised for the given voucher.
 
-### failure_not_found
-
-`404`. No unresolved projection failure has that id. A failure that was resolved is no longer listed.
-
-### unauthorized
-
-`401`. The route needs an operator API key in `x-api-key`, from the list in `OPERATOR_API_KEY_HASHES`. Integrator keys in `API_KEY_HASHES` only raise rate limits.
-
 ### attester_not_found
 
 `404`. No attester with this address has been indexed.
