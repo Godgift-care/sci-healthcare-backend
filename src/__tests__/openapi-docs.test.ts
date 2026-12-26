@@ -146,12 +146,12 @@ describe('error responses for every route (#296)', () => {
   });
 
   it('refers every error body to the shared problem schema', () => {
-    // The readiness report is the only documented error with no schema at all:
-    // a failed check is an answer, not a rejected request, so it gets the
+    // The two health reports are the only documented errors with no schema at
+    // all: a failed check is an answer, not a rejected request, so they get the
     // example and nothing that a client generator would have to trust.
     // Everything else points at the one shared schema. A route that declared its
     // own would also be serialised by it, which strips the members it omits.
-    const NO_SCHEMA = new Set(['GET /ready 503']);
+    const NO_SCHEMA = new Set(['GET /ready 503', 'GET /health/details 503']);
     const envelope = JSON.stringify({ $ref: '#/components/schemas/ErrorEnvelope' });
     const wrong: string[] = [];
     for (const op of operations) {
