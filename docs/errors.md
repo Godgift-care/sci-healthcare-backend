@@ -130,6 +130,18 @@ the `allowed` list.
 
 `404`. The matching desk has never seen this sponsor.
 
+### failure_not_found
+
+`404`. No unresolved projection failure has this id; it was never recorded, or it has since been
+resolved.
+
+## Not allowed
+
+### unauthorized
+
+`401`. The route needs an operator API key. Send one in `x-api-key` that is listed in
+`OPERATOR_API_KEY_HASHES`.
+
 ## Try again later
 
 ### rate_limited
