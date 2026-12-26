@@ -97,11 +97,23 @@ const statusList = z
   .transform((s) => s.split(',').map((x) => x.trim()))
   .pipe(z.array(z.enum(STATUSES)).min(1));
 
+/**
+ * A service code is an integer query parameter. Kept as a digit string before
+ * conversion so an empty or fractional value cannot coerce to a number.
+ */
+const serviceCodeParam = z
+  .string()
+  .regex(/^\d+$/, 'must be a non-negative integer')
+  .transform((value) => Number(value))
+  .pipe(z.number().int().min(0).max(2_147_483_647))
+  .optional();
+
 export const listQuery = z
   .object({
     funder: accountAddress.optional(),
     provider: accountAddress.optional(),
     beneficiaryRef: z.string().max(64).refine(isValidRef, 'must be 64 hex characters').optional(),
+    serviceCode: serviceCodeParam,
     status: statusList.optional(),
     createdFrom: z.string().max(64).datetime({ offset: true }).optional(),
     createdTo: z.string().max(64).datetime({ offset: true }).optional(),
@@ -138,6 +150,7 @@ export const csvQuery = z.object({
   funder: accountAddress.optional(),
   provider: accountAddress.optional(),
   beneficiaryRef: z.string().max(64).refine(isValidRef, 'must be 64 hex characters').optional(),
+  serviceCode: serviceCodeParam,
   status: statusList.optional(),
 });
 

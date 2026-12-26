@@ -9,6 +9,7 @@ export type VoucherFilter = {
   funder?: string | undefined;
   provider?: string | undefined;
   beneficiaryRef?: string | undefined;
+  serviceCode?: number | undefined;
   status?: readonly string[] | undefined;
   createdFrom?: Date | undefined;
   createdTo?: Date | undefined;
@@ -72,12 +73,13 @@ function amountBound(base: string): string {
 }
 
 function voucherWhere(filter: VoucherFilter): Prisma.VoucherWhereInput {
-  const { funder, provider, beneficiaryRef, status } = filter;
+  const { funder, provider, beneficiaryRef, serviceCode, status } = filter;
   const { createdFrom, createdTo, minAmount, maxAmount } = filter;
   return {
     ...(funder ? { funder } : {}),
     ...(provider ? { providerAddress: provider } : {}),
     ...(beneficiaryRef ? { beneficiaryRef } : {}),
+    ...(serviceCode !== undefined ? { serviceCode } : {}),
     ...(status ? { status: { in: [...status] } } : {}),
     ...(createdFrom || createdTo
       ? {

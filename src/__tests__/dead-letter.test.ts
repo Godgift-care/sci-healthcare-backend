@@ -7,7 +7,7 @@ import { prisma } from '../db.js';
 import { env } from '../env.js';
 import { registry } from '../lib/metrics.js';
 import { server } from '../stellar/client.js';
-import { retryFailed } from '../stellar/failed.js';
+import { listFailed, retryFailed, showFailed } from '../stellar/failed.js';
 import { Indexer } from '../stellar/indexer.js';
 import { collectEvents } from '../stellar/paging.js';
 
@@ -180,6 +180,48 @@ describe('failed events', () => {
     const row = await prisma.failedEvent.findUniqueOrThrow({ where: { id: 'bad-1' } });
     expect(row.attempts).toBe(2);
     expect(row.error).toBe('still broken');
+  });
+
+  it('lists unresolved failures and shows one decoded event', async () => {
+    stub([failing()]);
+    await new Indexer(fakeLog()).tick();
+
+    const rows = await listFailed();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'bad-1', name: 'provider_status_changed' });
+
+    const shown = await showFailed('bad-1');
+    expect(shown).toMatchObject({ id: 'bad-1', name: 'provider_status_changed' });
+    expect(shown?.decoded?.name).toBe('provider_status_changed');
+    expect(await showFailed('missing-id')).toBeNull();
+  });
+
+  it('shows nothing for a resolved failure and retries a single id with non-Error failures', async () => {
+    await prisma.failedEvent.create({
+      data: {
+        id: 'resolved-1',
+        name: 'provider_status_changed',
+        ledger: 100,
+        raw: JSON.stringify(failing()),
+        error: 'old',
+        attempts: 1,
+        firstSeen: new Date(),
+        lastSeen: new Date(),
+        resolvedAt: new Date(),
+      },
+    });
+    expect(await showFailed('resolved-1')).toBeNull();
+    expect(await listFailed()).toEqual([]);
+
+    stub([failing()]);
+    await new Indexer(fakeLog()).tick();
+    const result = await retryFailed(async () => {
+      throw 'plain string failure';
+    }, 'bad-1');
+    expect(result).toEqual({ retried: 1, recovered: 0, remaining: 1 });
+    const row = await prisma.failedEvent.findUniqueOrThrow({ where: { id: 'bad-1' } });
+    expect(row.error).toBe('plain string failure');
+    expect(row.attempts).toBe(2);
   });
 });
 

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { compareBaseUnits, fromBaseUnits } from '../lib/amounts.js';
+import { nextAvailableSlots, parseServiceHours } from '../lib/availability.js';
 import { env } from '../env.js';
 import { negotiateLanguage } from '../lib/i18n.js';
 import {
@@ -169,6 +170,58 @@ function formatProvider(p: DirectoryRow, openVouchers: number, now: Date) {
     })),
   };
 }
+
+const availabilityQuery = z.object({
+  from: z
+    .string()
+    .refine((value) => !Number.isNaN(Date.parse(value)), 'must be an ISO 8601 instant')
+    .optional(),
+  days: z.coerce.number().int().min(1).max(30).default(7),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
+  slotMinutes: z.coerce.number().int().min(5).max(240).default(30),
+});
+
+const availabilityTimeRange = z.object({
+  open: z.string(),
+  close: z.string(),
+});
+
+const availabilitySchedule = z.object({
+  sun: z.array(availabilityTimeRange),
+  mon: z.array(availabilityTimeRange),
+  tue: z.array(availabilityTimeRange),
+  wed: z.array(availabilityTimeRange),
+  thu: z.array(availabilityTimeRange),
+  fri: z.array(availabilityTimeRange),
+  sat: z.array(availabilityTimeRange),
+});
+
+const providerAvailabilityResponse = z.object({
+  providerAddress: z.string(),
+  name: z.string(),
+  status: z.string(),
+  timezone: z.literal('UTC'),
+  acceptingVouchers: z
+    .boolean()
+    .describe(
+      'True when the clinic is Active, has at least one active and available service, and is below its voucher capacity (capacity 0 or null means unlimited).',
+    ),
+  serviceHours: availabilitySchedule
+    .nullable()
+    .describe('Normalised weekly hours in UTC; null when no parseable hours were published.'),
+  nextAvailableSlots: z.array(
+    z.object({
+      start: z.string(),
+      end: z.string(),
+    }),
+  ),
+  services: z.array(
+    z.object({
+      code: z.number().int(),
+      label: z.string(),
+    }),
+  ),
+});
 
 const providerStatsResponse = z.object({
   address: z.string(),
@@ -533,6 +586,81 @@ export function providerRoutes(app: FastifyInstance): void {
    * the comparison is BigInt; a database or string sort would put `900000000`
    * before `30000000000`.
    */
+  /**
+   * A clinic's service hours and next bookable slots (#487).
+   *
+   * Hours come from the cached off-chain metadata (`metadata.hours`, either a
+   * summary string or a per-day object) and are interpreted in UTC because the
+   * metadata schema carries no timezone. Slots are derived from those hours in
+   * fixed `slotMinutes` windows, starting at or after `from` (default now) and
+   * searching up to `days` calendar days ahead. A clinic that is not Active,
+   * is at capacity, or has no active and available service reports
+   * `acceptingVouchers: false` and an empty slot list.
+   */
+  app.get(
+    '/providers/:address/availability',
+    {
+      schema: {
+        tags: ['providers'],
+        summary: "A clinic's service hours and next available slots",
+        description:
+          "Returns the clinic's normalised weekly service hours in UTC and its " +
+          'next available appointment slots. Query: `from` (ISO 8601 instant, ' +
+          'default now), `days` (1-30, default 7), `limit` (1-100, default 10) ' +
+          'and `slotMinutes` (5-240, default 30). Slots are emitted only while ' +
+          'the clinic is accepting vouchers.',
+        response: { 200: providerAvailabilityResponse },
+      },
+      config: {
+        swaggerTransform: ({ schema, url }) => ({
+          schema: {
+            ...schema,
+            response: {
+              200: z.toJSONSchema(providerAvailabilityResponse, { target: 'draft-7' }),
+            },
+          },
+          url,
+        }),
+      },
+    },
+    async (req) => {
+      const { address } = req.params as { address: string };
+      const parsed = availabilityQuery.safeParse(req.query);
+      if (!parsed.success) {
+        throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
+      }
+      const { from, days, limit, slotMinutes } = parsed.data;
+
+      const provider = await providerRepository.findProviderAvailability(address);
+      if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
+
+      const openVouchers = (await openVoucherCounts([address])).get(address) ?? 0;
+      const belowCapacity =
+        provider.capacity === null || provider.capacity === 0 || openVouchers < provider.capacity;
+      const acceptingVouchers =
+        provider.status === 'Active' && provider.services.length > 0 && belowCapacity;
+
+      const metadata = providerMetadataOf({ metadata: provider.metadata });
+      const serviceHours = parseServiceHours(metadata?.hours);
+      const start = from === undefined ? new Date() : new Date(from);
+      const nextSlots =
+        acceptingVouchers && serviceHours !== null
+          ? nextAvailableSlots(serviceHours, { from: start, days, limit, slotMinutes })
+          : [];
+
+      return {
+        providerAddress: provider.address,
+        name: provider.name,
+        status: provider.status,
+        timezone: 'UTC' as const,
+        acceptingVouchers,
+        serviceHours,
+        nextAvailableSlots: nextSlots,
+        services: provider.services,
+      };
+    },
+  );
+
   app.get(
     '/providers/:address/services',
     {

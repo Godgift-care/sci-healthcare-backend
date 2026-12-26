@@ -12,6 +12,19 @@ export function findIndexerState() {
   return prisma.indexerState.findUnique({ where: { id: 1 } });
 }
 
+/**
+ * Sets the indexer pause flag, returning the saved cursor and the new state,
+ * or null when the indexer has never run.
+ */
+export async function setIndexerPaused(
+  paused: boolean,
+): Promise<{ paused: boolean; lastLedger: number } | null> {
+  const state = await prisma.indexerState.findUnique({ where: { id: 1 } });
+  if (!state) return null;
+  await prisma.indexerState.update({ where: { id: 1 }, data: { paused } });
+  return { paused, lastLedger: state.lastLedger };
+}
+
 /** Events that failed to project and were neither retried nor resolved. */
 export function countUnresolvedFailedEvents(): Promise<number> {
   return prisma.failedEvent.count({ where: { resolvedAt: null } });

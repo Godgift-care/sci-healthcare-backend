@@ -29,4 +29,6 @@ Object.assign(process.env, {
   WEBHOOK_ALLOW_PRIVATE: 'true',
   API_KEY_HASHES: `test:${createHash('sha256').update('test-api-key-for-rate-limit-tests').digest('hex')}`,
   RATE_LIMIT_KEYED_MAX: '150',
+  // Enables the signed admin routes so their HMAC checks are exercised.
+  ADMIN_SIGNING_SECRET: 'test-admin-signing-secret-0123456789',
 });

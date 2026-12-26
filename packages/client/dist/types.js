@@ -43,6 +43,11 @@ export const API_ERROR_CODES = [
     'maintenance_mode',
     'internal_error',
     'stream_full',
+    // Signed admin endpoint refusals (#475).
+    'admin_disabled',
+    'admin_signature_required',
+    'admin_signature_invalid',
+    'indexer_not_initialized',
 ];
 /** Whether an `ApiError.error` is one of the codes the API documents. */
 export function isApiErrorCode(code) {

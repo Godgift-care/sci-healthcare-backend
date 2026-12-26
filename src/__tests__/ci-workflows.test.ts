@@ -359,6 +359,55 @@ describe('links.yml', () => {
   });
 });
 
+describe('docker-publish.yml (#227)', () => {
+  const yml = workflow('docker-publish.yml');
+
+  it('runs on v* release tags and can be exercised by a fork', () => {
+    expect(yml).toMatch(/^on:/m);
+    expect(yml).toMatch(/^ {2}push:/m);
+    expect(yml).toMatch(/^ {6}- 'v\*'$/m);
+    expect(yml).toMatch(/ghcr\.io\/\$\{\{ github\.repository_owner \}\}\/sci-healthcare-backend/);
+  });
+
+  it('publishes a multi-architecture runtime image with version and latest tags', () => {
+    expect(yml).toMatch(/platforms: linux\/amd64,linux\/arm64/);
+    expect(yml).toMatch(/type=raw,value=latest/);
+    expect(yml).toMatch(/type=ref,event=tag/);
+    expect(yml).toMatch(/target: runtime/);
+    expect(yml).toMatch(/push: true/);
+  });
+
+  it('uses only GITHUB_TOKEN and packages: write, and attaches provenance', () => {
+    expect(yml).toMatch(/^ {2}contents: read$/m);
+    expect(yml).toMatch(/^ {2}packages: write$/m);
+    expect(yml).toMatch(/password: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+    expect(yml.match(/secrets\.[A-Z0-9_]+/g)).toEqual(['secrets.GITHUB_TOKEN']);
+    expect(yml).toMatch(/provenance: true/);
+    expect(yml).toMatch(/docker\/login-action@v\d+/);
+    expect(yml).toMatch(/docker\/build-push-action@v\d+/);
+  });
+});
+
+describe('publish-client.yml (#229)', () => {
+  const yml = workflow('publish-client.yml');
+
+  it('publishes on client-v* tags only', () => {
+    expect(yml).toMatch(/^on:/m);
+    expect(yml).toMatch(/^ {2}push:/m);
+    expect(yml).toMatch(/^ {6}- 'client-v\*'$/m);
+  });
+
+  it('uses npm trusted publishing with provenance and no stored token', () => {
+    expect(yml).toMatch(/^ {2}id-token: write$/m);
+    expect(yml).toMatch(/^ {2}contents: read$/m);
+    expect(yml).not.toMatch(/NODE_AUTH_TOKEN|NPM_TOKEN|secrets\.NPM/);
+    expect(yml).toMatch(/npm publish --provenance --access public/);
+    expect(yml).toMatch(/npm pack --dry-run/);
+    expect(yml).toMatch(/npm run client:build/);
+    expect(yml).toMatch(/GITHUB_REF_NAME/);
+  });
+});
+
 describe('lychee.toml', () => {
   const toml = readFileSync(new URL('../../lychee.toml', import.meta.url), 'utf8');
 

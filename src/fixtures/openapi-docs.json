@@ -1299,6 +1299,236 @@
       }
     }
   },
+  "GET /providers/{address}/availability": {
+    "ok": {
+      "description": "The clinic's normalised weekly service hours in UTC (from the cached off-chain metadata) and its next bookable appointment slots. Query: `from` (ISO 8601 instant, default now), `days` (1-30, default 7), `limit` (1-100, default 10) and `slotMinutes` (5-240, default 30). Slots are emitted only when the clinic is accepting vouchers: it must be Active, have at least one active and available service, and be below its capacity cap.",
+      "example": {
+        "providerAddress": "GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU",
+        "name": "Kumasi Community Clinic",
+        "status": "Active",
+        "timezone": "UTC",
+        "acceptingVouchers": true,
+        "serviceHours": {
+          "sun": [],
+          "mon": [{ "open": "08:00", "close": "17:00" }],
+          "tue": [{ "open": "08:00", "close": "17:00" }],
+          "wed": [{ "open": "08:00", "close": "17:00" }],
+          "thu": [{ "open": "08:00", "close": "17:00" }],
+          "fri": [{ "open": "08:00", "close": "17:00" }],
+          "sat": [{ "open": "09:00", "close": "13:00" }]
+        },
+        "nextAvailableSlots": [
+          {
+            "start": "2026-12-21T08:00:00.000Z",
+            "end": "2026-12-21T08:30:00.000Z"
+          },
+          {
+            "start": "2026-12-21T08:30:00.000Z",
+            "end": "2026-12-21T09:00:00.000Z"
+          }
+        ],
+        "services": [{ "code": 101, "label": "Outpatient consult" }]
+      }
+    },
+    "errors": {
+      "400": {
+        "description": "`error: invalid_query` for a query outside its range: an unparseable `from`, `days` outside 1-30, `limit` outside 1-100 or `slotMinutes` outside 5-240.",
+        "example": {
+          "error": "invalid_query",
+          "message": "Invalid query parameters",
+          "details": [
+            {
+              "code": "too_small",
+              "minimum": 1,
+              "origin": "number",
+              "path": ["days"],
+              "message": "Too small: expected number to be >=1"
+            }
+          ]
+        }
+      },
+      "404": {
+        "description": "`error: provider_not_found` for an address the registry event never carried.",
+        "example": {
+          "error": "provider_not_found",
+          "message": "Provider not found"
+        }
+      },
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": { "type": "integer" },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": { "type": "integer" },
+            "example": 120
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": { "type": "integer" },
+            "example": 0
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": { "type": "integer" },
+            "example": 29
+          }
+        }
+      },
+      "503": {
+        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "example": {
+          "error": "database_unavailable",
+          "message": "Database is unavailable, retry in 5 seconds"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds to wait before retrying.",
+            "schema": { "type": "integer" },
+            "example": 5
+          }
+        }
+      }
+    }
+  },
+  "POST /admin/indexer/pause": {
+    "ok": {
+      "description": "The indexer is now paused at its current ledger. Admin calls must carry `X-Admin-Timestamp` (Unix seconds) and `X-Admin-Signature` (hex HMAC-SHA256 of `<timestamp>.<raw request body>`). The optional body may include a short `reason`.",
+      "example": {
+        "paused": true,
+        "lastLedger": 4465530
+      }
+    },
+    "errors": {
+      "400": {
+        "description": "`error: bad_request` when the signed body is not valid JSON or contains a field outside the optional `reason` string (1-500 characters).",
+        "example": {
+          "error": "bad_request",
+          "message": "Request body must be valid JSON"
+        }
+      },
+      "401": {
+        "description": "`admin_signature_required` when either signature header is missing, or `admin_signature_invalid` when the body, timestamp or signing key does not verify (including timestamps more than five minutes from server time).",
+        "example": {
+          "error": "admin_signature_invalid",
+          "message": "Admin request signature is invalid or was signed with an unknown key"
+        }
+      },
+      "409": {
+        "description": "`error: indexer_not_initialized` when no IndexerState row exists yet; start the indexer once before changing its pause state.",
+        "example": {
+          "error": "indexer_not_initialized",
+          "message": "IndexerState does not exist; start the indexer once before changing its pause state"
+        }
+      },
+      "429": {
+        "description": "This IP has spent the route’s request budget. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": { "type": "integer" },
+            "example": 29
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": { "type": "integer" },
+            "example": 0
+          }
+        }
+      },
+      "503": {
+        "description": "`error: admin_disabled` when `ADMIN_SIGNING_SECRET` is not configured, or `database_unavailable` when the read model cannot be reached (with `Retry-After`).",
+        "example": {
+          "error": "database_unavailable",
+          "message": "Database is unavailable, retry in 5 seconds"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds to wait before retrying.",
+            "schema": { "type": "integer" },
+            "example": 5
+          }
+        }
+      }
+    }
+  },
+  "POST /admin/indexer/resume": {
+    "ok": {
+      "description": "The indexer is running again from its saved cursor. Requires the same `X-Admin-Timestamp` and `X-Admin-Signature` headers as `POST /admin/indexer/pause`.",
+      "example": {
+        "paused": false,
+        "lastLedger": 4465530
+      }
+    },
+    "errors": {
+      "400": {
+        "description": "`error: bad_request` when the signed body is not valid JSON or contains a field outside the optional `reason` string (1-500 characters).",
+        "example": {
+          "error": "bad_request",
+          "message": "Request body must be valid JSON"
+        }
+      },
+      "401": {
+        "description": "`admin_signature_required` when either signature header is missing, or `admin_signature_invalid` when the body, timestamp or signing key does not verify.",
+        "example": {
+          "error": "admin_signature_invalid",
+          "message": "Admin request signature is invalid or was signed with an unknown key"
+        }
+      },
+      "409": {
+        "description": "`error: indexer_not_initialized` when no IndexerState row exists yet; start the indexer once before changing its pause state.",
+        "example": {
+          "error": "indexer_not_initialized",
+          "message": "IndexerState does not exist; start the indexer once before changing its pause state"
+        }
+      },
+      "429": {
+        "description": "This IP has spent the route’s request budget. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": { "type": "integer" },
+            "example": 29
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": { "type": "integer" },
+            "example": 0
+          }
+        }
+      },
+      "503": {
+        "description": "`error: admin_disabled` when `ADMIN_SIGNING_SECRET` is not configured, or `database_unavailable` when the read model cannot be reached (with `Retry-After`).",
+        "example": {
+          "error": "database_unavailable",
+          "message": "Database is unavailable, retry in 5 seconds"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds to wait before retrying.",
+            "schema": { "type": "integer" },
+            "example": 5
+          }
+        }
+      }
+    }
+  },
   "GET /providers/{address}/stats": {
     "ok": {
       "description": "What this clinic has actually done: vouchers by status, settled value in base units, and median claim and attestation times. A median is `null` when the clinic has no complete interval.",
@@ -1907,7 +2137,7 @@
   },
   "GET /vouchers": {
     "ok": {
-      "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `refundableAt` and the two `is\u2026` flags come from the same contract timing rules the app uses to choose which buttons to show.",
+      "description": "A page of vouchers, newest first, with base-unit amounts beside their display form. `serviceCode` narrows the page to one care service and combines with every other filter and with cursor pagination. `refundableAt` and the two `is\u2026` flags come from the same contract timing rules the app uses to choose which buttons to show.",
       "example": {
         "total": 3,
         "limit": 2,
@@ -1979,7 +2209,7 @@
     },
     "errors": {
       "400": {
-        "description": "`error: invalid_query` for a filter outside its range or an unknown `include`/`fields`, `filter_required` when the page would walk the whole read model, or `invalid_cursor` for a `cursor` this route did not issue.",
+        "description": "`error: invalid_query` for a filter outside its range (including a non-numeric `serviceCode`) or an unknown `include`/`fields`, `filter_required` when the page would walk the whole read model, or `invalid_cursor` for a `cursor` this route did not issue.",
         "example": {
           "error": "invalid_query",
           "message": "Invalid query parameters",
@@ -2052,7 +2282,7 @@
   },
   "GET /vouchers.csv": {
     "ok": {
-      "description": "The same rows as `GET /vouchers` as RFC 4180 CSV, one line per voucher, for a finance desk that wants a spreadsheet. `limit` and pagination do not apply: the whole filtered set streams.",
+      "description": "The same rows as `GET /vouchers` as RFC 4180 CSV, one line per voucher, for a finance desk that wants a spreadsheet. The same filters apply, including `serviceCode`; `limit` and pagination do not: the whole filtered set streams.",
       "mediaType": "text/csv",
       "example": "id,funder,providerAddress,providerName,providerCountry,serviceCode,serviceLabel,amount,amountDisplay,status,createdAt,expiresAt,claimedAt,attestedAt,disputeDeadline,disputeReason,settledNet,settledFee,refundableAt,isSettleable,isRefundable\n9100000000001,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,201,Routine bloodwork,25000000,2.5000000,Claimed,2026-06-02T04:03:55.837Z,2026-11-18T22:23:09.725Z,2026-06-05T04:03:55.837Z,2026-06-06T04:03:55.837Z,2026-06-09T04:03:55.837Z,,24375000,625000,2026-11-25T22:23:09.725Z,false,false\n9100000000002,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,201,Routine bloodwork,25000000,2.5000000,Settled,2026-06-02T04:03:55.837Z,2026-07-06T04:03:55.837Z,2026-06-05T04:03:55.837Z,2026-06-06T04:03:55.837Z,2026-06-09T04:03:55.837Z,,24375000,625000,,false,false\n9100000000003,GBMZYSMAWP7GMGBKYH5URN4KQNF3RI77VW2KDBX6JHL6PTLMQAAPGWHP,GBHOJCTZZHSEHJNSGQD7TIIH4XLLJE5GVFEC64PAXLFRLWR2ANV333OU,Kumasi Community Clinic,GH,101,Outpatient consult,15000000,1.5000000,Funded,2026-11-17T14:26:16.389Z,2026-11-19T04:26:16.389Z,,,,,,,2026-11-19T04:26:16.389Z,false,false\n"
     },

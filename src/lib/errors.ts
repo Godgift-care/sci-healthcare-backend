@@ -91,6 +91,10 @@ export const PROBLEM_TITLES: Readonly<Record<string, string>> = {
   database_unavailable: 'Database unavailable',
   maintenance_mode: 'Service under maintenance',
   stream_full: 'Too many open streams',
+  admin_disabled: 'Admin API disabled',
+  admin_signature_required: 'Admin signature required',
+  admin_signature_invalid: 'Admin signature invalid',
+  indexer_not_initialized: 'Indexer not initialized',
 };
 
 /** Each code has a section in this page, so a problem's `type` can be opened. */

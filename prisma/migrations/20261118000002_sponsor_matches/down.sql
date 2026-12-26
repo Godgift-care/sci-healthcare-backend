@@ -1,0 +1,3 @@
+DROP TABLE IF EXISTS "SponsorMatch";
+DROP TABLE IF EXISTS "SponsorBudgetEvent";
+DROP TABLE IF EXISTS "Sponsor";

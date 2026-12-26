@@ -91,6 +91,68 @@ describe('registry reconciliation', () => {
     expect(await prisma.reconcileMismatch.count()).toBe(0);
   });
 
+  it('counts a failed service read and an unknown inactive service as errors', async () => {
+    const readFailed = await reconcileRegistry({
+      read: {
+        ...read,
+        services: async () => {
+          throw new Error('RPC offline');
+        },
+      },
+    });
+    expect(readFailed.errors).toBe(1);
+
+    const missing = await reconcileRegistry({
+      read: {
+        ...read,
+        services: async () => [],
+        service: async () => null,
+      },
+    });
+    expect(missing.errors).toBe(1);
+
+    const throwing = await reconcileRegistry({
+      read: {
+        ...read,
+        services: async () => [],
+        service: async () => {
+          throw new Error('service read failed');
+        },
+      },
+    });
+    expect(throwing.errors).toBe(1);
+  });
+
+  it('marks a matching provider and service as matched', async () => {
+    await prisma.provider.update({
+      where: { address: ADDRESS },
+      data: { name: 'Chain Clinic', country: 'NG', status: 'Active' },
+    });
+    await prisma.service.update({
+      where: { id: `${ADDRESS}:7` },
+      data: {
+        label: 'Consultation',
+        price: '20000000000000000000',
+        active: true,
+        available: false,
+      },
+    });
+    const result = await reconcileRegistry({ read });
+    expect(result).toEqual({ checked: 2, matched: 2, mismatched: 0, fixed: 0, errors: 0 });
+    expect(await prisma.reconcileMismatch.count()).toBe(0);
+  });
+
+  it('skips a provider that has no service rows', async () => {
+    await prisma.service.deleteMany();
+    const result = await reconcileRegistry({
+      read: {
+        ...read,
+        provider: async () => ({ name: 'Stale Clinic', country: 'KE', status: 0 }),
+      },
+    });
+    expect(result).toMatchObject({ checked: 1, matched: 1, errors: 0 });
+  });
+
   it('reads inactive services individually because get_services excludes them', async () => {
     const result = await reconcileRegistry({
       read: {

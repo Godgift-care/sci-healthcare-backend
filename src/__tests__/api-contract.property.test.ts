@@ -122,6 +122,78 @@ describe('cursor pagination properties (#146)', () => {
   }, 30_000);
 });
 
+describe('voucher serviceCode filter properties (#231)', () => {
+  it('returns only matching codes exactly once across cursor pages', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.constantFrom(101, 202, 303), { minLength: 1, maxLength: 12 }),
+        fc.integer({ min: 1, max: 4 }),
+        async (codes, limit) => {
+          await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
+          await prisma.voucher.createMany({
+            data: codes.map((code, index) => {
+              const id = propertyVoucherId(index);
+              return {
+                id,
+                seq: BigInt(id),
+                funder: PROPERTY_FUNDER,
+                beneficiaryRef: PROPERTY_REF,
+                providerAddress: PROPERTY_PROVIDER,
+                serviceCode: code,
+                amount: '1',
+                status: 'Funded',
+                createdAt: new Date(BASE_TIME - (index % 3) * 1000),
+                expiresAt: new Date(BASE_TIME + 86_400_000),
+              };
+            }),
+          });
+
+          const expected = codes
+            .map((code, index) => ({
+              code,
+              id: propertyVoucherId(index),
+              createdAt: BASE_TIME - (index % 3) * 1000,
+            }))
+            .filter((row) => row.code === 101)
+            .sort((a, b) => b.createdAt - a.createdAt || Number(BigInt(b.id) - BigInt(a.id)))
+            .map(({ id }) => id);
+
+          const seen: string[] = [];
+          let cursor: string | null | undefined;
+          let page = 0;
+          do {
+            const params = new URLSearchParams({
+              funder: PROPERTY_FUNDER,
+              serviceCode: '101',
+              limit: String(limit),
+            });
+            if (cursor) params.set('cursor', cursor);
+            const response = await app.inject({
+              method: 'GET',
+              url: `/vouchers?${params}`,
+              headers: { 'x-forwarded-for': `10.2.${page}.1` },
+            });
+            expect(response.statusCode).toBe(200);
+            const body = response.json() as {
+              nextCursor?: string | null;
+              vouchers: { id: string; serviceCode: number }[];
+            };
+            expect(body.vouchers.every((voucher) => voucher.serviceCode === 101)).toBe(true);
+            seen.push(...body.vouchers.map((voucher) => voucher.id));
+            cursor = body.nextCursor;
+            page += 1;
+            expect(page).toBeLessThanOrEqual(expected.length + 1);
+          } while (cursor);
+
+          expect(seen).toEqual(expected);
+          expect(new Set(seen).size).toBe(expected.length);
+        },
+      ),
+      { numRuns: 20 },
+    );
+  }, 30_000);
+});
+
 describe('provider cursor pagination properties (#237)', () => {
   const SORT_PREFIX = 'GSORTPROP';
 
