@@ -121,6 +121,41 @@ type StatsResponse = {
   faucetWallets: number;
 };
 
+type AggregateStatsResponse = {
+  totalVouchers: number;
+  totalValue: string;
+  activeProviders: number;
+  settlementRate: string;
+};
+
+const aggregateStatsResponse = z.object({
+  totalVouchers: z.number().int().nonnegative(),
+  totalValue: z
+    .string()
+    .describe('Sum of every voucher amount, as an exact base-unit i128 decimal string.'),
+  activeProviders: z.number().int().nonnegative(),
+  settlementRate: z
+    .string()
+    .describe('Settled vouchers divided by total vouchers, fixed to four decimal places.'),
+});
+
+/** System-wide programme KPIs for the dashboard aggregate endpoint (#456). */
+async function aggregateStats(): Promise<AggregateStatsResponse> {
+  const [totalVouchers, totalValue, activeProviders, settledVouchers] = await Promise.all([
+    voucherRepository.countVouchers(),
+    statsRepository.totalVoucherValue(),
+    providerRepository.countProviders({ status: 'Active' }),
+    voucherRepository.countVouchers({ status: ['Settled'] }),
+  ]);
+
+  return {
+    totalVouchers,
+    totalValue,
+    activeProviders,
+    settlementRate: fixedRate(settledVouchers, totalVouchers),
+  };
+}
+
 /**
  * The computed answers for the aggregate routes, each tagged with the ledger
  * it was computed from (#320).
@@ -131,6 +166,7 @@ type StatsResponse = {
  * nothing in the read model can change without the indexer advancing it.
  */
 const statsMemo = ledgerMemo<StatsResponse>();
+const aggregateMemo = ledgerMemo<AggregateStatsResponse>();
 const funnelMemo = ledgerMemo<Awaited<ReturnType<typeof funnelStats>>>();
 
 /**
@@ -530,6 +566,34 @@ export function healthRoutes(app: FastifyInstance): void {
       };
 
       statsMemo.remember('', currentLedger, result);
+      return result;
+    },
+  );
+
+  /**
+   * System-wide KPIs for programme dashboards (#456): total vouchers, total
+   * voucher value, active providers and the settlement rate. The response is
+   * cached until the cursor moves, like the other aggregate routes.
+   */
+  app.get(
+    '/stats/aggregate',
+    {
+      schema: {
+        tags: ['health'],
+        summary: 'System-wide programme KPI aggregate',
+        description:
+          'Returns total vouchers, total voucher value in base units, active providers ' +
+          'and settlement rate (settled vouchers divided by total vouchers, four decimals).',
+        response: { 200: aggregateStatsResponse },
+      },
+    },
+    async () => {
+      const currentLedger = await lastIndexedLedger();
+      const cached = aggregateMemo.peek('', currentLedger);
+      if (cached !== undefined) return cached;
+
+      const result = await aggregateStats();
+      aggregateMemo.remember('', currentLedger, result);
       return result;
     },
   );

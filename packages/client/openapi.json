@@ -527,6 +527,137 @@
         }
       }
     },
+    "/v1/stats/aggregate": {
+      "get": {
+        "summary": "System-wide programme KPI aggregate",
+        "tags": [
+          "health"
+        ],
+        "description": "Returns total vouchers, total voucher value in base units, active providers and settlement rate (settled vouchers divided by total vouchers, four decimals).",
+        "responses": {
+          "200": {
+            "description": "System-wide programme KPIs for dashboards, cached until the next indexed ledger: total vouchers, total voucher value in base units, active providers and settlement rate as a fixed four-decimal string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "totalVouchers": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "totalValue": {
+                      "type": "string",
+                      "description": "Sum of every voucher amount, as an exact base-unit i128 decimal string."
+                    },
+                    "activeProviders": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "settlementRate": {
+                      "type": "string",
+                      "description": "Settled vouchers divided by total vouchers, fixed to four decimal places."
+                    }
+                  },
+                  "required": [
+                    "totalVouchers",
+                    "totalValue",
+                    "activeProviders",
+                    "settlementRate"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "totalVouchers": 2503,
+                  "totalValue": "125450000000",
+                  "activeProviders": 11,
+                  "settlementRate": "0.3488"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/aggregate",
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/aggregate",
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/stats/disputes": {
       "get": {
         "summary": "Dispute counts, rate, breakdowns and median resolution time",
@@ -6884,6 +7015,137 @@
                   "status": 503,
                   "detail": "Database is unavailable, retry in 5 seconds",
                   "instance": "/v1/stats",
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats/aggregate": {
+      "get": {
+        "summary": "System-wide programme KPI aggregate",
+        "tags": [
+          "health"
+        ],
+        "description": "Returns total vouchers, total voucher value in base units, active providers and settlement rate (settled vouchers divided by total vouchers, four decimals).",
+        "responses": {
+          "200": {
+            "description": "System-wide programme KPIs for dashboards, cached until the next indexed ledger: total vouchers, total voucher value in base units, active providers and settlement rate as a fixed four-decimal string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "totalVouchers": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "totalValue": {
+                      "type": "string",
+                      "description": "Sum of every voucher amount, as an exact base-unit i128 decimal string."
+                    },
+                    "activeProviders": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "settlementRate": {
+                      "type": "string",
+                      "description": "Settled vouchers divided by total vouchers, fixed to four decimal places."
+                    }
+                  },
+                  "required": [
+                    "totalVouchers",
+                    "totalValue",
+                    "activeProviders",
+                    "settlementRate"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "totalVouchers": 2503,
+                  "totalValue": "125450000000",
+                  "activeProviders": 11,
+                  "settlementRate": "0.3488"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/stats/aggregate",
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
+                  "title": "Database unavailable",
+                  "status": 503,
+                  "detail": "Database is unavailable, retry in 5 seconds",
+                  "instance": "/v1/stats/aggregate",
                   "error": "database_unavailable",
                   "message": "Database is unavailable, retry in 5 seconds"
                 }

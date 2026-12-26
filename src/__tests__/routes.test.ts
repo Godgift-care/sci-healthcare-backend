@@ -620,6 +620,66 @@ describe('GET /health and /stats', () => {
   });
 });
 
+describe('GET /stats/aggregate (#456)', () => {
+  it('returns total vouchers, exact value, active providers and settlement rate', async () => {
+    const { status, body } = await get('/stats/aggregate');
+
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      totalVouchers: 5,
+      totalValue: '150000000',
+      activeProviders: 2,
+      settlementRate: '0.2000',
+    });
+  });
+
+  it('serves the same aggregate on the versioned route and memoizes it', async () => {
+    const first = await get('/stats/aggregate');
+    const second = await get('/v1/stats/aggregate');
+
+    expect(second.status).toBe(200);
+    expect(second.body).toEqual(first.body);
+  });
+
+  it('sums a large voucher amount exactly on SQLite', async () => {
+    await prisma.voucher.create({
+      data: {
+        id: 'aggregate-i128',
+        funder: FUNDER,
+        beneficiaryRef: REF,
+        providerAddress: CLINIC,
+        serviceCode: 101,
+        amount: '340282366920938463463374607431768211455',
+        status: 'Settled',
+        createdAt: new Date(),
+        expiresAt: new Date(Date.now() + DAY),
+      },
+    });
+    resetStatsCache();
+
+    const { body } = await get('/stats/aggregate');
+    expect(body.totalVouchers).toBe(6);
+    expect(body.totalValue).toBe(
+      (150000000n + 340282366920938463463374607431768211455n).toString(),
+    );
+    expect(body.settlementRate).toBe('0.3333');
+  });
+
+  it('returns zeroed totals and a zero rate when there are no vouchers', async () => {
+    await prisma.voucher.deleteMany();
+    resetStatsCache();
+
+    const { status, body } = await get('/stats/aggregate');
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      totalVouchers: 0,
+      totalValue: '0',
+      activeProviders: 2,
+      settlementRate: '0.0000',
+    });
+  });
+});
+
 describe('GET /stats/funnel', () => {
   const funnelClinic = `G${'C'.repeat(55)}`;
   const createdAt = new Date('2026-01-01T00:00:00Z');

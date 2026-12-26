@@ -17,8 +17,11 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `MAINTENANCE_MODE` | No | `false` | `true` | When `true`, every data route answers 503 with `Retry-After`; `/health` stays 200 (used during database restore) |
 | `READY_MAX_LAG_LEDGERS` | No | `120` | `120` | Indexer lag in ledgers at which `/ready` reports degraded (503) |
 | `READY_WEBHOOK_MAX_AGE_MS` | No | `900000` | `900000` | Age at which a pending webhook delivery makes `/ready` report a backlog and answer 503 |
+| `API_KEY_HASHES` | No |  | `clinic-a:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08` | Comma-separated `name:sha256hex` pairs. A request whose `X-API-Key` hashes to one of them is recognised and billed against `RATE_LIMIT_KEYED_MAX` instead of the public caps. Empty (the default) means no API keys are configured |
+| `RATE_LIMIT_KEYED_MAX` | No | `1200` | `1200` | Requests per minute allowed for a recognised API key, replacing the per-route public caps for that caller |
 | `DATABASE_URL` | Yes | — | `file:./dev.db` | Database connection string. SQLite paths resolve **relative to `prisma/`**; production uses a Postgres URL |
 | `DATABASE_CONNECT_TIMEOUT_MS` | No | `60000` | `60000` | Maximum startup wait for the first database connection, using bounded exponential backoff |
+| `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | A database query taking longer than this many milliseconds is logged and counted as slow, without recording its arguments or any beneficiary reference |
 | `DATABASE_POOL_SIZE` | No | — | `5` | Maximum Postgres connection pool size; applied via `connection_limit` parameter on Postgres URLs, ignored on SQLite |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | No | — | `10000` | Maximum Postgres query execution time in milliseconds; applied via `statement_timeout` parameter on Postgres URLs, ignored on SQLite |
 | `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | A database query slower than this many milliseconds is logged as slow |
@@ -39,6 +42,7 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `DEPLOYMENTS` | No | — | `[{"type":"registry","contractId":"C...","fromLedger":123}]` | Optional JSON array of previous contract deployments for redeployment support |
 | `INDEXER_START_LEDGER` | No | `0` | `4465529` | Ledger to index from; `0` means start at the current tip and skip prior history |
 | `INDEXER_POLL_MS` | No | `5000` | `5000` | Milliseconds between indexer polls once caught up |
+| `INDEXER_HEALTH_INTERVAL_MS` | No | `60000` | `60000` | Milliseconds between structured indexer health log entries (processed rate, queue depth and error count); the first completed cycle always emits one |
 | `INDEXER_PAGE_SIZE` | No | `200` | `200` | Maximum contract events requested per RPC page; valid range is 1–1000 |
 | `RECONCILE_INTERVAL_MS` | No | — | `3600000` | Optional interval in milliseconds for lease-holder reconciliation passes; unset disables automatic reconciliation, and each pass checks at most 100 non-terminal vouchers plus 25 terminal samples |
 | `INDEXER_BACKOFF_MAX_MS` | No | `60000` | `60000` | Ceiling for the backoff applied after RPC failures |
@@ -51,6 +55,7 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `WEBHOOK_SECRET` | No |  | `a-long-random-string` | HMAC-SHA256 key for the `X-SCI-Signature` header; blank by default, required (min 16 characters) when an endpoint is set. Single-key form of `WEBHOOK_SECRETS` |
 | `WEBHOOK_SECRETS` | No |  | `new-key,old-key` | Comma-separated HMAC-SHA256 keys, newest first; every key signs each delivery so receivers can rotate without a synchronised cutover |
 | `WEBHOOK_ALLOW_PRIVATE` | No | `false` | `true` | Allow webhook and provider-metadata destinations in loopback/private/link-local/unique-local ranges; local development only |
+| `STATS_MIN_CELL` | No | `5` | `5` | Minimum count an aggregate `/stats` cell may report; groups smaller than this are suppressed for k-anonymity. `0` disables suppression (testing or unrestricted deployments) |
 
 Set `INDEXER_START_LEDGER` to the deployment ledger. Leaving it at `0` starts at the current tip and silently skips all prior history. Soroban RPC also only retains a rolling window of ledgers (about 7 days on testnet) — an indexer that falls further behind than the window cannot catch up, and `/ready` will say so rather than pretend otherwise.
 
