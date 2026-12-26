@@ -792,6 +792,22 @@ address to scope the results; both filters can be combined. Medians exclude
 missing or reversed timestamps and are `null` when a stage has no complete
 intervals. Settlement times come from receipt records.
 
+## Projection failures (operators)
+
+`GET /v1/failures` lists unresolved events that could not be applied to the read
+model, newest first, with `?limit=` and `?cursor=`. `GET /v1/failures/{id}` adds
+the event's decoded fields. Both need `x-api-key` set to a key listed in
+`OPERATOR_API_KEY_HASHES` (`npm run apikey:new -- ops` prints a pair) and answer
+`401` otherwise. Patient references are removed from errors and fields.
+
+## Dashboard summary
+
+`GET /v1/summary` returns `totals` (the `/stats` body), `recentActivity` (the
+`/stats/daily?days=7` body), `vouchersByStatus`, and the indexer's `ledger`,
+`latestLedger` and `lagLedgers`. The aggregates are recomputed only when the
+ledger or the UTC day changes; `latestLedger` is read from the RPC on each
+request and is `null` if that fails.
+
 ## JSON:API representation
 
 `/providers`, `/vouchers`, `/receipts` and `/sponsors` answer in

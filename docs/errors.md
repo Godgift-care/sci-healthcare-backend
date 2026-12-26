@@ -131,9 +131,17 @@ that webhook delivery refuses.
 
 `404`. The matching desk has never seen this sponsor.
 
-### webhook_subscription_not_found
+### failure_not_found
 
-`404`. No webhook subscription has this id.
+`404`. No unresolved projection failure has this id; it was never recorded, or it has since been
+resolved.
+
+## Not allowed
+
+### unauthorized
+
+`401`. The route needs an operator API key. Send one in `x-api-key` that is listed in
+`OPERATOR_API_KEY_HASHES`.
 
 ## Try again later
 

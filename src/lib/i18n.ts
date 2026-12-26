@@ -43,6 +43,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
   en: {
     attester_not_found: 'Attester not found',
     sponsor_not_found: 'Sponsor not found',
+    failure_not_found: 'Failure not found',
+    unauthorized: 'An operator API key is required',
     invalid_limit: 'limit must be an integer between 1 and 100',
     unknown_fields: 'Unknown fields: {fields}',
     internal_error: 'Internal server error',
@@ -70,6 +72,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
   fr: {
     attester_not_found: 'Attestateur introuvable',
     sponsor_not_found: 'Sponsor introuvable',
+    failure_not_found: 'Échec introuvable',
+    unauthorized: 'Une clé API opérateur est requise',
     invalid_limit: 'limit doit être un entier compris entre 1 et 100',
     unknown_fields: 'Champs inconnus : {fields}',
     internal_error: 'Erreur interne du serveur',
@@ -99,6 +103,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
   sw: {
     attester_not_found: 'Mthibitishaji hayupatikani',
     sponsor_not_found: 'Mfadhili hayupatikani',
+    failure_not_found: 'Hitilafu haipatikani',
+    unauthorized: 'Ufunguo wa API wa opereta unahitajika',
     invalid_limit: 'limit lazima iwe namba nzima kati ya 1 na 100',
     unknown_fields: 'Sehemu zisizojulikana: {fields}',
     internal_error: 'Hitilafuo ya ndani ya seva',
@@ -127,6 +133,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
   pt: {
     attester_not_found: 'Atestador não encontrado',
     sponsor_not_found: 'Patrocinador não encontrado',
+    failure_not_found: 'Falha não encontrada',
+    unauthorized: 'É necessária uma chave de API de operador',
     invalid_limit: 'limit tem de ser um inteiro entre 1 e 100',
     unknown_fields: 'Campos desconhecidos: {fields}',
     internal_error: 'Erro interno do servidor',
@@ -155,6 +163,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
   ha: {
     attester_not_found: 'Ba a samu mai tabbatarwa ba',
     sponsor_not_found: 'Ba a samu mai ɗaukar nauyi ba',
+    failure_not_found: 'Ba a samu gazawar ba',
+    unauthorized: 'Ana buƙatar maɓallin API na mai aiki',
     invalid_limit: 'limit dole ta zama lamba tsakanin 1 da 100',
     unknown_fields: 'Filaye da ba a sani ba: {fields}',
     internal_error: 'Kuskuren sabar na ciki',
@@ -185,6 +195,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
   yo: {
     attester_not_found: 'Ẹlẹ́rìí kò sí',
     sponsor_not_found: 'Onígbọ̀wọ́ kò sí',
+    failure_not_found: 'Ìkùnà kò sí',
+    unauthorized: 'A nílò kọ́kọ́rọ́ API oníṣẹ́',
     invalid_limit: 'limit gbọdọ̀ jẹ́ nọ́mbà odidi láàárín 1 sí 100',
     unknown_fields: 'Àwọn pápá tí a kò mọ̀: {fields}',
     internal_error: 'Àṣìṣe ìmọ̀ ẹ̀rọ inú',
@@ -213,6 +225,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
   ig: {
     attester_not_found: 'Onye nkwenye adịghị',
     sponsor_not_found: 'Onye nkwado adịghị',
+    failure_not_found: 'Ọdịda adịghị',
+    unauthorized: 'Achọrọ igodo API onye ọrụ',
     invalid_limit: 'limit ga-abụ ọnụọgụ zuru oke n’etiti 1 na 100',
     unknown_fields: 'Ubi amaghị ama: {fields}',
     internal_error: "Njehie nke sava n'ime",
@@ -241,6 +255,8 @@ const CATALOGUES: Record<Language, Record<string, string>> = {
   ar: {
     attester_not_found: 'المُصادِق غير موجود',
     sponsor_not_found: 'الراعي غير موجود',
+    failure_not_found: 'الفشل غير موجود',
+    unauthorized: 'مطلوب مفتاح API للمشغّل',
     invalid_limit: 'يجب أن يكون limit عدداً صحيحاً بين 1 و100',
     unknown_fields: 'حقول غير معروفة: {fields}',
     internal_error: 'خطأ داخلي في الخادم',

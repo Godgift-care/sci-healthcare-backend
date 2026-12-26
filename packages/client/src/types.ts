@@ -504,6 +504,8 @@ export const API_ERROR_CODES = [
   'service_not_found',
   'voucher_not_found',
   'dispute_not_found',
+  'failure_not_found',
+  'unauthorized',
   'receipt_not_found',
   'attester_not_found',
   'sponsor_not_found',
