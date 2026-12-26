@@ -55,6 +55,12 @@ const envShape = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   /**
+   * Public frontend base URL for the voucher page, where a voucher is claimed.
+   * `GET /vouchers/:id/qr` encodes `<CLAIM_URL_BASE>/<url-encoded voucher id>`;
+   * it is the page that signs the claim, not this read-only API.
+   */
+  CLAIM_URL_BASE: z.string().url().default('http://localhost:3000/vouchers'),
+  /**
    * When 'true', every data route answers 503 Service Unavailable with
    * a Retry-After header while /health stays 200 OK (#322).
    */
@@ -129,6 +135,12 @@ const envShape = z.object({
 
   INDEXER_START_LEDGER: z.coerce.number().int().nonnegative().default(0),
   INDEXER_POLL_MS: z.coerce.number().int().positive().default(5000),
+  /**
+   * How often the indexer emits a structured health log entry (#492) with
+   * its processed rate, queue depth and error count for monitoring. The first
+   * completed cycle always emits one.
+   */
+  INDEXER_HEALTH_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
   INDEXER_PAGE_SIZE: z.coerce.number().int().min(1).max(1000).default(200),
   /** Periodic chain reconciliation; unset disables automatic passes. */
   RECONCILE_INTERVAL_MS: z.preprocess(
