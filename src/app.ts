@@ -216,6 +216,7 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
   await scope.register(failureRoutes);
+  await scope.register(webhookRoutes);
 }
 
 /**
