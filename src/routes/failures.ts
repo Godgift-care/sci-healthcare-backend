@@ -5,16 +5,16 @@
  * Access takes its own key list, `OPERATOR_API_KEY_HASHES`: integrator keys in
  * `API_KEY_HASHES` only raise rate limits and must not start granting access.
  */
-import type { FailedEvent, Prisma } from '@prisma/client';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
 import { env } from '../env.js';
 import { apiKeyIdForHeader, parseApiKeyHashes } from '../lib/api-keys.js';
 import { cursorParam, decodeSortCursor, encodeSortCursor, limitParam } from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../lib/rate-limits.js';
+import * as operationsRepository from '../repositories/operations.js';
+import type { FailedEvent } from '../repositories/types.js';
 import { decodeEvent, serialiseEventData } from '../stellar/events.js';
 
 const query = z.object({ cursor: cursorParam, limit: limitParam });
@@ -86,21 +86,17 @@ export function failureRoutes(app: FastifyInstance): void {
     }
     const { cursor, limit } = parsed.data;
 
-    let after: Prisma.FailedEventWhereInput = {};
+    let after: { lastSeen: Date; id: string } | null = null;
     if (cursor) {
       const decoded = decodeSortCursor(cursor);
       const at = new Date(decoded?.value ?? '');
       if (!decoded || Number.isNaN(at.getTime())) {
         throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
       }
-      after = { OR: [{ lastSeen: { lt: at } }, { lastSeen: at, id: { lt: decoded.id } }] };
+      after = { lastSeen: at, id: decoded.id };
     }
 
-    const rows = await prisma.failedEvent.findMany({
-      where: { resolvedAt: null, ...after },
-      orderBy: [{ lastSeen: 'desc' }, { id: 'desc' }],
-      take: limit + 1,
-    });
+    const rows = await operationsRepository.listUnresolvedFailedEvents(after, limit + 1);
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
     return {
@@ -117,7 +113,7 @@ export function failureRoutes(app: FastifyInstance): void {
     reply.header('cache-control', 'no-store');
     requireOperator(req);
     const { id } = req.params as { id: string };
-    const row = await prisma.failedEvent.findUnique({ where: { id } });
+    const row = await operationsRepository.findFailedEvent(id);
     if (!row || row.resolvedAt !== null) {
       throw new ApiError(404, 'failure_not_found', 'No unresolved failure with that id');
     }
