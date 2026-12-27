@@ -27,6 +27,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint . && npm run lint:sql",
     "lint:sql": "tsx scripts/check-sql-parameterisation.ts",
+    "licenses:check": "node scripts/check-licenses.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",

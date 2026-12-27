@@ -4,6 +4,11 @@ How voucher events are delivered to a clinic endpoint: the outbox, the retry sch
 
 [Back to the README](../README.md).
 
+For a task-oriented walkthrough aimed at third-party receivers — registering an
+endpoint, verifying signatures, deduplicating deliveries and handling retries —
+see the [webhook integration guide](webhook-integration-guide.md). This page is
+the full reference for the delivery machinery.
+
 Set `WEBHOOK_URLS` to a comma-separated list of endpoints and `WEBHOOK_SECRET`
 to sign every delivery. When a voucher-related event is projected, the backend
 writes a row to a delivery outbox in the same transaction. A separate worker

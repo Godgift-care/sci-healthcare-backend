@@ -213,6 +213,24 @@ export async function listVouchersAfter(
 }
 
 /**
+ * The rows for a known set of voucher ids (#235), ordered by id (numeric
+ * voucher sequence first, as elsewhere in this repository). Unknown ids are
+ * ignored and no row is repeated.
+ */
+export async function listVouchersByIds(
+  ids: readonly string[],
+  select: Prisma.VoucherSelect,
+  filter: VoucherFilter = {},
+): Promise<VoucherRow[]> {
+  if (ids.length === 0) return [];
+  return prisma.voucher.findMany({
+    where: { ...voucherWhere(filter), id: { in: [...ids] } },
+    select,
+    orderBy: idOrder('asc'),
+  });
+}
+
+/**
  * One offset page, filtered and ordered entirely in the database. Amount sorts
  * and bands use `amountKey`, the zero-padded amount, whose string order is
  * numeric order (#96): `amount` itself is an i128 string, and "9" sorts after

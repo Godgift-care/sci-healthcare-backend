@@ -697,6 +697,11 @@ export type ListVouchersParams = {
   funder?: string;
   provider?: string;
   beneficiaryRef?: string;
+  /**
+   * Look up a known set of voucher ids in one request (#235), at most 50.
+   * Found rows are returned in ascending id order and unknown ids are ignored.
+   */
+  ids?: string[];
   serviceCode?: number;
   status?: VoucherStatus[] | string;
   createdFrom?: string;

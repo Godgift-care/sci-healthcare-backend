@@ -41,11 +41,20 @@ function schemaVars(): SchemaVar[] {
   });
 }
 
-type DocVar = { required: string; defaultValue: string; purpose: string };
+type DocVar = {
+  required: string;
+  type: string;
+  defaultValue: string;
+  validation: string;
+  purpose: string;
+};
 
 /**
  * Every `| \`NAME\` | … |` row in the page. The page is the environment
  * reference end to end, so there is no section to cut out of it.
+ *
+ * Column order: Variable | Required | Type | Default | Example | Validation |
+ * What it does.
  */
 function documentedVars(): Map<string, DocVar> {
   const vars = new Map<string, DocVar>();
@@ -55,11 +64,13 @@ function documentedVars(): Map<string, DocVar> {
       .split('|')
       .slice(1, -1)
       .map((cell) => cell.replaceAll('`', '').trim());
-    const [name, required, defaultValue, , purpose] = cells;
+    const [name, required, type, defaultValue, , validation, purpose] = cells;
     if (name === undefined) continue;
     vars.set(name, {
       required: required ?? '',
+      type: type ?? '',
       defaultValue: defaultValue ?? '',
+      validation: validation ?? '',
       purpose: purpose ?? '',
     });
   }
@@ -103,9 +114,11 @@ describe('environment reference (docs/environment.md)', () => {
     }
   });
 
-  it('gives every row a description', () => {
-    for (const [name, { purpose }] of documented) {
-      expect(purpose, name).not.toBe('');
+  it('gives every row a type, validation rule and description', () => {
+    for (const [name, { type, validation, purpose }] of documented) {
+      expect(type, `${name} type`).not.toBe('');
+      expect(validation, `${name} validation`).not.toBe('');
+      expect(purpose, `${name} description`).not.toBe('');
     }
   });
 });
