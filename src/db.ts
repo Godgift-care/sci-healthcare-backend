@@ -82,102 +82,27 @@ export function injectDatabaseFaults(injector: DatabaseFaultInjector | null): vo
 export type DatabaseUrlOptions = {
   poolSize?: number | undefined;
   statementTimeoutMs?: number | undefined;
+  /**
+   * Enable PgBouncer transaction-mode compatibility (`pgbouncer=true`), which
+   * disables prepared statements so pooled connections can be reused safely
+   * across clients (#491). Opt-in: only set it when the URL points at a
+   * transaction pooler, because losing prepared statements raises read latency
+   * on a direct Postgres connection.
+   */
+  pgbouncer?: boolean | undefined;
 };
 
 /**
- * Route classes whose Postgres statement timeout differs (#409).
+ * Applies connection pool size, statement timeout and PgBouncer transaction-mode
+ * parameters to a Postgres database URL. Ignored on non-Postgres URLs (e.g.
+ * SQLite file URLs).
  *
- * Each class gets its own Prisma client (and therefore connection pool) with
- * its own `statement_timeout`, so a slow list or stats query is cancelled
- * inside its class budget and cannot hold a connection that an export needs.
- */
-export type RouteClass = 'default' | 'list' | 'stats' | 'export';
-
-export const ROUTE_CLASSES: readonly RouteClass[] = ['default', 'list', 'stats', 'export'];
-
-/** Longest budget when `DATABASE_STATEMENT_TIMEOUT_MS` is unset. */
-export const DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
-
-/** Resolves the statement timeout for one route class. */
-export function statementTimeoutMsForRouteClass(
-  routeClass: RouteClass,
-  config: {
-    DATABASE_STATEMENT_TIMEOUT_MS?: number | undefined;
-    DATABASE_STATEMENT_TIMEOUT_LIST_MS?: number | undefined;
-    DATABASE_STATEMENT_TIMEOUT_STATS_MS?: number | undefined;
-    DATABASE_STATEMENT_TIMEOUT_EXPORT_MS?: number | undefined;
-  } = env,
-): number {
-  if (routeClass === 'list') return config.DATABASE_STATEMENT_TIMEOUT_LIST_MS ?? 3_000;
-  if (routeClass === 'stats') return config.DATABASE_STATEMENT_TIMEOUT_STATS_MS ?? 5_000;
-  if (routeClass === 'export') return config.DATABASE_STATEMENT_TIMEOUT_EXPORT_MS ?? 60_000;
-  return config.DATABASE_STATEMENT_TIMEOUT_MS ?? DEFAULT_STATEMENT_TIMEOUT_MS;
-}
-
-/** The Postgres URL for one route class; SQLite URLs are returned untouched. */
-export function databaseUrlForRouteClass(
-  routeClass: RouteClass,
-  rawUrl: string = env.DATABASE_URL,
-  options: DatabaseUrlOptions = {},
-): string {
-  return buildDatabaseUrl(rawUrl, {
-    poolSize: options.poolSize ?? env.DATABASE_POOL_SIZE,
-    statementTimeoutMs: options.statementTimeoutMs ?? statementTimeoutMsForRouteClass(routeClass),
-  });
-}
-
-/** Removes the version prefix and query string before matching a route. */
-function normaliseRoutePath(path: string): string {
-  const bare = path.split('?')[0]!.split('#')[0]!;
-  return bare === '/v1' ? '/' : bare.replace(/^\/v1(?=\/)/, '');
-}
-
-/**
- * Classifies a request path into its statement-timeout class (#409).
- *
- * Exports get the long budget, aggregate statistics a middle one, and list /
- * detail read routes the tightest. Probes, live streams and webhook history
- * stay on the default class.
- */
-export function routeClassForPath(path: string): RouteClass {
-  const route = normaliseRoutePath(path);
-  if (
-    route === '/vouchers.csv' ||
-    route.startsWith('/vouchers.csv/') ||
-    route === '/receipts.csv' ||
-    route.startsWith('/receipts.csv/')
-  ) {
-    return 'export';
-  }
-  if (route === '/stats' || route.startsWith('/stats/')) return 'stats';
-  if (
-    route === '/vouchers' ||
-    route.startsWith('/vouchers/') ||
-    route === '/receipts' ||
-    route.startsWith('/receipts/') ||
-    route === '/providers' ||
-    route.startsWith('/providers/') ||
-    route === '/services' ||
-    route.startsWith('/services/') ||
-    route === '/transactions' ||
-    route.startsWith('/transactions/') ||
-    route === '/feed' ||
-    route.startsWith('/feed/') ||
-    route === '/governance' ||
-    route.startsWith('/governance/') ||
-    route === '/attesters' ||
-    route.startsWith('/attesters/') ||
-    route === '/sponsors' ||
-    route.startsWith('/sponsors/')
-  ) {
-    return 'list';
-  }
-  return 'default';
-}
-
-/**
- * Applies connection pool size and statement timeout query parameters to a
- * Postgres database URL. Ignored on non-Postgres URLs (e.g. SQLite file URLs).
+ * Production runs behind PgBouncer in transaction mode, where a connection is
+ * returned to the pool after each transaction. Prisma's prepared statements
+ * are tied to a session, so a deployment behind that pooler needs
+ * `pgbouncer=true`. It is opt-in (`pgbouncer: true` here or `?pgbouncer=true`
+ * in DATABASE_URL): forcing it on a direct connection disables prepared
+ * statements for no benefit and raises read latency.
  */
 export function buildDatabaseUrl(rawUrl: string, options?: DatabaseUrlOptions): string {
   if (!/^postgres(ql)?:\/\//i.test(rawUrl)) {
@@ -185,6 +110,11 @@ export function buildDatabaseUrl(rawUrl: string, options?: DatabaseUrlOptions): 
   }
   try {
     const url = new URL(rawUrl);
+    if (options?.pgbouncer === true) {
+      url.searchParams.set('pgbouncer', 'true');
+    } else if (options?.pgbouncer === false) {
+      url.searchParams.delete('pgbouncer');
+    }
     if (options?.poolSize !== undefined) {
       url.searchParams.set('connection_limit', String(options.poolSize));
     }

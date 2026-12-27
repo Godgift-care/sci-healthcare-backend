@@ -122,7 +122,7 @@ writing history; only a price change reaches `ServicePriceChange`.
 | `label` | `String` | No | `service_upserted.label` | Human-readable name, can change without a price change |
 | `price` | `String` | No | `service_upserted.price` | `i128` as a decimal string, base units of the settlement token |
 | `active` | `Boolean` | No | `service_upserted` sets `true`, `service_removed` sets `false` | Soft delete: the row is kept so old vouchers still resolve a label |
-| `available` | `Boolean` | No | `service_availability_changed` / registry reconciliation (`true` by default) | Whether the registry reports the service can currently be delivered |
+| `available` | `Boolean` | No | database default `true`; registry availability projection | Whether the registry says the service can currently be delivered |
 | `upcomingPrice` | `String?` | Yes | `service_price_scheduled.price` | Price scheduled with notice, `i128` decimal string. Null when nothing is pending, and null once the schedule has taken effect — the contract swaps it into `price` on the next read and emits nothing, so `scheduledPriceOf()` in `src/lib/services.ts` decides which is current (#315) |
 | `upcomingFrom` | `DateTime?` | Yes | `service_price_scheduled.effective_at` | When `upcomingPrice` becomes the price. Null exactly when `upcomingPrice` is; a deployment whose registry predates scheduling never writes either |
 | `provider` | `Provider` | No | relation | Owning clinic |
@@ -471,22 +471,23 @@ retries and backs off independently.
 | `lastError` | `String?` | Yes | dispatcher, per attempt | `HTTP <status>` or the network error message |
 | `createdAt` | `DateTime` | No | database default `now()` | When it was enqueued |
 
-## `AuditLog`
+## `WebhookSubscription`
 
-Append-only record of administrative and operational actions (#385). Every
-operator action — pausing or resuming the indexer, changing maintenance mode,
-rotating secrets and running a local reset — adds one timestamped row.
-Entries are never updated or deleted: the application client rejects those
-operations and the Postgres migration installs a trigger that rejects them too.
+Webhook subscriptions managed through the CRUD endpoints by the frontend
+subscription-management UI (#488). Environment-configured endpoints
+(`WEBHOOK_ENDPOINTS` / `WEBHOOK_URLS`) stay supported and are combined with
+active rows here when an event is queued.
 
 | Column | Type | Nullable | Written from | Notes |
 | --- | --- | --- | --- | --- |
-| `id` | `Int` | No | database autoincrement | Primary key; ordering tie-breaker within one timestamp |
-| `action` | `String` | No | `recordAudit()` in `src/lib/audit.ts` | Stable action name such as `indexer.pause` or `maintenance.enabled` |
-| `actor` | `String` | No | `AUDIT_ACTOR`, the OS user or `system` | Who performed the action |
-| `target` | `String?` | Yes | caller | Affected object such as `indexer`, `maintenance` or `webhook-secrets` |
-| `details` | `String?` | Yes | caller, JSON-serialised | Structured, non-secret context for the action |
-| `createdAt` | `DateTime` | No | database default `now()` | When the action was recorded |
+| `id` | `String` | No | `randomUUID()` on create | Primary key; returned by the CRUD routes |
+| `url` | `String` | No | create/update request | Unique; deliveries are POSTed to this URL |
+| `secret` | `String?` | Yes | create/update request, never returned by the API | Per-subscription HMAC key; null means use `WEBHOOK_SECRETS` / `WEBHOOK_SECRET` |
+| `events` | `String?` | Yes | create/update `events` array, stored as JSON | Null means all events; otherwise the endpoint only receives the listed event names |
+| `provider` | `String?` | Yes | create/update request | Optional clinic filter; null means every clinic |
+| `active` | `Boolean` | No | database default `true`; update request | Inactive subscriptions stay visible in the UI but are not queued for delivery |
+| `createdAt` | `DateTime` | No | database default `now()` | When the subscription was created |
+| `updatedAt` | `DateTime` | No | Prisma `@updatedAt` | When the subscription was last changed |
 
 ## `DailyStat`
 

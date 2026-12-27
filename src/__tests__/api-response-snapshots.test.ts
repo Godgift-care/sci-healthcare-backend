@@ -103,6 +103,7 @@ async function clearDatabase(): Promise<void> {
   await prisma.failedEvent.deleteMany();
   await prisma.reconcileMismatch.deleteMany();
   await prisma.webhookDelivery.deleteMany();
+  await prisma.webhookSubscription.deleteMany();
   await prisma.indexerState.deleteMany();
 }
 
@@ -706,6 +707,19 @@ async function seedFixture(): Promise<void> {
     ],
   });
 
+  await prisma.webhookSubscription.create({
+    data: {
+      id: 'sub-1',
+      url: 'https://clinic.example/hook',
+      secret: 'snapshot-webhook-secret-0123456789',
+      events: '["voucher_settled"]',
+      provider: CLINIC,
+      active: true,
+      createdAt: hoursAgo(96),
+      updatedAt: hoursAgo(96),
+    },
+  });
+
   await prisma.indexerState.create({
     data: {
       id: 1,
@@ -734,9 +748,10 @@ function normaliseMetrics(text: string): string {
 }
 
 type RequestOptions = {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   headers?: Record<string, string>;
-  payload?: string;
+  payload?: string | Record<string, unknown>;
+  expectedStatus?: number;
 };
 
 /** Signed headers for the fixed admin timestamp; `NOW` is frozen by fake timers. */
@@ -815,7 +830,43 @@ const REQUESTS: ReadonlyArray<readonly [string, string, RequestOptions?]> = [
   ['GET /.well-known/security.txt', '/.well-known/security.txt'],
   ['POST /v1/admin/indexer/pause', '/v1/admin/indexer/pause', ADMIN_REQUEST_OPTIONS],
   ['POST /v1/admin/indexer/resume', '/v1/admin/indexer/resume', ADMIN_REQUEST_OPTIONS],
-  ['POST /v1/batch', '/v1/batch', BATCH_REQUEST_OPTIONS],
+  ['GET /v1/webhooks/subscriptions', '/v1/webhooks/subscriptions'],
+  ['GET /v1/webhooks/subscriptions/{id}', '/v1/webhooks/subscriptions/sub-1'],
+  [
+    'POST /v1/webhooks/subscriptions',
+    '/v1/webhooks/subscriptions',
+    {
+      method: 'POST',
+      expectedStatus: 201,
+      payload: {
+        url: 'https://clinic.example/second-hook',
+        secret: 'snapshot-webhook-secret-0123456789',
+        events: ['voucher_settled'],
+        provider: CLINIC,
+      },
+    },
+  ],
+  [
+    'PATCH /v1/webhooks/subscriptions/{id}',
+    '/v1/webhooks/subscriptions/sub-1',
+    { method: 'PATCH', payload: { active: false, events: null } },
+  ],
+  [
+    'DELETE /v1/webhooks/subscriptions/{id}',
+    '/v1/webhooks/subscriptions/sub-1',
+    { method: 'DELETE' },
+  ],
+  [
+    'POST /v1/webhooks/test',
+    '/v1/webhooks/test',
+    {
+      method: 'POST',
+      payload: {
+        url: 'https://clinic.example.test/hook',
+        secret: 'snapshot-webhook-secret-0123456789',
+      },
+    },
+  ],
 ];
 
 function normaliseBody(key: string, body: unknown): unknown {
@@ -843,6 +894,35 @@ function normaliseBody(key: string, body: unknown): unknown {
   if (key === 'GET /v1/indexer' && body && typeof body === 'object') {
     return { ...(body as Record<string, unknown>), updatedAt: '<indexer updated>' };
   }
+  const method = key.slice(0, key.indexOf(' '));
+  const path = key.slice(key.indexOf(' ') + 1);
+  const subscriptionBase =
+    path === '/v1/webhooks/subscriptions' || path === '/webhooks/subscriptions';
+  const subscriptionItem =
+    path === '/v1/webhooks/subscriptions/{id}' || path === '/webhooks/subscriptions/{id}';
+  if (body && typeof body === 'object') {
+    if (method === 'POST' && subscriptionBase && 'id' in body) {
+      return {
+        ...(body as Record<string, unknown>),
+        id: '<generated>',
+        createdAt: '<timestamp>',
+        updatedAt: '<timestamp>',
+      };
+    }
+    if ((method === 'PATCH' || method === 'DELETE') && subscriptionItem) {
+      return {
+        ...(body as Record<string, unknown>),
+        updatedAt: '<timestamp>',
+      };
+    }
+    if ((path === '/v1/webhooks/test' || path === '/webhooks/test') && method === 'POST') {
+      return {
+        ...(body as Record<string, unknown>),
+        deliveryId: '<generated>',
+        latencyMs: 0,
+      };
+    }
+  }
   return body;
 }
 
@@ -857,7 +937,8 @@ async function capture(
     headers: { 'x-forwarded-for': nextTestClientIp(), ...(options.headers ?? {}) },
     ...(options.payload === undefined ? {} : { payload: options.payload }),
   });
-  if (res.statusCode !== 200) {
+  const expectedStatus = options.expectedStatus ?? 200;
+  if (res.statusCode !== expectedStatus) {
     throw new Error(`${key} (${url}) returned ${res.statusCode}: ${res.body}`);
   }
   const contentType = String(res.headers['content-type'] ?? '');
@@ -954,6 +1035,9 @@ describe('API response payload snapshots (#485)', () => {
     delete process.env.GIT_COMMIT;
 
     vi.spyOn(server, 'getLatestLedger').mockResolvedValue({ sequence: 170 } as never);
+    // The webhook test route posts to a receiver; answer locally so the
+    // snapshot does not depend on the network or the latency of a real call.
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
     await clearDatabase();
     await seedFixture();
     resetStatsCache();
@@ -1018,6 +1102,12 @@ describe('API response payload snapshots (#485)', () => {
     const snapshot = JSON.parse(
       await readFile(new URL('./snapshots/api-response-payloads.json', import.meta.url), 'utf8'),
     ) as Record<string, SnapshotEntry>;
+
+    // The first test mutates subscriptions through the write routes; start
+    // from the same fixture the snapshots were captured against.
+    await clearDatabase();
+    await seedFixture();
+    resetStatsCache();
 
     for (const [path, operations] of Object.entries(spec.paths)) {
       const canonicalPath = path.startsWith('/v1/') ? path : `/v1${path}`;

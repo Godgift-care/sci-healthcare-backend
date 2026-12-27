@@ -270,6 +270,7 @@ async function registerRoutes(
   await scope.register(websocketRoutes);
   await scope.register(beneficiaryRoutes);
   await scope.register(failureRoutes);
+  await scope.register(webhookRoutes);
   await scope.register(adminRoutes, { secrets: adminSecrets });
   await scope.register(batchRoutes);
 }

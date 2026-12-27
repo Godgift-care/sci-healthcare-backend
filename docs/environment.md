@@ -57,13 +57,12 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `STATS_MIN_CELL` | No | `5` | `5` | Minimum sample count before a clinic or service statistic is shown; smaller cells are suppressed |
 | `SSE_HEARTBEAT_MS` | No | `15000` | `15000` | Idle interval between `: heartbeat` comments on `GET /stream` |
 | `SSE_MAX_CONNECTIONS` | No | `64` | `64` | Concurrent `GET /stream` connections one process will hold; past that the route answers `503 stream_full` |
-| `STATS_MIN_CELL` | No | `5` | `5` | Minimum voucher count per reporting cell on scoped public aggregates before small-cell suppression returns `null`; `0` disables suppression |
+| `STATS_MIN_CELL` | No | `5` | `5` | Minimum voucher count per reporting cell for public aggregate stats routes; smaller cells are suppressed to prevent re-identification; `0` disables suppression |
 | `WEBHOOK_URLS` | No |  | `https://clinic.example/hooks` | Comma-separated endpoints sent a signed notification for each voucher event; blank (the default) disables webhooks. Ignored when `WEBHOOK_ENDPOINTS` is set |
 | `WEBHOOK_ENDPOINTS` | No |  | `[{"url":"https://clinic.example/hooks","secret":"a-long-random-string","events":["voucher_settled"],"provider":"G..."}]` | JSON array of per-endpoint objects (`url`, optional `secret`, `events`, `provider`); replaces `WEBHOOK_URLS` when set, and invalid JSON fails at startup |
 | `WEBHOOK_SECRET` | No |  | `a-long-random-string` | HMAC-SHA256 key for the `X-SCI-Signature` header; blank by default, required (min 16 characters) when an endpoint is set. Single-key form of `WEBHOOK_SECRETS` |
 | `WEBHOOK_SECRETS` | No |  | `new-key,old-key` | Comma-separated HMAC-SHA256 keys, newest first; every key signs each delivery so receivers can rotate without a synchronised cutover |
 | `WEBHOOK_ALLOW_PRIVATE` | No | `false` | `true` | Allow webhook and provider-metadata destinations in loopback/private/link-local/unique-local ranges; local development only |
-| `STATS_MIN_CELL` | No | `5` | `5` | Minimum count an aggregate `/stats` cell may report; groups smaller than this are suppressed for k-anonymity. `0` disables suppression (testing or unrestricted deployments) |
 
 Set `INDEXER_START_LEDGER` to the deployment ledger. Leaving it at `0` starts at the current tip and silently skips all prior history. Soroban RPC also only retains a rolling window of ledgers (about 7 days on testnet) — an indexer that falls further behind than the window cannot catch up, and `/ready` will say so rather than pretend otherwise.
 

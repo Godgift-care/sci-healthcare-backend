@@ -324,6 +324,16 @@ erDiagram
     String lastError "nullable"
     DateTime createdAt
   }
+  WebhookSubscription {
+    String id PK
+    String url UK
+    String secret "nullable"
+    String events "nullable"
+    String provider "nullable"
+    Boolean active
+    DateTime createdAt
+    DateTime updatedAt
+  }
   DailyStat {
     String date PK
     Int fundedCount

@@ -101,6 +101,7 @@ export const ER_GROUPS: readonly { title: string; models: readonly string[] }[] 
       'UnhandledEvent',
       'ReconcileMismatch',
       'WebhookDelivery',
+      'WebhookSubscription',
       'DailyStat',
       'FaucetDrip',
       'FeatureFlag',
