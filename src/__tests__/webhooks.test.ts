@@ -70,6 +70,46 @@ afterAll(async () => {
 });
 
 describe('webhook payload and signature', () => {
+  it('carries the transaction hash for service and provider events', () => {
+    expect(
+      webhookPayload({
+        event: 'service.price_changed',
+        provider: CLINIC,
+        serviceCode: 101,
+        price: '100',
+        txHash: 'a'.repeat(64),
+        ledger: 7,
+      }),
+    ).toMatchObject({ event: 'service.price_changed', txHash: 'a'.repeat(64) });
+    expect(
+      webhookPayload({
+        event: 'provider.status_changed',
+        provider: CLINIC,
+        status: 'Active',
+        txHash: 'b'.repeat(64),
+        ledger: 8,
+      }),
+    ).toMatchObject({ event: 'provider.status_changed', txHash: 'b'.repeat(64) });
+  });
+
+  it('omits a missing transaction hash from service and provider events too', () => {
+    const service = webhookPayload({
+      event: 'service.price_changed',
+      provider: CLINIC,
+      serviceCode: 101,
+      price: '100',
+      ledger: 7,
+    });
+    expect(service).not.toHaveProperty('txHash');
+    const provider = webhookPayload({
+      event: 'provider.status_changed',
+      provider: CLINIC,
+      status: 'Active',
+      ledger: 8,
+    });
+    expect(provider).not.toHaveProperty('txHash');
+  });
+
   it('omits a missing transaction hash and never carries a beneficiary reference', () => {
     const payload = webhookPayload({
       event: 'voucher_created',
@@ -506,6 +546,24 @@ describe('per-endpoint secrets and filters (#263)', () => {
     expect(endpointWantsEvent({ events: null, provider: CLINIC }, { event: 'a' })).toBe(false);
   });
 
+  it('writes no rows when every endpoint filters the event out', async () => {
+    const endpoints = [endpoint('https://clinic-a.example/hooks', { events: ['voucher_settled'] })];
+    await prisma.$transaction((tx) =>
+      enqueueWebhook(
+        tx,
+        {
+          event: 'voucher_created',
+          voucherId: 'filtered',
+          status: 'Funded',
+          ledger: 1,
+          provider: CLINIC,
+        },
+        endpoints,
+      ),
+    );
+    expect(await prisma.webhookDelivery.count()).toBe(0);
+  });
+
   it('signs each endpoint with its own secret', async () => {
     const headers: Record<string, string>[] = [];
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
@@ -596,6 +654,13 @@ describe('private destinations (#264)', () => {
 });
 
 describe('WebhookDispatcher lifecycle', () => {
+  it('stops cleanly even when the loop was never started', async () => {
+    const dispatcher = dispatcherWith(vi.fn() as unknown as typeof fetch);
+    await expect(dispatcher.stop()).resolves.toBeUndefined();
+    dispatcher.start();
+    await expect(dispatcher.stop()).resolves.toBeUndefined();
+  });
+
   it('runs a delivery cycle on its interval and stops cleanly', async () => {
     vi.useFakeTimers();
     try {

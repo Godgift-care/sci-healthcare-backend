@@ -14,10 +14,14 @@ export default defineConfig({
       provider: 'v8',
       // Count files no test imports at all: the point of the report is to
       // show which handlers and routes the suite misses (issue #65).
+      //
+      // Process entry points are the exception. The API, indexer and worker
+      // start servers and block, and the CLI scripts run in their own process;
+      // importing any of them would run the entry point instead of testing a
+      // unit. Their compiled paths are checked by scripts.test.ts and their
+      // behaviour is covered through the modules they call.
       all: true,
       include: ['src/**/*.ts'],
-      // CLI entry points and operator scripts are exercised as spawned child
-      // processes by scripts.test.ts; in-process V8 coverage cannot see them.
       exclude: [
         'src/__tests__/**',
         'src/index.ts',

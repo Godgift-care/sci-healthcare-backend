@@ -1,0 +1,1 @@
+ALTER TABLE "IndexerState" DROP COLUMN IF EXISTS "paused";

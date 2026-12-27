@@ -478,6 +478,30 @@ function formatReport(findings, decision, vulnerabilities) {
   return lines.join('\n');
 }
 
+/** Why a review label present on a pull request was not honoured. */
+const REVIEW_LABEL_REASONS = {
+  absent: 'it is not on the pull request',
+  unexplained: 'no labelling event explains it, so who applied it cannot be checked',
+  'unknown-arrival': 'the head commit has no workflow run to date it against',
+  stale: 'it predates the commit being scanned',
+};
+
+/**
+ * Whether the review label may be honoured for the commit being scanned.
+ *
+ * Fails closed: anything that leaves either guarantee unverifiable — who
+ * applied the label, or whether it came after the commit — is not honoured,
+ * because a scan that cannot check a sign-off must not assume one. A
+ * maintainer re-applying the label produces a fresh event and clears it.
+ */
+function reviewLabelDecision({ labels, appliedAt, arrivedAt }) {
+  if (!labels.includes(REVIEW_LABEL)) return { honour: false, reason: 'absent' };
+  if (!Number.isFinite(appliedAt)) return { honour: false, reason: 'unexplained' };
+  if (!Number.isFinite(arrivedAt)) return { honour: false, reason: 'unknown-arrival' };
+  if (appliedAt < arrivedAt) return { honour: false, reason: 'stale' };
+  return { honour: true, reason: 'eligible' };
+}
+
 async function run({ github, context, core }) {
   const { owner, repo } = context.repo;
   // workflow_dispatch scans a pull request by number.
@@ -486,17 +510,52 @@ async function run({ github, context, core }) {
   const headSha = pr.head.sha;
   const config = JSON.parse(fs.readFileSync(path.join(process.env.TRUSTED_DIR, '.github/security-scan.json'), 'utf8'));
 
-  // On a new push the review label no longer applies: remove it, and never
-  // honour it in the same run.
+  // The review label is honoured whenever it is on the pull request, not only
+  // on the `labeled` event that applied it. `labeled` arrives as
+  // `pull_request_target`, and those runs are refused at startup across this
+  // organisation, so waiting for that event means the label never counts and
+  // every pull request with a review finding is stuck on a required check that
+  // can never pass.
+  //
+  // Dropping the event does not drop either guarantee, because both are
+  // re-derived from GitHub's own records instead of being taken on trust:
+  // `reviewLabelDecision` refuses a label that arrived before the commit being
+  // scanned, which is what kept "pushing again clears it" true, and the
+  // permission below is read live for the account that applied the label —
+  // not for whoever asked for this run.
   const labels = (pr.labels || []).map((l) => l.name);
-  if (context.payload.action === 'synchronize' && labels.includes(REVIEW_LABEL)) {
-    await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name: REVIEW_LABEL }).catch(() => {});
-  }
   let reviewed = false;
-  if (context.payload.action === 'labeled' && context.payload.label && context.payload.label.name === REVIEW_LABEL) {
-    const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: context.payload.sender.login });
-    reviewed = data.permission === 'admin' || data.permission === 'write';
-    if (!reviewed) core.warning(`${context.payload.sender.login} cannot approve security findings`);
+  if (labels.includes(REVIEW_LABEL)) {
+    const events = await github.paginate(github.rest.issues.listEvents, {
+      owner, repo, issue_number: pr.number, per_page: 100,
+    }).catch(() => null);
+    const applied = events === null
+      ? null
+      : events.filter((e) => e.event === 'labeled' && e.label && e.label.name === REVIEW_LABEL).pop() ?? null;
+    // When the head commit arrived, taken from the first workflow run GitHub
+    // created for it. The commit's own author and committer dates are set by
+    // whoever wrote it and so cannot be used to decide whether a label predates
+    // it.
+    const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+      owner, repo, head_sha: headSha, per_page: 100,
+    }).catch(() => null);
+    const arrivedAt = runs && runs.length ? Math.min(...runs.map((r) => Date.parse(r.created_at))) : null;
+    const decision = reviewLabelDecision({
+      labels,
+      appliedAt: applied ? Date.parse(applied.created_at) : null,
+      arrivedAt,
+    });
+    if (decision.reason === 'stale') {
+      await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name: REVIEW_LABEL }).catch(() => {});
+      core.warning(`${REVIEW_LABEL} predates ${headSha.slice(0, 8)}; removed, so it is not honoured`);
+    } else if (decision.honour) {
+      const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: applied.actor.login })
+        .catch(() => ({ data: { permission: 'none' } }));
+      reviewed = data.permission === 'admin' || data.permission === 'write';
+      if (!reviewed) core.warning(`${applied.actor.login} cannot approve security findings`);
+    } else {
+      core.warning(`${REVIEW_LABEL} is set but ${REVIEW_LABEL_REASONS[decision.reason]}; not honoured`);
+    }
   }
 
   const base = git('merge-base', pr.base.sha, headSha).trim();
@@ -564,6 +623,6 @@ async function run({ github, context, core }) {
 module.exports = run;
 Object.assign(module.exports, {
   scanAddedLines, scanFile, scanPackageJson, scanNpmLock, scanCargoLock, decide, classifyNewDependency, scriptsRunningNewFiles,
-  globToRegExp, levenshtein, escapeMarkdownCell, formatReport,
+  globToRegExp, levenshtein, escapeMarkdownCell, formatReport, reviewLabelDecision,
   BLOCK, REVIEW, INFO,
 });

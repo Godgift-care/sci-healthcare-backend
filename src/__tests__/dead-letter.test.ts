@@ -182,16 +182,46 @@ describe('failed events', () => {
     expect(row.error).toBe('still broken');
   });
 
-  it('lists unresolved failures and shows one decoded failure', async () => {
+  it('lists unresolved failures and shows one decoded event', async () => {
     stub([failing()]);
     await new Indexer(fakeLog()).tick();
 
-    expect((await listFailed()).map((row) => row.id)).toEqual(['bad-1']);
-    expect((await showFailed('bad-1'))?.id).toBe('bad-1');
-    expect(await showFailed('missing')).toBeNull();
+    const rows = await listFailed();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'bad-1', name: 'provider_status_changed' });
 
-    await prisma.failedEvent.update({ where: { id: 'bad-1' }, data: { resolvedAt: new Date() } });
-    expect(await showFailed('bad-1')).toBeNull();
+    const shown = await showFailed('bad-1');
+    expect(shown).toMatchObject({ id: 'bad-1', name: 'provider_status_changed' });
+    expect(shown?.decoded?.name).toBe('provider_status_changed');
+    expect(await showFailed('missing-id')).toBeNull();
+  });
+
+  it('shows nothing for a resolved failure and retries a single id with non-Error failures', async () => {
+    await prisma.failedEvent.create({
+      data: {
+        id: 'resolved-1',
+        name: 'provider_status_changed',
+        ledger: 100,
+        raw: JSON.stringify(failing()),
+        error: 'old',
+        attempts: 1,
+        firstSeen: new Date(),
+        lastSeen: new Date(),
+        resolvedAt: new Date(),
+      },
+    });
+    expect(await showFailed('resolved-1')).toBeNull();
+    expect(await listFailed()).toEqual([]);
+
+    stub([failing()]);
+    await new Indexer(fakeLog()).tick();
+    const result = await retryFailed(async () => {
+      throw 'plain string failure';
+    }, 'bad-1');
+    expect(result).toEqual({ retried: 1, recovered: 0, remaining: 1 });
+    const row = await prisma.failedEvent.findUniqueOrThrow({ where: { id: 'bad-1' } });
+    expect(row.error).toBe('plain string failure');
+    expect(row.attempts).toBe(2);
   });
 });
 

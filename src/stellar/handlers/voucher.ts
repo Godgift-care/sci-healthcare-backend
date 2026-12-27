@@ -159,6 +159,7 @@ export async function onVoucherCreated(db: Db, e: DecodedEvent): Promise<Pending
   });
 
   await enqueueWebhook(db, {
+    eventId: e.id,
     event: e.name,
     voucherId: id,
     status: 'Funded',
@@ -255,6 +256,7 @@ export async function handleVoucherStatus(
   // Queued in the same transaction, so nothing is announced that did not
   // land in the read model. Delivery happens on its own loop.
   await enqueueWebhook(db, {
+    eventId: e.id,
     event: e.name,
     voucherId,
     status,

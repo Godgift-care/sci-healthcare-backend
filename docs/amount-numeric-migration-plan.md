@@ -112,7 +112,7 @@ aggregate, so there SQL would be worse than JS. One exception landed ahead
 of the schema flip, because it needs no schema change: `GET /stats` on
 **Postgres** now sums `settledValue` / `feesCollected` / `settledVouchers`
 with a single `SUM(x::numeric)` aggregate (`settledTotals()` in
-`src/routes/health.ts`, branching on `isPostgres`). The `::numeric` cast is
+`src/repositories/stats.ts`, branching on `isPostgres`). The `::numeric` cast is
 valid on today's `text` columns and a no-op after this migration lands, so
 the query survives the promotion unchanged. Dev/test behaviour on SQLite is
 bit-for-bit what it was; route tests are untouched.

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { computeMedian, evaluateRegression } from '../lib/perf.js';
+import { computeMedian, computeP99, computePercentile, evaluateRegression } from '../lib/perf.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -66,6 +66,7 @@ describe('Performance regression detection (#309)', () => {
     expect(content.tolerance).toBeGreaterThan(0);
     expect(content.tolerance).toBeLessThanOrEqual(1.0);
     expect(content.runs).toBeGreaterThanOrEqual(3);
+    expect(content.metric).toBe('p99');
     expect(content.routes).toBeDefined();
 
     const routeKeys = Object.keys(content.routes);
@@ -74,6 +75,69 @@ describe('Performance regression detection (#309)', () => {
     for (const key of routeKeys) {
       expect(key.startsWith('/v1/')).toBe(true);
       expect(content.routes[key].p95).toBeGreaterThan(0);
+      expect(content.routes[key].p99).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('p99 latency regression gate (#493)', () => {
+  it('computes nearest-rank percentiles with bounds and empty input handling', () => {
+    expect(computePercentile([], 99)).toBe(0);
+    expect(computePercentile([10, 20, 30, 40, 50], 50)).toBe(30);
+    expect(computePercentile([50, 10, 40, 20, 30], 99)).toBe(50);
+    expect(computePercentile([5, 1, 3], 0)).toBe(1);
+    expect(computePercentile([5, 1, 3], 100)).toBe(5);
+    expect(computePercentile([5, 1, 3], 150)).toBe(5);
+    expect(computeP99([100, 100, 100, 100, 500])).toBe(500);
+  });
+
+  it('evaluates the p99 baseline when the route declares one', () => {
+    const evaluation = evaluateRegression(
+      { '/v1/stats': [40, 50] },
+      { routes: { '/v1/stats': { p95: 30, p99: 60 } } },
+    );
+
+    expect(evaluation.passed).toBe(true);
+    expect(evaluation.details[0]).toMatchObject({
+      metric: 'p99',
+      baseline: 60,
+      threshold: 90,
+      regressed: false,
+    });
+  });
+
+  it('falls back to p95 when p99 is absent from an older baseline', () => {
+    const evaluation = evaluateRegression(
+      { '/v1/stats': [40, 50] },
+      { routes: { '/v1/stats': { p95: 30 } } },
+    );
+
+    expect(evaluation.passed).toBe(true);
+    expect(evaluation.details[0]).toMatchObject({
+      metric: 'p95',
+      baseline: 30,
+      threshold: 45,
+    });
+  });
+
+  it('uses p95 when the baseline explicitly selects the p95 metric', () => {
+    const evaluation = evaluateRegression(
+      { '/v1/stats': [70] },
+      { metric: 'p95', routes: { '/v1/stats': { p95: 30, p99: 60 } } },
+    );
+
+    expect(evaluation.passed).toBe(false);
+    expect(evaluation.details[0]).toMatchObject({ metric: 'p95', baseline: 30 });
+  });
+
+  it('handles missing results and routes without a p95 baseline', () => {
+    const evaluation = evaluateRegression(
+      {},
+      { tolerance: 0, routes: { '/v1/missing': { p99: 20 }, '/v1/empty': {} } },
+    );
+
+    expect(evaluation.passed).toBe(true);
+    expect(evaluation.details[0]).toMatchObject({ runs: [], median: 0, baseline: 20 });
+    expect(evaluation.details[1]).toMatchObject({ metric: 'p95', baseline: 0 });
   });
 });

@@ -20,12 +20,11 @@ import {
   webhookDeliveriesTotal,
   webhookDeliveryDuration,
 } from './metrics.js';
-import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
-import { signWebhook } from './webhook-signature.js';
+import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
+import { isTracingEnabled, traceContextHeaders, withSpan } from '../tracing.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
 
 export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
-import { WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 
 /**
  * Signed webhook notifications for voucher, clinic and service events.
@@ -39,12 +38,6 @@ import { WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
  * a clinic with a slow or unreachable endpoint must never stall the cursor.
  */
 
-/**
- * Header carrying the HMAC-SHA256 of the raw request body. It is re-exported
- * from `webhook-signature.ts` above: with `WEBHOOK_SECRETS` set, one hex
- * digest per key is sent, comma-separated in the configured (newest first)
- * order, so rotation needs no synchronised cutover (#262).
- */
 /**
  * Stable id of one delivery target (`WebhookDelivery.id`). It is created once
  * per event and endpoint and never changes across retries, so a receiver can
@@ -86,6 +79,11 @@ export const SERVICE_PRICE_CHANGED_EVENT = 'service.price_changed';
  * `examples/email-notifier/`), which must never forward beneficiary references.
  */
 export type VoucherWebhookEvent = {
+  /**
+   * On-chain event id, used only to make the outbox write idempotent: a replay
+   * of the same event reuses its delivery rows instead of notifying twice.
+   */
+  eventId?: string;
   /** Contract event name, e.g. `voucher_settled`. */
   event: string;
   voucherId: string;
@@ -103,6 +101,8 @@ export type VoucherWebhookEvent = {
 
 /** A clinic was registered, or its registry status changed. */
 export type ProviderWebhookEvent = {
+  /** On-chain event id, used to make a replay reuse the same outbox rows. */
+  eventId?: string;
   event: typeof PROVIDER_REGISTERED_EVENT | typeof PROVIDER_STATUS_CHANGED_EVENT;
   provider: string;
   /** Resulting registry status, e.g. `Active`. */
@@ -113,6 +113,8 @@ export type ProviderWebhookEvent = {
 
 /** A clinic's service price changed (including the first listing). */
 export type ServicePriceWebhookEvent = {
+  /** On-chain event id, used to make a replay reuse the same outbox rows. */
+  eventId?: string;
   event: typeof SERVICE_PRICE_CHANGED_EVENT;
   provider: string;
   serviceCode: number;
@@ -207,11 +209,27 @@ export function webhookSignatureHeader(body: string, secrets: readonly string[])
  */
 export function endpointWantsEvent(
   endpoint: Pick<WebhookEndpoint, 'events' | 'provider'>,
-  event: { event: string; provider?: string | null },
+  event: Pick<VoucherWebhookEvent, 'event' | 'provider'>,
 ): boolean {
   if (endpoint.events !== null && !endpoint.events.includes(event.event)) return false;
   if (endpoint.provider !== null && endpoint.provider !== (event.provider ?? null)) return false;
   return true;
+}
+
+/**
+ * Stable id for the outbox row of one event at one endpoint (#463).
+ *
+ * A replay of the same on-chain event must not queue a second notification,
+ * so the row id is derived from the event id and the endpoint URL rather
+ * than generated randomly. The value keeps the UUID shape receivers already
+ * see in `x-sci-delivery`, and a retry of the row reuses it unchanged.
+ *
+ * `randomUUID()` remains the fallback for callers that have no event id
+ * (hand-written tests and tooling), which keeps their behaviour unchanged.
+ */
+export function deliveryId(eventId: string, url: string): string {
+  const hex = createHash('sha256').update(`${eventId}\n${url}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
 /**
@@ -221,6 +239,10 @@ export function endpointWantsEvent(
  * projection that produced the event rolls back, so does the notification.
  * A receiver can therefore trust that everything it is told about is in the
  * read model.
+ *
+ * An event with an `eventId` is queued idempotently: each row is upserted on
+ * its deterministic id, so replaying the same event leaves the outbox exactly
+ * as it was instead of notifying a receiver twice (#463).
  */
 export async function enqueueWebhook(
   tx: Prisma.TransactionClient,
@@ -231,9 +253,16 @@ export async function enqueueWebhook(
   // one clinic's `voucher_settled` does not get a row it will never be sent.
   const targets = endpoints.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
-  await tx.webhookDelivery.createMany({
-    data: targets.map((endpoint) => deliveryRow(endpoint.url, event)),
-  });
+  const payload = JSON.stringify(webhookPayload(event));
+  for (const endpoint of targets) {
+    const row = deliveryRow(endpoint.url, event);
+    const id = event.eventId !== undefined ? deliveryId(event.eventId, endpoint.url) : row.id;
+    await tx.webhookDelivery.upsert({
+      where: { id },
+      create: { ...row, id, payload },
+      update: {},
+    });
+  }
 }
 
 /** Exponential backoff in milliseconds for the given attempt count. */
@@ -478,6 +507,7 @@ export type WebhookDispatcherOptions = {
   baseBackoffMs?: number;
   maxBackoffMs?: number;
   batchSize?: number;
+  concurrency?: number;
   now?: () => Date;
   /** Allow loopback/private destinations; defaults to WEBHOOK_ALLOW_PRIVATE. */
   allowPrivate?: boolean;
@@ -507,6 +537,7 @@ export class WebhookDispatcher {
   private readonly baseBackoffMs: number;
   private readonly maxBackoffMs: number;
   private readonly batchSize: number;
+  private readonly concurrency: number;
   private readonly now: () => Date;
   private readonly allowPrivate: boolean;
   private readonly resolveHost: ResolveHost | undefined;
@@ -541,7 +572,8 @@ export class WebhookDispatcher {
     this.maxAttempts = opts.maxAttempts ?? WEBHOOK_MAX_ATTEMPTS;
     this.baseBackoffMs = opts.baseBackoffMs ?? WEBHOOK_BASE_BACKOFF_MS;
     this.maxBackoffMs = opts.maxBackoffMs ?? WEBHOOK_MAX_BACKOFF_MS;
-    this.batchSize = opts.batchSize ?? 50;
+    this.batchSize = opts.batchSize ?? env.WEBHOOK_DELIVERY_BATCH_SIZE;
+    this.concurrency = opts.concurrency ?? env.WEBHOOK_DELIVERY_CONCURRENCY;
     this.now = opts.now ?? (() => new Date());
     this.allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
     this.resolveHost = opts.resolveHost;
@@ -639,11 +671,22 @@ export class WebhookDispatcher {
       });
 
       let delivered = 0;
-      for (const row of due) {
-        // Half-open admits exactly one probe; the rest of this endpoint's
-        // rows stay held until that probe reports back.
-        if (!this.circuit.admit(row.url)) continue;
-        if (await this.attempt(row)) delivered += 1;
+      // The workers share one iterator, so each row is taken exactly once.
+      const queue = due.values();
+      const worker = async (): Promise<void> => {
+        for (const row of queue) {
+          // Half-open admits exactly one probe; the rest of this endpoint's
+          // rows stay held until that probe reports back.
+          if (!this.circuit.admit(row.url)) continue;
+          if (await this.attempt(row)) delivered += 1;
+        }
+      };
+      // Settled, not all: `delivering` must stay set until every worker stops.
+      const results = await Promise.allSettled(
+        Array.from({ length: Math.min(this.concurrency, due.length) }, worker),
+      );
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason;
       }
       return delivered;
     } finally {
@@ -657,9 +700,9 @@ export class WebhookDispatcher {
    * The span carries the event, attempt and endpoint without its query
    * string, and never the payload: a voucher event is not patient data, but
    * the rule about not copying stored bodies into telemetry is easier to keep
-   * than to re-argue per field. A W3C `traceparent` is sent only when the span
-   * has a real context, so a receiver can join the delivery to the request or
-   * indexer cycle that caused it.
+   * than to re-argue per field. W3C `traceparent` (and `tracestate` when one
+   * is present) is sent only when the span has a real context, so a receiver
+   * can join the delivery to the request or indexer cycle that caused it.
    */
   private async post(row: OutboxRow, attempts: number): Promise<Response> {
     const headers: Record<string, string> = {
@@ -681,8 +724,7 @@ export class WebhookDispatcher {
       span.setAttribute('webhook.event', row.event);
       span.setAttribute('webhook.endpoint', endpointLabel(row.url));
       span.setAttribute('webhook.attempt', attempts);
-      const traceparent = traceparentHeader(span);
-      if (traceparent !== undefined) headers.traceparent = traceparent;
+      Object.assign(headers, traceContextHeaders(span));
       return send();
     });
   }
@@ -747,8 +789,8 @@ export class WebhookDispatcher {
       if (error === null) {
         error = (err as Error).message;
         retryable = true;
+        this.circuit.recordFailure(row.url);
       }
-      if (blocked === null) this.circuit.recordFailure(row.url);
     } finally {
       webhookDeliveryDuration.observe(
         { endpoint, outcome },

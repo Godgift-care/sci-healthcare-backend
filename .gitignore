@@ -7,3 +7,6 @@ prisma/dev.db*
 reports/
 .stryker-tmp/
 .DS_Store
+
+# Read-model checkpoints (npm run indexer:checkpoint)
+checkpoints/

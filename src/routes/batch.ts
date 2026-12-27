@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
-import { ApiError } from '../lib/errors.js';
+import { ApiError, problemDetails } from '../lib/errors.js';
 import { errorMessage, negotiateLanguage, type Language } from '../lib/i18n.js';
 
 /**
@@ -129,15 +129,19 @@ function parseSubRequest(item: unknown): ParsedRequest {
   return { ok: true, url: `${pathname}${query}` };
 }
 
-/** The envelope a failed sub-request validation returns in its own slot. */
+/**
+ * The problem a failed sub-request validation returns in its own slot. It has
+ * no `instance`: the refused value may not be a path at all.
+ */
 function invalidItemResult(language: Language, reason: string) {
   return {
     status: 400,
-    body: {
-      error: 'invalid_query',
+    body: problemDetails({
+      statusCode: 400,
+      code: 'invalid_query',
       message: errorMessage('invalid_query', language, 'Invalid sub-request parameters'),
       details: [{ path: ['requests'], message: reason }],
-    },
+    }),
   };
 }
 

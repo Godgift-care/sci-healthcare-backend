@@ -387,15 +387,19 @@ export async function fetchProviderMetadata(
   const timeoutMs = opts.timeoutMs ?? METADATA_FETCH_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? METADATA_MAX_BYTES;
   const allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
-  let current: URL = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
+
+  // Resolve ipfs pointers through the configured gateway and keep the
+  // scheme/length rules in one place (#269).
+  const current = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
 
   let res: Response;
+  let target = current;
   for (let redirects = 0; ; redirects += 1) {
     // Redirects are followed by hand (`redirect: 'manual'`) so the next host
     // is checked too: an https URL that redirects to 169.254.169.254 must
     // not be fetched just because its first hop looked public (#264).
     try {
-      await assertSafeDestination(current, {
+      await assertSafeDestination(target, {
         allowPrivate,
         ...(opts.resolveHost ? { resolve: opts.resolveHost } : {}),
       });
@@ -407,7 +411,7 @@ export async function fetchProviderMetadata(
     }
 
     try {
-      res = await fetchImpl(current.toString(), {
+      res = await fetchImpl(target.toString(), {
         method: 'GET',
         headers: {
           accept: 'application/json',
@@ -417,6 +421,7 @@ export async function fetchProviderMetadata(
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
+      if (err instanceof MetadataFetchError) throw err;
       const cause = err as Error & { name?: string };
       throw new MetadataFetchError(
         cause.name === 'TimeoutError' || cause.name === 'AbortError' ? 'timeout' : 'fetch_failed',
@@ -431,22 +436,22 @@ export async function fetchProviderMetadata(
     const location = res.headers.get('location');
     if (!location)
       throw new MetadataFetchError(
-        'http_error',
+        'fetch_failed',
         `metadata redirect returned HTTP ${res.status} without a Location`,
       );
     if (redirects >= METADATA_MAX_REDIRECTS) {
       throw new MetadataFetchError(
-        'http_error',
+        'fetch_failed',
         `metadata fetch followed more than ${METADATA_MAX_REDIRECTS} redirects`,
       );
     }
     let next: URL;
     try {
-      next = new URL(location, current);
+      next = new URL(location, target);
     } catch {
-      throw new MetadataFetchError('invalid_url', 'metadata redirect Location is not a valid URL');
+      throw new MetadataFetchError('fetch_failed', 'metadata redirect Location is not a valid URL');
     }
-    current = next;
+    target = next;
   }
 
   const etag = res.headers.get('etag');
@@ -506,8 +511,7 @@ function isRedirect(status: number): boolean {
  * `res.text()` would happily buffer a gigabyte before anybody counted it;
  * the counted read is what makes the cap real against a hostile or broken
  * server that never sends `content-length`.
- */
-async function readCappedBody(res: Response, maxBytes: number): Promise<string> {
+ */ async function readCappedBody(res: Response, maxBytes: number): Promise<string> {
   if (!res.body) return '';
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -544,10 +548,10 @@ export type RefreshOptions = {
   batchSize?: number;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Overrides `IPFS_GATEWAY_URL` for this pass (tests, scripts). */
+  ipfsGatewayUrl?: string;
   /** How old a document may get before it is re-requested (#270). */
   refreshMs?: number;
-  /** Overrides `IPFS_GATEWAY_URL` for this pass. */
-  ipfsGatewayUrl?: string;
   /** Allow loopback/private destinations; defaults to WEBHOOK_ALLOW_PRIVATE. */
   allowPrivate?: boolean;
   /** Resolver seam for tests. */
