@@ -1,12 +1,21 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
-import { cursorParam, decodeCursor, encodeCursor, limitParam } from '../lib/cursor.js';
+import {
+  cursorParam,
+  decodeCursor,
+  deprecateOffset,
+  encodeCursor,
+  limitParam,
+  nextPageLink,
+} from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
 import { applyFields, parseFields } from '../lib/fields.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../lib/rate-limits.js';
 import { EMPTY_SPONSOR_TOTALS, serialiseSponsor, totalsBySponsor } from '../lib/sponsors.js';
+import * as sponsorRepository from '../repositories/sponsors.js';
+
+type SponsorRows = Awaited<ReturnType<typeof sponsorRepository.listSponsors>>;
 
 const listQuery = z.object({
   cursor: cursorParam,
@@ -66,7 +75,7 @@ export function sponsorRoutes(app: FastifyInstance): void {
           'rather than a failure — a directory of nobody is a truer answer than a 503.',
       },
     },
-    async (req) => {
+    async (req, reply) => {
       const parsed = listQuery.safeParse(req.query);
       if (!parsed.success) {
         throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
@@ -77,13 +86,7 @@ export function sponsorRoutes(app: FastifyInstance): void {
       const project = <T extends Record<string, unknown>>(rows: T[]): Partial<T>[] =>
         fieldSet ? rows.map((row) => applyFields(row, fieldSet)) : rows;
 
-      const pageOf = async (where: Record<string, unknown>, take: number, skip?: number) => {
-        const rows = await prisma.sponsor.findMany({
-          where,
-          orderBy: [{ firstSeenAt: 'desc' }, { address: 'desc' }],
-          take,
-          ...(skip === undefined ? {} : { skip }),
-        });
+      const serialiseRows = async (rows: SponsorRows) => {
         const totals = await totalsBySponsor(rows.map((row) => row.address));
         return rows.map((row) =>
           serialiseSponsor(row, totals.get(row.address) ?? EMPTY_SPONSOR_TOTALS),
@@ -93,31 +96,32 @@ export function sponsorRoutes(app: FastifyInstance): void {
       if (cursor) {
         const decoded = decodeCursor(cursor);
         if (!decoded) throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
-        const cursorDate = new Date(decoded.createdAt);
-        const rows = await pageOf(
-          {
-            OR: [
-              { firstSeenAt: { lt: cursorDate } },
-              { firstSeenAt: cursorDate, address: { lt: decoded.id } },
-            ],
-          },
-          limit + 1,
+        const rows = await serialiseRows(
+          await sponsorRepository.listSponsorsAfter(
+            { firstSeenAt: new Date(decoded.createdAt), address: decoded.id },
+            limit + 1,
+          ),
         );
         const hasNext = rows.length > limit;
         const page = hasNext ? rows.slice(0, limit) : rows;
         const last = page[page.length - 1];
         const nextCursor = hasNext && last ? encodeCursor(last.firstSeenAt, last.address) : null;
+        const link = nextPageLink(req.url, nextCursor);
+        if (link) reply.header('link', link);
         return { limit, nextCursor, sponsors: project(page) };
       }
 
+      deprecateOffset(req.query, reply);
       const [sponsors, total] = await Promise.all([
-        pageOf({}, limit + 1, offset),
-        prisma.sponsor.count(),
+        sponsorRepository.listSponsors({ take: limit + 1, skip: offset }).then(serialiseRows),
+        sponsorRepository.countSponsors(),
       ]);
       const hasNext = sponsors.length > limit;
       const page = hasNext ? sponsors.slice(0, limit) : sponsors;
       const last = page[page.length - 1];
       const nextCursor = hasNext && last ? encodeCursor(last.firstSeenAt, last.address) : undefined;
+      const link = nextPageLink(req.url, nextCursor);
+      if (link) reply.header('link', link);
 
       return { total, limit, offset, nextCursor, sponsors: project(page) };
     },
@@ -137,7 +141,7 @@ export function sponsorRoutes(app: FastifyInstance): void {
     },
     async (req) => {
       const { address } = req.params as { address: string };
-      const row = await prisma.sponsor.findUnique({ where: { address } });
+      const row = await sponsorRepository.findSponsor(address);
       if (!row) throw new ApiError(404, 'sponsor_not_found', 'Sponsor not found');
 
       const totals = await totalsBySponsor([address]);

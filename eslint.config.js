@@ -27,6 +27,25 @@ export default tseslint.config(
     },
   },
   {
+    // #471: route handlers parse, authorise and serialise; every query lives in
+    // `src/repositories/` (or the shared batch lookups in `src/lib/`), where it
+    // can be tested without HTTP and reused without being copied.
+    files: ['src/routes/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/db.js', '@prisma/client'],
+              message: 'Route handlers must not query the database; add it to src/repositories/.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // GitHub Actions scripts (actions/github-script loads CommonJS).
     files: ['.github/scripts/**/*.cjs'],
     languageOptions: {

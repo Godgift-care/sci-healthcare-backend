@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 
-import { prisma } from '../db.js';
 import { providerSummaries } from '../lib/providers.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../lib/rate-limits.js';
 import { serialiseReceipt, type SerialisedReceipt } from '../lib/receipts.js';
 import { serviceLabels } from '../lib/services.js';
+import * as providerRepository from '../repositories/providers.js';
+import * as receiptRepository from '../repositories/receipts.js';
 
 /**
  * Protocol activity as an Atom feed (#155).
@@ -63,10 +64,7 @@ function xmlEscape(value: string): string {
 
 /** The most recent settlements, as the receipt records them. */
 async function settledEntries(limit: number): Promise<FeedEntry[]> {
-  const rows = await prisma.receipt.findMany({
-    orderBy: [{ settledAt: 'desc' }, { voucherId: 'desc' }],
-    take: limit,
-  });
+  const rows = await receiptRepository.listLatestReceipts(limit);
   const [labels, clinics] = await Promise.all([serviceLabels(rows), providerSummaries(rows)]);
 
   return rows.map((row) => {
@@ -87,11 +85,7 @@ async function settledEntries(limit: number): Promise<FeedEntry[]> {
 
 /** The clinics whose registration was most recently confirmed. */
 async function verifiedEntries(limit: number): Promise<FeedEntry[]> {
-  const changes = await prisma.providerStatusChange.findMany({
-    where: { status: 'Active' },
-    orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
-    take: limit,
-  });
+  const changes = await providerRepository.listLatestVerifications(limit);
   const clinics = await providerSummaries(changes);
 
   return changes.map((change) => {
