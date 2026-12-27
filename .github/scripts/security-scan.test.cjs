@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
   scanAddedLines, scanFile, scanPackageJson, scanNpmLock, scanCargoLock, decide, classifyNewDependency, levenshtein,
   scriptsRunningNewFiles, escapeMarkdownCell, formatReport,
+  reviewLabelDecision,
 } = require('./security-scan.cjs');
 
 const config = {
@@ -161,6 +162,52 @@ test('decision: blocks always fail; review findings pass only when reviewed', ()
   assert.equal(decide(review, false).state, 'failure');
   assert.equal(decide(review, true).state, 'success');
   assert.equal(decide(block, true).state, 'failure');
+});
+
+test('review label: honoured only when a maintainer applied it after the commit', () => {
+  const LABEL = 'security-reviewed';
+  const at = (iso) => Date.parse(iso);
+  const commit = at('2026-12-27T12:00:00Z');
+
+  // Applied after the commit arrived: eligible, and the caller then checks who.
+  assert.deepEqual(
+    reviewLabelDecision({ labels: [LABEL], appliedAt: at('2026-12-27T12:05:00Z'), arrivedAt: commit }),
+    { honour: true, reason: 'eligible' },
+  );
+  // Same instant counts: the label cannot have been applied before the commit
+  // it is dated with.
+  assert.equal(reviewLabelDecision({ labels: [LABEL], appliedAt: commit, arrivedAt: commit }).honour, true);
+
+  // A label that predates the commit is a pre-approval of code pushed after it.
+  // This is what the removed `synchronize` branch used to prevent.
+  assert.deepEqual(
+    reviewLabelDecision({ labels: [LABEL], appliedAt: at('2026-12-27T11:59:59Z'), arrivedAt: commit }),
+    { honour: false, reason: 'stale' },
+  );
+
+  // Fail closed: no label, no labelling event to attribute it to, and no run to
+  // date the commit by are all "not reviewed", never "reviewed".
+  assert.deepEqual(
+    reviewLabelDecision({ labels: [], appliedAt: at('2026-12-27T12:05:00Z'), arrivedAt: commit }),
+    { honour: false, reason: 'absent' },
+  );
+  assert.deepEqual(
+    reviewLabelDecision({ labels: [LABEL], appliedAt: null, arrivedAt: commit }),
+    { honour: false, reason: 'unexplained' },
+  );
+  assert.deepEqual(
+    reviewLabelDecision({ labels: [LABEL], appliedAt: at('2026-12-27T12:05:00Z'), arrivedAt: null }),
+    { honour: false, reason: 'unknown-arrival' },
+  );
+  // A date that did not parse must not read as 0 and sail past the comparison.
+  assert.equal(
+    reviewLabelDecision({ labels: [LABEL], appliedAt: Number.NaN, arrivedAt: commit }).reason,
+    'unexplained',
+  );
+  assert.equal(
+    reviewLabelDecision({ labels: [LABEL], appliedAt: at('2026-12-27T12:05:00Z'), arrivedAt: Number.NaN }).reason,
+    'unknown-arrival',
+  );
 });
 
 test('edit distance', () => {
