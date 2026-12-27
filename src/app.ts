@@ -62,6 +62,7 @@ import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
 import { adminRoutes } from './routes/admin.js';
 import { attesterRoutes } from './routes/attesters.js';
+import { batchRoutes } from './routes/batch.js';
 import { failureRoutes } from './routes/failures.js';
 import { disputeRoutes } from './routes/disputes.js';
 import { feedRoutes } from './routes/feed.js';
@@ -225,6 +226,7 @@ async function registerRoutes(
   await scope.register(streamRoutes);
   await scope.register(failureRoutes);
   await scope.register(adminRoutes, { secrets: adminSecrets });
+  await scope.register(batchRoutes);
 }
 
 /**
@@ -391,7 +393,9 @@ export async function buildApp(
 
   await app.register(cors, {
     origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
-    methods: ['GET'],
+    // `POST /batch` is a read operation that takes a JSON body, so browser
+    // clients need the preflight to allow POST as well as GET.
+    methods: ['GET', 'POST'],
     // `Link` carries the RFC 8288 `rel="next"` page on list routes (#248), so
     // browser clients must be able to read it.
     exposedHeaders: ['Link', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset'],

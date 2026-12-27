@@ -4383,5 +4383,90 @@
         }
       }
     }
+  },
+  "POST /batch": {
+    "ok": {
+      "description": "Runs up to 20 independent GET read requests server-side and returns their responses in request order. The batch route itself answers 200 whenever the batch envelope is valid; each entry carries the sub-request’s own HTTP status and body, including 400 for an invalid or disallowed sub-request, 404 for a missing resource and 429 when that sub-request’s own rate limit is spent. Each sub-request is validated and rate-limited independently against its own route, exactly as a direct GET would be.",
+      "example": {
+        "results": [
+          {
+            "status": 200,
+            "body": {
+              "id": "1",
+              "status": "Funded",
+              "amount": "30000000"
+            }
+          },
+          {
+            "status": 404,
+            "body": {
+              "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#voucher_not_found",
+              "title": "Voucher not found",
+              "status": 404,
+              "detail": "Voucher not found",
+              "instance": "/v1/vouchers/999999",
+              "error": "voucher_not_found",
+              "message": "Voucher not found"
+            }
+          }
+        ]
+      }
+    },
+    "errors": {
+      "400": {
+        "description": "`error: invalid_query` when the body is not `{ \"requests\": [...] }`, the array is empty or has more than 20 entries. A bad entry inside a valid batch does not reject the batch: it appears as its own `400` result with this same code.",
+        "example": {
+          "error": "invalid_query",
+          "message": "Invalid request body",
+          "details": [
+            {
+              "code": "too_big",
+              "maximum": 20,
+              "inclusive": true,
+              "origin": "array",
+              "path": ["requests"],
+              "message": "Too big: expected array to have <=20 items"
+            }
+          ]
+        }
+      },
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 120
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 0
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          }
+        }
+      }
+    }
   }
 }

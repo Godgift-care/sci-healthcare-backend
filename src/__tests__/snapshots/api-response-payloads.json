@@ -2224,5 +2224,84 @@
       "paused": false,
       "lastLedger": 150
     }
+  },
+  "POST /v1/batch": {
+    "request": "/v1/batch",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "results": [
+        {
+          "status": 200,
+          "body": {
+            "id": "1",
+            "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+            "beneficiaryRef": "72676a6f4fff92b09ab1c6368672b05112062f683014d07c9518d4141d094745",
+            "provider": {
+              "address": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+              "name": "Ikeja General Clinic",
+              "country": "NG"
+            },
+            "serviceCode": 101,
+            "serviceLabel": "Outpatient consult",
+            "amount": "30000000",
+            "amountDisplay": "3.0000000",
+            "matchedAmount": "6000000",
+            "matchedAmountDisplay": "0.6000000",
+            "matchedBy": "GDFEKR6EXP5WZERLLVT7FE5ZT7W7VRMG63ZBW2DXIXYNXISXJBSXEMWO",
+            "matchStatus": "Settled",
+            "matchedAt": "2026-10-12T12:00:00.000Z",
+            "status": "Settled",
+            "createdAt": "2026-10-05T12:00:00.000Z",
+            "expiresAt": "2026-11-04T12:00:00.000Z",
+            "claimedAt": "2026-10-06T08:00:00.000Z",
+            "claimedWithProof": false,
+            "attestedAt": "2026-10-07T04:00:00.000Z",
+            "attestedBy": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "disputeDeadline": "2026-10-07T08:00:00.000Z",
+            "disputeWindowSecs": 604800,
+            "presenceCommitment": null,
+            "disputeReason": null,
+            "disputeResolvedAt": null,
+            "disputeResolvedBy": null,
+            "disputeOutcome": null,
+            "settledNet": "29700000",
+            "settledFee": "300000",
+            "updatedAt": "2026-10-15T11:00:00.000Z",
+            "refundableAt": null,
+            "isSettleable": false,
+            "isRefundable": false,
+            "receipt": {
+              "voucherId": "1",
+              "beneficiaryRef": "72676a6f4fff92b09ab1c6368672b05112062f683014d07c9518d4141d094745",
+              "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+              "serviceCode": 101,
+              "amount": "30000000",
+              "settledAt": "2026-10-07T14:00:00.000Z",
+              "deploymentId": 3
+            }
+          }
+        },
+        {
+          "status": 400,
+          "body": {
+            "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+            "title": "Invalid query parameters",
+            "status": 400,
+            "detail": "Invalid sub-request parameters",
+            "error": "invalid_query",
+            "message": "Invalid sub-request parameters",
+            "details": [
+              {
+                "path": [
+                  "requests"
+                ],
+                "message": "`path` does not name an allowed read route"
+              }
+            ]
+          }
+        }
+      ]
+    }
   }
 }
