@@ -5470,6 +5470,7 @@
                   "total": 1,
                   "limit": 2,
                   "offset": 0,
+                  "nextCursor": null,
                   "totalSpend": "24375000",
                   "totalSpendDisplay": "2.4375000",
                   "receipts": [
@@ -6979,6 +6980,7 @@
                   "total": 1,
                   "limit": 50,
                   "offset": 0,
+                  "nextCursor": null,
                   "sponsors": [
                     {
                       "address": "GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
@@ -12920,6 +12922,7 @@
                   "total": 1,
                   "limit": 2,
                   "offset": 0,
+                  "nextCursor": null,
                   "totalSpend": "24375000",
                   "totalSpendDisplay": "2.4375000",
                   "receipts": [
@@ -14429,6 +14432,7 @@
                   "total": 1,
                   "limit": 50,
                   "offset": 0,
+                  "nextCursor": null,
                   "sponsors": [
                     {
                       "address": "GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
