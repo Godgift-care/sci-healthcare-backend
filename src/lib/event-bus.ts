@@ -49,6 +49,56 @@ export type VoucherSignal = {
   at: string;
 };
 
+/**
+ * The status each voucher contract event leaves the voucher in.
+ *
+ * One table for every consumer of the committed-event log — the SSE replay
+ * in `routes/stream.ts`, the WebSocket subscriptions in
+ * `routes/websocket.ts` (#429) and the beneficiary history feed — so the
+ * three cannot disagree about what `voucher_settled` means.
+ */
+export const VOUCHER_EVENT_STATUS: Readonly<Record<string, string>> = {
+  voucher_created: 'Funded',
+  voucher_claimed: 'Claimed',
+  voucher_attested: 'Attested',
+  voucher_disputed: 'Disputed',
+  voucher_settled: 'Settled',
+  voucher_refunded: 'Refunded',
+};
+
+/** Every lifecycle name a subscription or history filter accepts, lowercase. */
+export const LIFECYCLE_EVENTS = [
+  'funded',
+  'claimed',
+  'attested',
+  'settled',
+  'disputed',
+  'refunded',
+] as const;
+
+export type LifecycleEvent = (typeof LIFECYCLE_EVENTS)[number];
+
+/**
+ * Normalises a lifecycle filter token to its voucher status.
+ *
+ * Both vocabularies a client might reasonably send are accepted: the
+ * lifecycle words the API issues use (`funded`, `settled`) and the raw
+ * contract event names (`voucher_created`, `voucher_settled`). Case is
+ * folded, so `Settled` works too. Returns null for anything else.
+ */
+export function statusForLifecycleToken(token: string): string | null {
+  const lowered = token.trim().toLowerCase();
+  const byEvent = VOUCHER_EVENT_STATUS[lowered];
+  if (byEvent) return byEvent;
+  const status = LIFECYCLE_EVENTS.find((name) => name === lowered);
+  return status ? status[0]!.toUpperCase() + status.slice(1) : null;
+}
+
+/** The lowercase lifecycle name for a status (`Settled` → `settled`). */
+export function lifecycleEventForStatus(status: string): string {
+  return status.toLowerCase();
+}
+
 type Listener = (signal: VoucherSignal) => void;
 
 /** One entry per open `GET /stream` connection in this process. */

@@ -54,7 +54,7 @@ beforeAll(async () => {
     Object.entries(pathItem).map(([method, operation]) => ({
       method: method.toUpperCase(),
       url,
-      key: `${method.toUpperCase()} ${url.startsWith('/v1') ? url.slice(3) : url}`,
+      key: `${method.toUpperCase()} ${url.replace(/^\/v[12](?=\/|$)/, '') || '/'}`,
       responses: operation.responses ?? {},
     })),
   );

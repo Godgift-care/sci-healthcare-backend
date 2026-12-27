@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { prisma } from '../db.js';
+import { stripVersionPrefix } from './api-version.js';
 
 /**
  * Short-lived HTTP caching for the read API, and the in-process memo that
@@ -51,6 +52,7 @@ const CACHEABLE_ROUTES = new Set([
   '/vouchers',
   '/vouchers/due',
   '/vouchers/:id',
+  '/beneficiaries/:address/history',
   '/vouchers/:id/qr',
   '/disputes/:id/timeline',
   '/receipts',
@@ -83,9 +85,7 @@ const NO_STORE_ROUTES = new Set([
   '/openapi.json',
   '/batch',
   '/stream',
-  // A POST lookup is never reusable: its answer is the body the caller sent.
-  '/vouchers/bulk',
-  '/graphql',
+  '/ws',
   '/docs',
   '/docs/',
   '/docs/json',
@@ -94,9 +94,9 @@ const NO_STORE_ROUTES = new Set([
   '/admin/indexer/resume',
 ]);
 
-/** Strips the canonical `/v1` prefix so both aliases share one policy. */
+/** Strips the version prefix so `/v1`, `/v2` and the legacy alias share one policy. */
 function normalizeRoute(routeUrl: string): string {
-  return routeUrl.startsWith('/v1/') ? routeUrl.slice(3) : routeUrl;
+  return stripVersionPrefix(routeUrl);
 }
 
 /**

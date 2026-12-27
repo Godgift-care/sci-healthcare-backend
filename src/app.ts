@@ -8,6 +8,7 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import websocket from '@fastify/websocket';
 import Fastify, {
   LogController,
   type FastifyInstance,
@@ -23,6 +24,12 @@ import {
 
 import { env } from './env.js';
 import {
+  apiVersionFromPath,
+  isSupportedApiVersion,
+  SUPPORTED_API_VERSIONS,
+  versionPrefix,
+} from './lib/api-version.js';
+import {
   assertPositiveInteger,
   DEFAULT_MAX_BODY_BYTES,
   DEFAULT_MAX_JSON_DEPTH,
@@ -36,22 +43,35 @@ import {
   matchesEtag,
   NO_STORE,
 } from './lib/cache.js';
-import { errorEnvelope, MAINTENANCE_RETRY_AFTER_SECONDS } from './lib/errors.js';
-import { errorMessage, negotiateLanguage } from './lib/i18n.js';
-import { openapiDocsTransform } from './lib/openapi.js';
-import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
+import {
+  ApiError,
+  clientErrorResponse,
+  MAINTENANCE_RETRY_AFTER_SECONDS,
+  sendError,
+  sendProblem,
+  sendRouteNotFound,
+} from './lib/errors.js';
+import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
-import { apiKeyIdentityForHeader, parseApiKeyHashes } from './lib/api-keys.js';
+import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
+import {
+  JSON_API_TYPE,
+  JsonApiIdMissingError,
+  jsonApiCollection,
+  negotiateJsonApi,
+  toJsonApiDocument,
+  toJsonApiErrors,
+} from './lib/json-api.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { openapiDocsTransform } from './lib/openapi.js';
 import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
-import { routeClassForPath, runWithRouteClass } from './db.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
 import { parseAdminSecrets } from './lib/admin-signature.js';
 import { APP_VERSION } from './lib/version.js';
 import { adminRoutes } from './routes/admin.js';
 import { attesterRoutes } from './routes/attesters.js';
 import { batchRoutes } from './routes/batch.js';
+import { beneficiaryRoutes } from './routes/beneficiaries.js';
 import { failureRoutes } from './routes/failures.js';
 import { disputeRoutes } from './routes/disputes.js';
 import { feedRoutes } from './routes/feed.js';
@@ -63,6 +83,7 @@ import { receiptRoutes } from './routes/receipts.js';
 import { serviceRoutes } from './routes/services.js';
 import { sponsorRoutes } from './routes/sponsors.js';
 import { streamRoutes } from './routes/stream.js';
+import { websocketRoutes } from './routes/websocket.js';
 import { transactionRoutes } from './routes/transactions.js';
 import { voucherRoutes } from './routes/vouchers/index.js';
 import { webhookRoutes } from './routes/webhooks.js';
@@ -96,12 +117,16 @@ function genReqId(req: IncomingMessage): string {
 const QUIET_PROBE_PATHS = new Set([
   '/health',
   '/v1/health',
+  '/v2/health',
   '/health/details',
   '/v1/health/details',
+  '/v2/health/details',
   '/ready',
   '/v1/ready',
+  '/v2/ready',
   '/metrics',
   '/v1/metrics',
+  '/v2/metrics',
 ]);
 
 function isQuietProbePath(request: FastifyRequest): boolean {
@@ -242,8 +267,11 @@ async function registerRoutes(
   await scope.register(attesterRoutes);
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
-  // Hidden from the OpenAPI document; the schema is served by introspection (#430).
-  await scope.register(graphqlRoutes);
+  await scope.register(websocketRoutes);
+  await scope.register(beneficiaryRoutes);
+  await scope.register(failureRoutes);
+  await scope.register(adminRoutes, { secrets: adminSecrets });
+  await scope.register(batchRoutes);
 }
 
 /**
@@ -350,6 +378,7 @@ export async function buildApp(
       if (
         path === '/health' ||
         path === '/v1/health' ||
+        path === '/v2/health' ||
         path === '/metrics' ||
         path === '/openapi.json'
       ) {
@@ -410,11 +439,11 @@ export async function buildApp(
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
-  // Every request runs under its statement-timeout class (#409), so shared
-  // helpers that read through the exported `prisma` use the class's client.
-  app.addHook('onRequest', (req, _reply, done) => {
-    runWithRouteClass(routeClassForPath(req.url), () => done());
-  });
+  // WebSocket upgrades are intercepted by this plugin's router hook, so it
+  // must be registered before any route below. Subscribe messages are tiny
+  // JSON objects; 64 KiB is far above a legitimate one and bounds what a
+  // socket can make the process buffer before the parse in routes/websocket.ts.
+  await app.register(websocket, { options: { maxPayload: 65_536 } });
 
   const configuredApiKeys = parseApiKeyHashes(env.API_KEY_HASHES);
   app.decorateRequest('apiKeyId', null);
@@ -464,8 +493,16 @@ export async function buildApp(
     // endpoint (#430); every other route is a read.
     methods: ['GET', 'POST'],
     // `Link` carries the RFC 8288 `rel="next"` page on list routes (#248), so
-    // browser clients must be able to read it.
-    exposedHeaders: ['Link', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset'],
+    // browser clients must be able to read it. `X-Api-Version` says which
+    // namespace answered (#431), which a browser client needs for the same
+    // reason.
+    exposedHeaders: [
+      'Link',
+      'X-Api-Version',
+      'RateLimit-Limit',
+      'RateLimit-Remaining',
+      'RateLimit-Reset',
+    ],
   });
 
   await app.register(compress);
@@ -634,6 +671,23 @@ export async function buildApp(
   app.setNotFoundHandler((req, reply) => {
     const path = req.url.split('?')[0]!.split('#')[0]!;
 
+    // A version this build does not serve (`/v3/...`) is not an unknown
+    // route: say which versions exist, so a client that guessed the next
+    // namespace learns the supported set instead of debugging a 404 (#431).
+    const requestedVersion = apiVersionFromPath(path);
+    if (requestedVersion !== null && !isSupportedApiVersion(path)) {
+      const supported = SUPPORTED_API_VERSIONS.map((v) => `v${v}`);
+      throw new ApiError(
+        404,
+        'unsupported_api_version',
+        `API version v${requestedVersion} is not supported; supported versions: ${supported.join(', ')}`,
+        {
+          requestedVersion: `v${requestedVersion}`,
+          supportedVersions: supported,
+        },
+      );
+    }
+
     // A known path called with a verb it does not serve is 405, not 404: the
     // endpoint exists, the method does not. `Allow` says which ones do.
     const allowed = allowedMethods(knownPaths(), req.method, req.url);
@@ -706,13 +760,22 @@ export async function buildApp(
     },
   );
 
-  // `/v1` is the canonical API. The unversioned paths stay as aliases for
-  // clients already deployed against them, and say so on every response.
+  // `/v1` and `/v2` are the versioned namespaces (#431); the unversioned
+  // paths stay as aliases for clients already deployed against them, and say
+  // so on every response. All three mounts run the same handlers — `/v1` is
+  // frozen by the compatibility promise in docs/api-policy.md, so it cannot
+  // be broken by whatever `/v2` does next, and today the namespaces answer
+  // identically. Registration order is v1, legacy, then v2, so the legacy
+  // mount keeps the position in the OpenAPI document it has always had.
   const adminSecrets = parseAdminSecrets(
     opts.adminSigningSecret !== undefined ? opts.adminSigningSecret : env.ADMIN_SIGNING_SECRET,
   );
   await app.register(
     async (v1) => {
+      v1.addHook('onSend', async (_req, reply, payload) => {
+        reply.header('x-api-version', '1');
+        return payload;
+      });
       await registerRoutes(v1, adminSecrets);
     },
     { prefix: '/v1' },
@@ -720,6 +783,7 @@ export async function buildApp(
 
   await app.register(async (legacy) => {
     legacy.addHook('onSend', async (req, reply, payload) => {
+      reply.header('x-api-version', '1');
       reply.header('deprecation', 'true');
       // A list route may already have set `rel="next"` (#248); keep it and
       // append the alias's successor link instead of replacing the page link.
@@ -734,11 +798,22 @@ export async function buildApp(
     await registerRoutes(legacy, adminSecrets);
   });
 
+  await app.register(
+    async (v2) => {
+      v2.addHook('onSend', async (_req, reply, payload) => {
+        reply.header('x-api-version', '2');
+        return payload;
+      });
+      await registerRoutes(v2, adminSecrets);
+    },
+    { prefix: '/v2' },
+  );
+
   return app;
 }
 
 function v1Path(url: string): string {
   const path = url.replace(/[\r\n]/g, '');
   if (path.startsWith('/v1/') || path === '/v1') return path;
-  return `/v1${path.startsWith('/') ? path : `/${path}`}`;
+  return `${versionPrefix(1)}${path.startsWith('/') ? path : `/${path}`}`;
 }

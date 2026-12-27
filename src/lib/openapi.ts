@@ -22,15 +22,16 @@
  *   it that way: an invented example is worse than none, because a client
  *   will code against it. `src/__tests__/openapi-docs.test.ts` checks the
  *   field sets against live responses.
- * - Every key is the route pattern without the `/v1` prefix, because the same
- *   handler is registered both canonically and as a deprecated alias; one
- *   entry documents both.
+ * - Every key is the route pattern without the version prefix, because the
+ *   same handler is registered under `/v1`, `/v2` and as a deprecated alias;
+ *   one entry documents all three.
  */
 
 import { readFileSync } from 'node:fs';
 
 import type { SwaggerTransformObject } from '@fastify/swagger';
 
+import { stripVersionPrefix } from './api-version.js';
 import { PROBLEM_MEDIA_TYPE, problemDetails, type ProblemDetails } from './errors.js';
 
 /** One documented status: what it means and the exact body that comes back. */
@@ -208,9 +209,12 @@ export const API_DOCS: Record<string, OperationDoc> = Object.fromEntries(
   ),
 );
 
-/** `GET /v1/providers/{address}` and `GET /providers/{address}` are one route. */
+/**
+ * `GET /v1/providers/{address}`, `GET /v2/providers/{address}` and
+ * `GET /providers/{address}` are one route (#431), documented once.
+ */
 function docKey(method: string, url: string): string {
-  return `${method.toUpperCase()} ${url.startsWith('/v1') ? url.slice(3) || '/' : url}`;
+  return `${method.toUpperCase()} ${stripVersionPrefix(url)}`;
 }
 
 /**

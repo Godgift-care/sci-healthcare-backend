@@ -35,6 +35,7 @@ describe('the voucher routes after the split (#311)', () => {
       '/vouchers',
       '/vouchers/bulk',
       '/vouchers.csv',
+      '/vouchers/export',
       '/vouchers/due',
       '/vouchers/{id}',
       '/vouchers/{id}/events',

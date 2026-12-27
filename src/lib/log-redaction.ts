@@ -16,6 +16,16 @@
  */
 const BENEFICIARY_REF_PARAM = /([?&]beneficiaryRef=)[^&#]*/gi;
 
+/**
+ * The same reference as a path segment: `GET /beneficiaries/<ref>/history`
+ * (#435) puts it in the URL just as surely as the query parameter does, and
+ * the log serializer writes the whole URL. Only a 64-hex segment is masked —
+ * a Stellar address in that position is a public account the log may name,
+ * and masking it would hide exactly the funded-activity lookups support
+ * needs to see.
+ */
+const BENEFICIARY_REF_PATH = /(\/beneficiaries\/)[0-9a-f]{64}(?=\/|$)/gi;
+
 /** A marker with no patient data in it, shaped so readers know it was masked. */
 const REDACTED = '%5Bredacted%5D';
 
@@ -26,8 +36,10 @@ const REDACTED = '%5Bredacted%5D';
  * there is nothing to hide, and the route validators reject it anyway.
  */
 export function redactBeneficiaryRef(url: string): string {
-  return url.replace(BENEFICIARY_REF_PARAM, (match, prefix: string) => {
-    const value = match.slice(prefix.length);
-    return value === '' ? match : prefix + REDACTED;
-  });
+  return url
+    .replace(BENEFICIARY_REF_PARAM, (match, prefix: string) => {
+      const value = match.slice(prefix.length);
+      return value === '' ? match : prefix + REDACTED;
+    })
+    .replace(BENEFICIARY_REF_PATH, `$1${REDACTED}`);
 }
