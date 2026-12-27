@@ -59,7 +59,6 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `WEBHOOK_SECRET` | No |  | `a-long-random-string` | HMAC-SHA256 key for the `X-SCI-Signature` header; blank by default, required (min 16 characters) when an endpoint is set. Single-key form of `WEBHOOK_SECRETS` |
 | `WEBHOOK_SECRETS` | No |  | `new-key,old-key` | Comma-separated HMAC-SHA256 keys, newest first; every key signs each delivery so receivers can rotate without a synchronised cutover |
 | `WEBHOOK_ALLOW_PRIVATE` | No | `false` | `true` | Allow webhook and provider-metadata destinations in loopback/private/link-local/unique-local ranges; local development only |
-| `STATS_MIN_CELL` | No | `5` | `5` | Minimum count an aggregate `/stats` cell may report; groups smaller than this are suppressed for k-anonymity. `0` disables suppression (testing or unrestricted deployments) |
 
 Set `INDEXER_START_LEDGER` to the deployment ledger. Leaving it at `0` starts at the current tip and silently skips all prior history. Soroban RPC also only retains a rolling window of ledgers (about 7 days on testnet) — an indexer that falls further behind than the window cannot catch up, and `/ready` will say so rather than pretend otherwise.
 

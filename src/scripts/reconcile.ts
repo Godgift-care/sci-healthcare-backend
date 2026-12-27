@@ -125,10 +125,15 @@ export async function main(
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main()
     .then((code) => {
-      process.exitCode = code;
+      process.exit(code);
     })
-    .catch(() => {
-      console.error('reconcile failed; verify CLI flags and database connectivity');
-      process.exitCode = 1;
+    .catch((err: unknown) => {
+      const sampleError = '--sample <n> must be a non-negative integer';
+      if (err instanceof Error && err.message === sampleError) {
+        console.error(sampleError);
+      } else {
+        console.error('reconcile failed; verify CLI flags and database connectivity');
+      }
+      process.exit(1);
     });
 }

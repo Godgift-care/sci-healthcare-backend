@@ -27,7 +27,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error('Failed to generate API documentation:', error);
+main().catch(() => {
+  console.error('Failed to generate API documentation.');
   process.exitCode = 1;
 });

@@ -223,6 +223,7 @@ async function registerRoutes(
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
   await scope.register(failureRoutes);
+  await scope.register(webhookRoutes);
   await scope.register(adminRoutes, { secrets: adminSecrets });
 }
 
