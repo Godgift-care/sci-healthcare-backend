@@ -31,13 +31,15 @@ import { readFileSync } from 'node:fs';
 
 import type { SwaggerTransformObject } from '@fastify/swagger';
 
+import { PROBLEM_MEDIA_TYPE, problemDetails, type ProblemDetails } from './errors.js';
+
 /** One documented status: what it means and the exact body that comes back. */
 export type ResponseDoc = {
   /** Replaces the `Default Response` placeholder Swagger UI would otherwise show. */
   description: string;
   /**
    * A body captured from a running API. When it is an object with a string
-   * `error` key it is an instance of the shared envelope, and this file
+   * `error` key it is an instance of the shared problem body, and this file
    * documents it as a `$ref` to `components.schemas.ErrorEnvelope`; anything
    * else (the readiness report, an Atom feed, a CSV, an SSE frame) is
    * documented as an example alone. No response gets a schema this file has
@@ -76,56 +78,108 @@ export type OpenApiDocument = {
 };
 
 /**
- * The one error body every route uses, from `errorEnvelope()` in
- * `src/lib/errors.ts`.
+ * The one error body every route uses: an RFC 9457 problem, built by
+ * `problemDetails()` in `src/lib/errors.ts` (#472).
  *
- * Only `error` is required, and that is the honest version of the contract
- * today rather than the intended one: `error` is the code a client switches
- * on and is always present, while `message` — localised from
- * `Accept-Language` (#157) — is missing on the handful of routes that answer
- * a lookup failure directly instead of throwing `ApiError`, and
- * `GET /stats/daily` and `GET /attesters` report their validation issues
- * under `issues` instead of `details`. Those bodies are documented as
- * captured, and the deviation is reported on the route rather than tidied
- * here, because changing a response body is a breaking change under
- * `docs/api-policy.md`.
+ * The component keeps the name `ErrorEnvelope`, because client generators turn
+ * it into a type name and renaming it would break code generated from an
+ * earlier document.
  */
 export const ERROR_ENVELOPE_SCHEMA = {
   type: 'object',
   description:
     'The single error body every route answers with, whatever layer refused ' +
-    'the request: a thrown `ApiError`, a rate-limit rejection, a database ' +
-    'outage or a crash all reach the client in this shape. `error` is the ' +
-    'stable, never-localised code to switch on; `message` is written for a ' +
-    'human and follows `Accept-Language`; `details` appears when the refusal ' +
-    'names the failing parameter.',
+    'the request: an RFC 9457 problem, served as `application/problem+json`. ' +
+    '`error` is the stable, never-localised code to switch on; `detail` is ' +
+    'written for a human and follows `Accept-Language`; `details` appears when ' +
+    'the refusal names the failing parameter.',
   properties: {
+    type: {
+      type: 'string',
+      description:
+        'Identifies the kind of problem. Opens the section of the error ' +
+        'catalogue that documents this `error` code.',
+    },
+    title: {
+      type: 'string',
+      description: 'The kind of problem in English, the same for every occurrence.',
+    },
+    status: { type: 'integer', description: 'The HTTP status code of this response.' },
+    detail: {
+      type: 'string',
+      description:
+        'What went wrong this time, localised from the request ' +
+        '`Accept-Language`. Subject to change; never a matching key.',
+    },
+    instance: {
+      type: 'string',
+      description: 'The path that was refused, without its query string.',
+    },
     error: {
       type: 'string',
       description:
         'Machine-readable code, e.g. `invalid_query`, `voucher_not_found`, ' +
         '`rate_limited`, `database_unavailable`. Clients switch on this, not ' +
-        'on `message`.',
+        'on `detail`.',
     },
     message: {
       type: 'string',
-      description:
-        'Human-readable description, localised from the request ' +
-        '`Accept-Language`. Subject to change; never a matching key.',
+      description: 'The same text as `detail`, kept for clients written before RFC 9457 support.',
     },
     details: {
       description:
         'Validation issues for the offending parameters when the route has ' +
-        'them. Shape and key (`details`, or `issues` on two routes) follow ' +
-        'the library that produced them.',
+        'them. Their shape follows the library that produced them.',
     },
   },
-  required: ['error'],
+  required: ['type', 'title', 'status', 'detail', 'error', 'message'],
 } as const;
 
 const JSON_MEDIA = 'application/json';
 
 const DOCS_PATH = new URL('../fixtures/openapi-docs.json', import.meta.url);
+
+/** Whether a documented body is a problem rather than, say, the readiness report. */
+function isProblem(
+  example: unknown,
+): example is { error: string; message: string; details?: unknown; instance?: string } {
+  return (
+    typeof example === 'object' &&
+    example !== null &&
+    typeof (example as { error?: unknown }).error === 'string'
+  );
+}
+
+/** Values for the path parameters in an example's `instance`. */
+const SAMPLE_PARAMS: Readonly<Record<string, string>> = {
+  address: 'GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P',
+  code: '101',
+  hash: '0'.repeat(64),
+  id: '999999',
+  voucherId: '999999',
+};
+
+/**
+ * The fixture file stores what varies between errors — the code, the message
+ * and its details — and the standard members are added by the function that
+ * builds live responses, so an example cannot drift from the format the API
+ * sends. An entry names its own `instance` when the path is what was wrong.
+ */
+function withProblemMembers(key: string, status: string, doc: ResponseDoc): ResponseDoc {
+  if (!isProblem(doc.example)) return doc;
+  const { error, message, details, instance } = doc.example;
+  const path = key.slice(key.indexOf(' ') + 1);
+  const example: ProblemDetails = problemDetails({
+    statusCode: Number(status),
+    code: error,
+    message,
+    details,
+    url:
+      instance ??
+      `/v1${path.replace(/\{(\w+)\}/g, (whole, name: string) => SAMPLE_PARAMS[name] ?? whole)}`,
+  });
+  return { ...doc, example };
+}
 
 /**
  * The documented routes, keyed by `METHOD /pattern` without the version
@@ -133,18 +187,26 @@ const DOCS_PATH = new URL('../fixtures/openapi-docs.json', import.meta.url);
  * operations in the document; `src/__tests__/openapi-docs.test.ts` keeps this
  * map and the registered routes in lockstep in both directions.
  */
-export const API_DOCS: Record<string, OperationDoc> = JSON.parse(
-  readFileSync(DOCS_PATH, 'utf8'),
-) as Record<string, OperationDoc>;
-
-/** Whether a documented body is an instance of the shared error envelope. */
-function isErrorEnvelope(example: unknown): boolean {
-  return (
-    typeof example === 'object' &&
-    example !== null &&
-    typeof (example as { error?: unknown }).error === 'string'
-  );
-}
+export const API_DOCS: Record<string, OperationDoc> = Object.fromEntries(
+  Object.entries(JSON.parse(readFileSync(DOCS_PATH, 'utf8')) as Record<string, OperationDoc>).map(
+    ([key, doc]) => [
+      key,
+      {
+        ...doc,
+        ...(doc.errors === undefined
+          ? {}
+          : {
+              errors: Object.fromEntries(
+                Object.entries(doc.errors).map(([status, error]) => [
+                  status,
+                  withProblemMembers(key, status, error),
+                ]),
+              ),
+            }),
+      },
+    ],
+  ),
+);
 
 /** `GET /v1/providers/{address}` and `GET /providers/{address}` are one route. */
 function docKey(method: string, url: string): string {
@@ -203,12 +265,12 @@ function documentStatus(
   status: string,
   doc: ResponseDoc,
 ): void {
-  const mediaType = doc.mediaType ?? JSON_MEDIA;
+  const mediaType = doc.mediaType ?? (isProblem(doc.example) ? PROBLEM_MEDIA_TYPE : JSON_MEDIA);
   const response = (responses[status] ??= {});
   const media = ((response.content ??= {})[mediaType] ??= {});
 
   response.description = doc.description;
-  if (media.schema === undefined && isErrorEnvelope(doc.example)) {
+  if (media.schema === undefined && isProblem(doc.example)) {
     media.schema = { $ref: '#/components/schemas/ErrorEnvelope' };
   }
   media.example = doc.example;

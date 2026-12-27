@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isValidRef } from '../../lib/beneficiary.js';
 import { countParam, cursorParam, limitParam } from '../../lib/cursor.js';
 import { accountAddress } from '../../lib/stellar-address.js';
+import { VOUCHER_SORTS, type VoucherSort } from '../../repositories/vouchers.js';
 
 export const STATUSES = [
   'Funded',
@@ -56,6 +57,8 @@ export const VOUCHER_FIELDS = [
   'disputeOutcome',
   'settledNet',
   'settledFee',
+  // When the indexer last wrote this row: the watermark for `updatedSince` (#234).
+  'updatedAt',
   'refundableAt',
   'isSettleable',
   'isRefundable',
@@ -91,17 +94,45 @@ const includeParam = z
 /** Amounts are i128 base units carried as decimal strings. */
 const BASE_UNITS = /^\d+$/;
 
+/**
+ * How a dispute ended, as the indexer writes it from `dispute_resolved`
+ * (#233): `Funder` when the funder was refunded, `Provider` when the clinic
+ * was paid. Any other value is a 400 rather than a quietly empty page.
+ */
+export const DISPUTE_OUTCOMES = ['Funder', 'Provider'] as const;
+
+/**
+ * The direction a list is walked in when `order` is not given. A sync walks
+ * changes oldest first, so a client can stop at any page and resume (#234);
+ * every other sort keeps the historical newest-first default.
+ */
+export function voucherOrder(sort: VoucherSort, order: 'asc' | 'desc' | undefined): 'asc' | 'desc' {
+  return order ?? (sort === 'updated' ? 'asc' : 'desc');
+}
+
 const statusList = z
   .string()
   .max(256)
   .transform((s) => s.split(',').map((x) => x.trim()))
   .pipe(z.array(z.enum(STATUSES)).min(1));
 
+/**
+ * A service code is an integer query parameter. Kept as a digit string before
+ * conversion so an empty or fractional value cannot coerce to a number.
+ */
+const serviceCodeParam = z
+  .string()
+  .regex(/^\d+$/, 'must be a non-negative integer')
+  .transform((value) => Number(value))
+  .pipe(z.number().int().min(0).max(2_147_483_647))
+  .optional();
+
 export const listQuery = z
   .object({
     funder: accountAddress.optional(),
     provider: accountAddress.optional(),
     beneficiaryRef: z.string().max(64).refine(isValidRef, 'must be 64 hex characters').optional(),
+    serviceCode: serviceCodeParam,
     status: statusList.optional(),
     createdFrom: z.string().max(64).datetime({ offset: true }).optional(),
     createdTo: z.string().max(64).datetime({ offset: true }).optional(),
@@ -115,8 +146,17 @@ export const listQuery = z
       .max(64)
       .regex(BASE_UNITS, 'must be base units as an integer string')
       .optional(),
-    sort: z.enum(['createdAt', 'expiresAt', 'amount']).default('createdAt'),
-    order: z.enum(['asc', 'desc']).default('desc'),
+    // The attester that signed the voucher off (#232), checksum-validated.
+    attester: accountAddress.optional(),
+    // How a resolved dispute ended, and the reason code it was raised with
+    // (#233). The reason is the contract's opaque u32.
+    disputeOutcome: z.enum(DISPUTE_OUTCOMES).optional(),
+    disputeReason: z.coerce.number().int().min(0).max(4_294_967_295).optional(),
+    // Incremental sync (#234): only rows written at or after this instant.
+    updatedSince: z.string().max(64).datetime({ offset: true }).optional(),
+    sort: z.enum(VOUCHER_SORTS).default('createdAt'),
+    // No default here: it depends on the sort, see `voucherOrder()`.
+    order: z.enum(['asc', 'desc']).optional(),
     cursor: cursorParam,
     limit: limitParam,
     offset: z.coerce.number().int().min(0).default(0),
@@ -138,6 +178,7 @@ export const csvQuery = z.object({
   funder: accountAddress.optional(),
   provider: accountAddress.optional(),
   beneficiaryRef: z.string().max(64).refine(isValidRef, 'must be 64 hex characters').optional(),
+  serviceCode: serviceCodeParam,
   status: statusList.optional(),
 });
 

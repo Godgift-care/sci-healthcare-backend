@@ -55,6 +55,8 @@ export type Provider = {
   /** Funded and Claimed vouchers right now; with `capacity`, the headroom. */
   openVouchers: number;
   services: Service[];
+  /** When the indexer last wrote the clinic: the next `updatedSince` (#234). */
+  updatedAt: string | Date;
   /**
    * Never served by the API: the provider routes emit the coordinates inside
    * `metadata`, and this top-level field exists so a hand-built or
@@ -192,6 +194,8 @@ export type Voucher = {
   disputeOutcome: string | null;
   settledNet: string | null;
   settledFee: string | null;
+  /** When the indexer last wrote the voucher: the next `updatedSince` (#234). */
+  updatedAt: string | Date;
   refundableAt?: string | Date | null;
   isSettleable: boolean;
   isRefundable: boolean;
@@ -490,39 +494,65 @@ export type ApiErrorDetail = {
 export const API_ERROR_CODES = [
   // Validation of the request itself.
   'bad_request',
+  'payload_too_large',
+  'payload_too_deep',
   'invalid_query',
   'invalid_cursor',
   'invalid_code',
   'invalid_limit',
+  'unknown_fields',
   'filter_required',
   // A lookup that found nothing, or an id the read model does not have.
   'provider_not_found',
   'service_not_found',
   'voucher_not_found',
+  'dispute_not_found',
+  'failure_not_found',
+  'unauthorized',
   'receipt_not_found',
   'attester_not_found',
+  'sponsor_not_found',
   'route_not_found',
   'method_not_allowed',
   // Refusals that are about the server rather than the request.
   'rate_limited',
   'database_unavailable',
+  'maintenance_mode',
   'internal_error',
   'stream_full',
+  // Signed admin endpoint refusals (#475).
+  'admin_disabled',
+  'admin_signature_required',
+  'admin_signature_invalid',
+  'indexer_not_initialized',
 ] as const;
 
 /** One of the documented `error` codes; see `API_ERROR_CODES`. */
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 
 /**
- * The one body every route answers a failure with.
+ * The one body every route answers a failure with: an RFC 9457 problem, sent
+ * as `application/problem+json`.
  *
- * `error` is the stable, never-localised code to switch on; `message` is
- * written for a human and follows the request `Accept-Language`, so it is
- * subject to change and is missing on the routes that answer a lookup failure
- * directly; `details` (or `issues`, on two routes) names the offending
- * parameter when the refusal has that information.
+ * `error` is the stable, never-localised code to switch on. `detail` (and
+ * `message`, the same text under its older name) is written for a human and
+ * follows the request `Accept-Language`, so it is subject to change. `details`
+ * names the offending parameters when the refusal has that information.
+ *
+ * Everything but `error` is optional here because a server older than this
+ * client may not send it.
  */
 export type ApiErrorEnvelope = {
+  /** Identifies the kind of problem and links to its documentation. */
+  type?: string;
+  /** The kind of problem in English, the same for every occurrence. */
+  title?: string;
+  /** The HTTP status code, repeated in the body. */
+  status?: number;
+  /** What went wrong this time, in the request's language. */
+  detail?: string;
+  /** The path that was refused, without its query string. */
+  instance?: string;
   error: string;
   message?: string;
   details?: unknown;
@@ -557,6 +587,11 @@ export type ListProvidersParams = {
   status?: 'Pending' | 'Active' | 'Suspended' | 'Retired';
   country?: string;
   q?: string;
+  /** Clinics written at or after this ISO 8601 instant, inclusive (#234). */
+  updatedSince?: string;
+  /** `updated` pages by last write, oldest first by default (#234). */
+  sort?: 'name' | 'registered' | 'country' | 'updated';
+  order?: 'asc' | 'desc';
   cursor?: string;
   limit?: number;
   offset?: number;
@@ -570,12 +605,14 @@ export type ListProvidersParams = {
  * `total` and `offset` describe the offset page the route takes by default;
  * a `cursor` page carries `limit` and `nextCursor` alone, which is why those
  * two are optional and why `src/__tests__/client-contract.test.ts` records the
- * difference rather than pretending it away.
+ * difference rather than pretending it away. `nextCursor` itself is always
+ * present (see `docs/api-policy.md`): a string when another page exists, or
+ * `null` on the last page in either pagination mode.
  */
 export type ProvidersResponse = {
   total?: number;
   providers: Provider[];
-  nextCursor?: string | null;
+  nextCursor: string | null;
   limit?: number;
   offset?: number;
 };
@@ -584,12 +621,22 @@ export type ListVouchersParams = {
   funder?: string;
   provider?: string;
   beneficiaryRef?: string;
+  serviceCode?: number;
   status?: VoucherStatus[] | string;
   createdFrom?: string;
   createdTo?: string;
   minAmount?: string;
   maxAmount?: string;
-  sort?: 'createdAt' | 'expiresAt' | 'amount';
+  /** Vouchers this attester signed off (#232). */
+  attester?: string;
+  /** How a resolved dispute ended (#233). */
+  disputeOutcome?: 'Funder' | 'Provider';
+  /** The reason code a dispute was raised with (#233). */
+  disputeReason?: number;
+  /** Rows written at or after this ISO 8601 instant, inclusive (#234). */
+  updatedSince?: string;
+  /** `updated` pages by last write, oldest first by default (#234). */
+  sort?: 'createdAt' | 'expiresAt' | 'amount' | 'updated';
   order?: 'asc' | 'desc';
   cursor?: string;
   limit?: number;
@@ -601,7 +648,8 @@ export type ListVouchersParams = {
 export type VouchersResponse = {
   total?: number;
   vouchers: Voucher[];
-  nextCursor?: string | null;
+  /** Always present: a string when another page exists, `null` on the last page. */
+  nextCursor: string | null;
   limit?: number;
   offset?: number;
 };
@@ -621,6 +669,7 @@ export type CsvVouchersParams = {
   funder?: string;
   provider?: string;
   beneficiaryRef?: string;
+  serviceCode?: number;
   status?: VoucherStatus[] | string;
 };
 
@@ -639,7 +688,8 @@ export type ReceiptsResponse = {
   totalSpend?: string;
   totalSpendDisplay?: string;
   receipts: Receipt[];
-  nextCursor?: string | null;
+  /** Always present: a string when another page exists, `null` on the last page. */
+  nextCursor: string | null;
   limit?: number;
   offset?: number;
 };

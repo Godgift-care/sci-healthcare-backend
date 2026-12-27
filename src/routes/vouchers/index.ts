@@ -5,6 +5,7 @@ import { registerVoucherEvents } from './events.js';
 import { registerVoucherCsv } from './export.js';
 import { registerFunderSummary } from './funders.js';
 import { registerVoucherDue, registerVoucherList } from './list.js';
+import { registerVoucherQr } from './qr.js';
 
 /**
  * The voucher read routes, one module each: `funders.ts` for a funder's
@@ -27,4 +28,5 @@ export function voucherRoutes(app: FastifyInstance): void {
   registerVoucherDue(app);
   registerVoucherDetail(app);
   registerVoucherEvents(app);
+  registerVoucherQr(app);
 }

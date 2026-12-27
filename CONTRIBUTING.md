@@ -94,6 +94,16 @@ that runs ESLint on staged files. This catches lint errors locally before CI.
 The hook is optional — contributors who prefer not to use it can skip it, but
 CI still enforces the same rules.
 
+### SQL parameterisation
+
+Run `npm run lint:sql` before opening a pull request that touches a database
+query. It fails if it finds `$queryRawUnsafe`, `$executeRawUnsafe`,
+`Prisma.raw`, or SQL built by string concatenation or template interpolation.
+Use Prisma's tagged templates instead (`$queryRaw\`...${value}...\``,
+`$executeRaw\`...${value}...\`` or `Prisma.sql\`...${value}...\``): every
+interpolated value becomes a bound parameter. CI runs the same check in the
+`sql-lint` job.
+
 ## Non-negotiables
 
 - **The database is a projection, never a source of truth.** Deleting it and

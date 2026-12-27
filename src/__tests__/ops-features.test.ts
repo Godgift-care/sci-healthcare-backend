@@ -21,7 +21,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   // Test-only cleanup: the application client refuses AuditLog deletes.
-  await prisma.$executeRawUnsafe('DELETE FROM "AuditLog"');
+  await prisma.$executeRaw`DELETE FROM "AuditLog"`;
   await prisma.indexerState.upsert({
     where: { id: 1 },
     create: { id: 1, lastLedger: 100 },
