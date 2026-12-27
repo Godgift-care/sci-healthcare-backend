@@ -24,12 +24,11 @@ import {
   recordIndexerPaused,
 } from '../lib/metrics.js';
 import { server, validateContractIds } from './client.js';
-import { asId, decodeEvent, serialiseEventData, type DecodedEvent } from './events.js';
+import { asId, serialiseEventData, type DecodedEvent } from './events.js';
 import { recordFailure } from './failed.js';
 import { IndexerLease } from './lease.js';
-import { collectEvents, type EventSource } from './paging.js';
-import { detectMissingLedgerRanges, enqueueBackfillJob, runBackfillJobs } from './backfill.js';
-import { createServer } from './rpc-pool.js';
+import { collectEvents } from './paging.js';
+import { DecodeWorkerPool } from './worker-pool.js';
 import { withSpan } from '../tracing.js';
 import {
   readVoucherFromChain,
@@ -265,28 +264,8 @@ export type IndexerOptions = {
   reconcileIntervalMs?: number;
   /** Reconciliation runner, overridable for tests. */
   reconciliationRunner?: (options: ReconcileOptions) => Promise<ReconcileResult>;
-  /** Database client; defaults to the shared client and used per network schemas. */
-  db?: typeof prisma;
-  /** Archive RPC used to fill detected gaps; defaults to INDEXER_ARCHIVE_RPC_URL. */
-  backfillSource?: EventSource;
-  /** Set false to queue gap jobs without processing them. */
-  autoBackfill?: boolean;
-  /** Label for logs and per-network metrics; defaults to STELLAR_NETWORK. */
-  network?: string;
-  /** Contract ids this indexer subscribes to; defaults to the env contracts. */
-  contracts?: readonly string[];
-  /** Deployment rows this indexer tracks. */
-  deployments?: DeploymentEntry[];
-  /** Contract id -> contract family labels (registry/voucher/receipt/...). */
-  contractNames?: Readonly<Record<string, string>>;
-  faucetContractId?: string;
-  sponsorContractId?: string;
-  /** Initial cursor ledger when IndexerState is empty. */
-  startLedger?: number;
-  /** Poll interval in milliseconds for this network. */
-  pollMs?: number;
-  /** Disable metadata refresh in secondary network instances. */
-  enableMetadataRefresh?: boolean;
+  /** Decode worker threads; defaults to `INDEXER_WORKERS` (1 disables the pool). */
+  workers?: number;
 };
 
 export class Indexer {
@@ -339,18 +318,7 @@ export class Indexer {
   private readonly pageSize: number;
   private readonly reconcileIntervalMs: number;
   private readonly reconciliationRunner: (options: ReconcileOptions) => Promise<ReconcileResult>;
-  private readonly db: typeof prisma;
-  private readonly backfillSource: EventSource | undefined;
-  private readonly autoBackfill: boolean;
-  private readonly network: string;
-  private readonly contracts: readonly string[];
-  private readonly deployments: DeploymentEntry[];
-  private readonly contractNames: ReadonlyMap<string, string>;
-  private readonly faucetContractId: string | undefined;
-  private readonly sponsorContractId: string | undefined;
-  private readonly startLedger: number;
-  private readonly pollMs: number;
-  private readonly enableMetadataRefresh: boolean;
+  private readonly decodePool: DecodeWorkerPool;
 
   constructor(
     private readonly log: FastifyBaseLogger,
@@ -399,6 +367,15 @@ export class Indexer {
     this.healthIntervalMs = opts.healthIntervalMs ?? env.INDEXER_HEALTH_INTERVAL_MS;
     this.reconcileIntervalMs = opts.reconcileIntervalMs ?? env.RECONCILE_INTERVAL_MS ?? 0;
     this.reconciliationRunner = opts.reconciliationRunner ?? reconcile;
+    this.decodePool = new DecodeWorkerPool({
+      workers: opts.workers ?? env.INDEXER_WORKERS,
+      log: this.log,
+    });
+  }
+
+  /** Configured decode-worker concurrency (1 means inline decoding). */
+  get workerConcurrency(): number {
+    return this.decodePool.concurrency;
   }
 
   async start(): Promise<void> {
@@ -491,33 +468,37 @@ export class Indexer {
       this.timer = null;
     }
 
-    if (this.inFlight) {
-      this.log.info(
-        { timeoutMs: this.shutdownTimeoutMs },
-        'waiting for the current indexer cycle to finish',
-      );
-      try {
-        await withTimeout(this.inFlight, this.shutdownTimeoutMs);
-        this.log.info('current indexer cycle finished; shutting down');
-      } catch (err) {
-        if (err instanceof CycleTimeoutError) {
-          // Deliberately leave the lease alone. The abandoned cycle may still
-          // commit, and letting a peer take the cursor while it does is the
-          // one race the lease exists to prevent. It expires on its own.
-          this.log.error(
-            { timeoutMs: this.shutdownTimeoutMs },
-            'current indexer cycle did not finish before shutdown; leaving the lease to expire',
-          );
-          return;
+    try {
+      if (this.inFlight) {
+        this.log.info(
+          { timeoutMs: this.shutdownTimeoutMs },
+          'waiting for the current indexer cycle to finish',
+        );
+        try {
+          await withTimeout(this.inFlight, this.shutdownTimeoutMs);
+          this.log.info('current indexer cycle finished; shutting down');
+        } catch (err) {
+          if (err instanceof CycleTimeoutError) {
+            // Deliberately leave the lease alone. The abandoned cycle may still
+            // commit, and letting a peer take the cursor while it does is the
+            // one race the lease exists to prevent. It expires on its own.
+            this.log.error(
+              { timeoutMs: this.shutdownTimeoutMs },
+              'current indexer cycle did not finish before shutdown; leaving the lease to expire',
+            );
+            return;
+          }
+          // The cycle itself failed; the lease can still be handed back.
+          this.log.warn({ err }, 'current indexer cycle failed while shutting down');
         }
-        // The cycle itself failed; the lease can still be handed back.
-        this.log.warn({ err }, 'current indexer cycle failed while shutting down');
       }
-    }
 
-    if (this.holdsLease) {
-      this.holdsLease = false;
-      await this.lease.release();
+      if (this.holdsLease) {
+        this.holdsLease = false;
+        await this.lease.release();
+      }
+    } finally {
+      await this.decodePool.close();
     }
   }
 
@@ -882,6 +863,16 @@ export class Indexer {
     const pending: PendingSignal[] = [];
     let applied = 0;
 
+    // Decode the whole page off the main thread when workers are configured
+    // (#438). Decoding is pure CPU work, so this parallelises cleanly while
+    // projection below stays in ledger order inside the single-writer
+    // transaction. Results preserve the RPC order.
+    const decodedEvents = await withSpan('indexer.decode_events', async (span) => {
+      span.setAttribute('indexer.events_received', events.length);
+      span.setAttribute('indexer.workers', this.decodePool.concurrency);
+      return this.decodePool.decode(events as never[]);
+    });
+
     // The whole cycle commits together with the cursor: a crash anywhere
     // leaves both untouched and the next poll replays the same range. Each
     // event runs in a savepoint so one failing event rolls back only itself.
@@ -894,8 +885,9 @@ export class Indexer {
       span.setAttribute('indexer.ledger.through', advanceTo);
       return this.db.$transaction(
         async (tx) => {
-          for (const raw of events) {
-            const decoded = decodeEvent(raw as never);
+          for (let i = 0; i < events.length; i += 1) {
+            const raw = events[i]!;
+            const decoded = decodedEvents[i];
             if (!decoded) continue;
             await tx.$executeRaw`SAVEPOINT event`;
             try {

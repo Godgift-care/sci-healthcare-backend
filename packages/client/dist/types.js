@@ -38,6 +38,8 @@ export const API_ERROR_CODES = [
     'sponsor_not_found',
     'webhook_subscription_not_found',
     'route_not_found',
+    'webhook_delivery_not_found',
+    'webhook_delivery_not_failed',
     'method_not_allowed',
     'webhook_subscription_exists',
     // Refusals that are about the server rather than the request.

@@ -81,6 +81,7 @@ import { sponsorRoutes } from './routes/sponsors.js';
 import { streamRoutes } from './routes/stream.js';
 import { websocketRoutes } from './routes/websocket.js';
 import { transactionRoutes } from './routes/transactions.js';
+import { webhookRoutes } from './routes/webhooks.js';
 import { voucherRoutes } from './routes/vouchers/index.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import { DEFAULT_RATE_LIMIT } from './lib/rate-limits.js';
@@ -268,6 +269,7 @@ async function registerRoutes(
   await scope.register(voucherRoutes);
   await scope.register(disputeRoutes);
   await scope.register(transactionRoutes);
+  await scope.register(webhookRoutes);
   await scope.register(receiptRoutes);
   await scope.register(feedRoutes);
   await scope.register(governanceRoutes);
