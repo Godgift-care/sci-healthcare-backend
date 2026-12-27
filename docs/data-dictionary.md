@@ -127,6 +127,7 @@ writing history; only a price change reaches `ServicePriceChange`.
 | `upcomingFrom` | `DateTime?` | Yes | `service_price_scheduled.effective_at` | When `upcomingPrice` becomes the price. Null exactly when `upcomingPrice` is; a deployment whose registry predates scheduling never writes either |
 | `provider` | `Provider` | No | relation | Owning clinic |
 | `providerAddress` | `String` | No | `service_upserted.provider` | Foreign key to `Provider.address` |
+| `description` | `String?` | Yes | - | Free-text description, indexed for full-text search |
 
 ## `Voucher`
 
@@ -142,6 +143,7 @@ refund. Dispute columns stay `null` unless the voucher is disputed.
 | `serviceCode` | `Int` | No | `voucher_created.service_code` | Matches `Service.code` |
 | `amount` | `String` | No | `voucher_created.amount` | `i128` as a decimal string |
 | `amountKey` | `String` | No | derived from `amount` by `amountKey()` (`src/lib/amounts.ts`) | `amount` zero-padded to 39 digits, so string order is numeric order and `?sort=amount` plus the `minAmount`/`maxAmount` band run in the database rather than in memory (issue #96). Written on every pass through the shared `prisma` client; never exposed by an API response |
+| `memo` | `String?` | Yes | - | Free-text memo, indexed for full-text search |
 | `status` | `String` | No | each voucher event | `Funded`, `Claimed`, `Attested`, `Settled`, `Disputed` or `Refunded` |
 | `createdAt` | `DateTime` | No | `voucher_created.created_at` | From the event payload |
 | `expiresAt` | `DateTime` | No | `voucher_created.expires_at` | From the event payload |

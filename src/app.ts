@@ -75,6 +75,7 @@ import { graphqlRoutes } from './routes/graphql.js';
 import { governanceRoutes } from './routes/governance.js';
 import { healthRoutes } from './routes/health.js';
 import { providerRoutes } from './routes/providers.js';
+import { searchRoutes } from './routes/search.js';
 import { receiptRoutes } from './routes/receipts.js';
 import { serviceRoutes } from './routes/services.js';
 import { sponsorRoutes } from './routes/sponsors.js';
@@ -266,6 +267,7 @@ async function registerRoutes(
   await scope.register(adminRoutes);
   await scope.register(providerRoutes);
   await scope.register(serviceRoutes);
+  await scope.register(searchRoutes);
   await scope.register(voucherRoutes);
   await scope.register(disputeRoutes);
   await scope.register(transactionRoutes);
