@@ -2,8 +2,7 @@ import { Readable } from 'node:stream';
 
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
-import { exportPrisma as prisma } from '../../db.js';
-import { fromBaseUnits } from '../../lib/amounts.js';
+import { decimalString, fromBaseUnits } from '../../lib/amounts.js';
 import { csvRow } from '../../lib/csv.js';
 import { ApiError } from '../../lib/errors.js';
 import { isRefundable, isSettleable, refundableAt } from '../../lib/lifecycle.js';
@@ -206,6 +205,7 @@ async function* voucherCsv(filter: VoucherFilter): AsyncGenerator<string> {
 
     const labels = await serviceLabels(batch);
     for (const v of batch) {
+      const amount = decimalString(v.amount);
       yield `${csvRow([
         v.id,
         v.funder,
@@ -214,8 +214,8 @@ async function* voucherCsv(filter: VoucherFilter): AsyncGenerator<string> {
         v.provider.country,
         v.serviceCode,
         labels.get(serviceKey(v.providerAddress, v.serviceCode)) ?? null,
-        v.amount,
-        fromBaseUnits(v.amount),
+        amount,
+        fromBaseUnits(amount),
         v.status,
         v.createdAt,
         v.expiresAt,
@@ -223,8 +223,8 @@ async function* voucherCsv(filter: VoucherFilter): AsyncGenerator<string> {
         v.attestedAt,
         v.disputeDeadline,
         v.disputeReason,
-        v.settledNet,
-        v.settledFee,
+        v.settledNet === null ? null : decimalString(v.settledNet),
+        v.settledFee === null ? null : decimalString(v.settledFee),
         refundableAt(v),
         isSettleable(v),
         isRefundable(v),

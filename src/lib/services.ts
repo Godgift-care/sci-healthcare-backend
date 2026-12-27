@@ -1,5 +1,5 @@
 import { prisma } from '../db.js';
-import { fromBaseUnits } from './amounts.js';
+import { decimalString, fromBaseUnits, type DecimalAmount } from './amounts.js';
 
 /** Service rows are keyed `{providerAddress}:{code}` by the indexer. */
 export function serviceKey(providerAddress: string, code: number): string {
@@ -8,7 +8,7 @@ export function serviceKey(providerAddress: string, code: number): string {
 
 /** The price columns a `Service` row carries. */
 export type ScheduledPriceRow = {
-  price: string;
+  price: DecimalAmount;
   upcomingPrice: string | null;
   upcomingFrom: Date | null;
 };
@@ -49,9 +49,10 @@ export function formatServicePrice(
   upcomingFrom: Date | null;
 } {
   const effective = scheduledPriceOf(row, now);
+  const price = decimalString(effective.price);
   return {
-    price: effective.price,
-    priceDisplay: fromBaseUnits(effective.price),
+    price,
+    priceDisplay: fromBaseUnits(price),
     upcomingPrice: effective.upcomingPrice,
     upcomingFrom: effective.upcomingFrom,
   };

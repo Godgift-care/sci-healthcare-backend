@@ -1,10 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import type { Prisma } from '@prisma/client';
-
-import { listPrisma as prisma } from '../db.js';
-import { compareBaseUnits, fromBaseUnits } from '../lib/amounts.js';
+import { compareBaseUnits, decimalString, fromBaseUnits } from '../lib/amounts.js';
 import { nextAvailableSlots, parseServiceHours } from '../lib/availability.js';
 import { env } from '../env.js';
 import { negotiateLanguage } from '../lib/i18n.js';
@@ -876,7 +873,9 @@ export function providerRoutes(app: FastifyInstance): void {
         vouchers += row.count;
       }
 
-      const settledValue = settled.reduce((acc, v) => acc + BigInt(v.amount), 0n).toString();
+      const settledValue = settled
+        .reduce((acc, v) => acc + BigInt(decimalString(v.amount)), 0n)
+        .toString();
 
       // Measure each completed stage independently, including vouchers that
       // have since settled, been disputed or refunded. A missing timestamp
@@ -1124,12 +1123,15 @@ export function providerRoutes(app: FastifyInstance): void {
     return {
       providerAddress: address,
       code: serviceCode,
-      history: changes.map((c) => ({
-        price: c.price,
-        priceDisplay: fromBaseUnits(c.price),
-        ledger: c.ledger,
-        changedAt: c.changedAt,
-      })),
+      history: changes.map((c) => {
+        const price = decimalString(c.price);
+        return {
+          price,
+          priceDisplay: fromBaseUnits(price),
+          ledger: c.ledger,
+          changedAt: c.changedAt,
+        };
+      }),
     };
   });
 

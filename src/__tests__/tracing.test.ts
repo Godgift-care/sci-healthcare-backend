@@ -394,6 +394,7 @@ describe('withSpan', () => {
         secret: 'trace-test-secret',
         fetchImpl,
         intervalMs: 60_000,
+        allowPrivate: true,
       });
       expect(await dispatcher.deliverPending()).toBe(1);
 
@@ -433,6 +434,7 @@ describe('withSpan', () => {
         secret: 'trace-test-secret',
         fetchImpl,
         intervalMs: 60_000,
+        allowPrivate: true,
       });
       expect(await dispatcher.deliverPending()).toBe(1);
 

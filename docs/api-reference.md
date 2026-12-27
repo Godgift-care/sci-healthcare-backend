@@ -42,6 +42,10 @@ is listed with its meaning in the [error catalogue](errors.md). Any other 5xx is
 
 The examples below show only the members that differ from one error to the next.
 
+A rate-limited request returns `429 rate_limited` with `Retry-After`. See
+[Rate limits and quotas](rate-limits.md) for the limits, `RateLimit-*`
+headers, API-key quotas and how to request a higher limit.
+
 When the database cannot be reached at all — the server is down, the connection pool is
 exhausted, a query timed out — the API answers `503 database_unavailable` with a
 `Retry-After` header instead of a bare `500`, so a client can tell "try again in a few

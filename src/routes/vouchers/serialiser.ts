@@ -1,4 +1,4 @@
-import { fromBaseUnits } from '../../lib/amounts.js';
+import { decimalString, fromBaseUnits } from '../../lib/amounts.js';
 import { isRefundable, isSettleable, refundableAt } from '../../lib/lifecycle.js';
 import { providerDetails } from '../../lib/providers.js';
 import { receiptsByVoucherId } from '../../lib/receipts.js';
@@ -12,6 +12,7 @@ export type Row = VoucherRow;
 
 export function serialise(v: Row, labels: Map<string, string>, match: VoucherMatch | null) {
   const refundable = refundableAt(v);
+  const amount = decimalString(v.amount);
   return {
     id: v.id,
     funder: v.funder,
@@ -26,8 +27,8 @@ export function serialise(v: Row, labels: Map<string, string>, match: VoucherMat
     },
     serviceCode: v.serviceCode,
     serviceLabel: labels.get(serviceKey(v.providerAddress, v.serviceCode)) ?? null,
-    amount: v.amount,
-    amountDisplay: fromBaseUnits(v.amount),
+    amount,
+    amountDisplay: fromBaseUnits(amount),
     // The sponsor's side of the funding, kept null when nobody matched this
     // voucher: a zero would read as "a sponsor matched 0.0000000 against it",
     // which is a different fact and cannot be told apart afterwards.

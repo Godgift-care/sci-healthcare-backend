@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 
 import { prisma } from '../db.js';
+import type { DecimalAmount } from '../lib/amounts.js';
 import type { SortDirection } from './types.js';
 
 /**
@@ -34,7 +35,7 @@ export type ReceiptPageRow = {
   voucherId: string;
   providerAddress: string;
   serviceCode: number;
-  amount: string;
+  amount: DecimalAmount;
   settledAt: Date;
   beneficiaryRef?: string;
 };

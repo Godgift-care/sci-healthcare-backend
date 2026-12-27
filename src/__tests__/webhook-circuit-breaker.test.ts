@@ -53,6 +53,7 @@ function dispatcherWith(
     secret: SECRET,
     intervalMs: 60_000,
     now: () => new Date(),
+    allowPrivate: true,
     ...opts,
   });
 }

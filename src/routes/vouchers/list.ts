@@ -1,8 +1,14 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
-import { listPrisma as prisma } from '../../db.js';
-import { voucherSeq } from '../../lib/voucher-seq.js';
-import { decodeCursor, encodeCursor, nextPageLink } from '../../lib/cursor.js';
+import { amountKey, decimalString } from '../../lib/amounts.js';
+import {
+  decodeCursor,
+  decodeSortCursor,
+  deprecateOffset,
+  encodeCursor,
+  encodeSortCursor,
+  nextPageLink,
+} from '../../lib/cursor.js';
 import { ApiError } from '../../lib/errors.js';
 import { applyFields, parseFields } from '../../lib/fields.js';
 import { isRefundable, isSettleable } from '../../lib/lifecycle.js';
@@ -98,7 +104,7 @@ function voucherCursor(
   order: 'asc' | 'desc',
 ): string {
   if (sort === 'createdAt' && order === 'desc') return encodeCursor(last.createdAt, last.id);
-  const value = sort === 'amount' ? amountKey(last.amount) : last[sort];
+  const value = sort === 'amount' ? amountKey(decimalString(last.amount)) : last[sort];
   return encodeSortCursor(value, last.id, sort, order);
 }
 

@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 
 import { prisma } from '../db.js';
-import { AMOUNT_KEY_WIDTH, amountKey } from '../lib/amounts.js';
+import { AMOUNT_KEY_WIDTH, amountKey, type DecimalAmount } from '../lib/amounts.js';
 import { voucherSeq } from '../lib/voucher-seq.js';
 import type { SortDirection } from './types.js';
 
@@ -45,7 +45,7 @@ export type VoucherRow = {
   funder: string;
   beneficiaryRef: string;
   serviceCode: number;
-  amount: string;
+  amount: DecimalAmount;
   status: string;
   createdAt: Date;
   expiresAt: Date;
@@ -62,8 +62,8 @@ export type VoucherRow = {
   disputeResolvedAt: Date | null;
   disputeResolvedBy: string | null;
   disputeOutcome: string | null;
-  settledNet: string | null;
-  settledFee: string | null;
+  settledNet: DecimalAmount | null;
+  settledFee: DecimalAmount | null;
   /** Absent on a page whose fieldset left it out, unless `sort=updated` (#234). */
   updatedAt?: Date;
   providerAddress: string;

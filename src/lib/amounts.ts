@@ -1,8 +1,22 @@
+import type { Prisma } from '@prisma/client';
+
 /**
  * On-chain amounts are i128 and routinely exceed Number.MAX_SAFE_INTEGER.
  * They are carried as decimal strings everywhere in this service and only
  * converted for display. Never parse one into a JS number.
  */
+
+/**
+ * A Prisma amount column: `string` on SQLite and `Decimal` on Postgres.
+ * The client extension converts it to a string at runtime on Postgres, but
+ * the generated client types still expose `Decimal`, so helpers accept both.
+ */
+export type DecimalAmount = string | Prisma.Decimal;
+
+/** Exact decimal string for a SQLite string or a Postgres Decimal. */
+export function decimalString(value: DecimalAmount): string {
+  return typeof value === 'string' ? value : value.toFixed(0);
+}
 
 /** Stroops per unit for a 7-decimal Stellar asset such as USDC. */
 export const DECIMALS = 7;

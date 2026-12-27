@@ -1,5 +1,5 @@
 import { prisma } from '../db.js';
-import { fromBaseUnits } from './amounts.js';
+import { decimalString, fromBaseUnits, type DecimalAmount } from './amounts.js';
 import { providerSummaries } from './providers.js';
 import { serviceKey, serviceLabels } from './services.js';
 
@@ -15,7 +15,7 @@ export type ReceiptRow = {
   voucherId: string;
   providerAddress: string;
   serviceCode: number;
-  amount: string;
+  amount: DecimalAmount;
   settledAt: Date;
 };
 
@@ -45,6 +45,7 @@ export function serialiseReceipt(
   clinics: Map<string, { name: string; country: string }>,
 ): SerialisedReceipt {
   const clinic = clinics.get(row.providerAddress);
+  const amount = decimalString(row.amount);
   return {
     voucherId: row.voucherId,
     providerAddress: row.providerAddress,
@@ -55,8 +56,8 @@ export function serialiseReceipt(
     },
     serviceCode: row.serviceCode,
     serviceLabel: labels.get(serviceKey(row.providerAddress, row.serviceCode)) ?? null,
-    amount: row.amount,
-    amountDisplay: fromBaseUnits(row.amount),
+    amount,
+    amountDisplay: fromBaseUnits(amount),
     settledAt: row.settledAt,
   };
 }
