@@ -117,6 +117,22 @@ export function listReceiptAmounts(filter: ReceiptFilter) {
 }
 
 /** The columns one patient's care summary is folded from (#53). */
+/**
+ * The settlements behind one beneficiary history page: by reference when the
+ * caller asked for a beneficiary, otherwise the receipts of that funder's
+ * vouchers. Oldest first (#431).
+ */
+export function listReceiptsForBeneficiary(
+  address: string,
+  byRef: boolean,
+  voucherIds: readonly string[],
+) {
+  return prisma.receipt.findMany({
+    where: byRef ? { beneficiaryRef: address } : { voucherId: { in: [...voucherIds] } },
+    orderBy: { settledAt: 'asc' },
+  });
+}
+
 export function listVisits(beneficiaryRef: string) {
   return prisma.receipt.findMany({
     where: { beneficiaryRef },

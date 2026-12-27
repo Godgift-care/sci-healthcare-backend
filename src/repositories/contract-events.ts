@@ -21,6 +21,14 @@ export function listEventsByVoucher(voucherId: string) {
   return prisma.contractEvent.findMany({ where: { voucherId }, orderBy: CHAIN_ORDER });
 }
 
+/** The whole contract trail of a set of vouchers, oldest first (#431). */
+export function listEventsByVouchers(voucherIds: readonly string[]) {
+  return prisma.contractEvent.findMany({
+    where: { voucherId: { in: [...voucherIds] } },
+    orderBy: CHAIN_ORDER,
+  });
+}
+
 /** The event a resuming stream last saw, or null once it is no longer retained. */
 export function findEventPosition(id: string) {
   return prisma.contractEvent.findUnique({

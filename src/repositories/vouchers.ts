@@ -295,6 +295,18 @@ export function listVouchersByExpiry(filter: VoucherFilter) {
  * after the voucher `afterId`. The string id is the final tie-break, so a
  * batch boundary always lands on a deterministic total order.
  */
+/**
+ * Every voucher of one beneficiary reference, or everything one account
+ * funded, oldest first, with the clinic name the history rows display (#431).
+ */
+export function listVouchersForBeneficiary(address: string, byRef: boolean) {
+  return prisma.voucher.findMany({
+    where: byRef ? { beneficiaryRef: address } : { funder: address },
+    include: { provider: { select: { name: true } } },
+    orderBy: { createdAt: 'asc' },
+  });
+}
+
 export function listVoucherBatch(filter: VoucherFilter, take: number, afterId?: string) {
   return prisma.voucher.findMany({
     where: voucherWhere(filter),

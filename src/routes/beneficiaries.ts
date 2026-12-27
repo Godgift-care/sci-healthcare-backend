@@ -2,7 +2,9 @@ import { StrKey } from '@stellar/stellar-sdk';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
+import * as contractEventRepository from '../repositories/contract-events.js';
+import * as receiptRepository from '../repositories/receipts.js';
+import * as voucherRepository from '../repositories/vouchers.js';
 import { fromBaseUnits } from '../lib/amounts.js';
 import { isValidRef } from '../lib/beneficiary.js';
 import {
@@ -204,12 +206,10 @@ export function beneficiaryRoutes(app: FastifyInstance): void {
         }
       }
 
-      const where = byRef ? { beneficiaryRef: address } : { funder: address };
-      const vouchers: VoucherRow[] = await prisma.voucher.findMany({
-        where,
-        include: { provider: { select: { name: true } } },
-        orderBy: { createdAt: 'asc' },
-      });
+      const vouchers: VoucherRow[] = await voucherRepository.listVouchersForBeneficiary(
+        address,
+        byRef,
+      );
       const voucherIds = vouchers.map((v) => v.id);
       const byVoucherId = new Map(vouchers.map((v) => [v.id, v]));
 
@@ -217,10 +217,7 @@ export function beneficiaryRoutes(app: FastifyInstance): void {
         voucherIds.length === 0
           ? Promise.resolve([] as Awaited<ReturnType<typeof eventsFor>>)
           : eventsFor(voucherIds),
-        prisma.receipt.findMany({
-          where: byRef ? { beneficiaryRef: address } : { voucherId: { in: voucherIds } },
-          orderBy: { settledAt: 'asc' },
-        }),
+        receiptRepository.listReceiptsForBeneficiary(address, byRef, voucherIds),
         serviceLabels(vouchers),
       ]);
 
@@ -320,8 +317,5 @@ export function beneficiaryRoutes(app: FastifyInstance): void {
 }
 
 async function eventsFor(voucherIds: readonly string[]) {
-  return prisma.contractEvent.findMany({
-    where: { voucherId: { in: [...voucherIds] } },
-    orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
-  });
+  return contractEventRepository.listEventsByVouchers(voucherIds);
 }
