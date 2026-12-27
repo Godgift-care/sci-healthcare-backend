@@ -23,8 +23,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const lockPath = join(root, 'package-lock.json');
 
 /** Matches GPL/AGPL licence names and SPDX ids, never LGPL. */
-const FORBIDDEN =
-  /\b(?:A?GPL(?:-[0-9][0-9A-Za-z.+-]*)?|GNU (?:AFFERO )?GENERAL PUBLIC LICENSE)\b/i;
+const FORBIDDEN = /\b(?:A?GPL(?:-[0-9][0-9A-Za-z.+-]*)?|GNU (?:AFFERO )?GENERAL PUBLIC LICENSE)\b/i;
 
 /**
  * True when a licence expression forces GPL/AGPL terms. A dual-licensed
@@ -100,7 +99,9 @@ async function main() {
 
   console.log(
     `Licence compliance check passed: ${checked} installed package(s) scanned` +
-      (missing.length > 0 ? ` (${missing.length} platform-specific package(s) not installed).` : '.'),
+      (missing.length > 0
+        ? ` (${missing.length} platform-specific package(s) not installed).`
+        : '.'),
   );
 }
 
