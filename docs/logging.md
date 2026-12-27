@@ -13,6 +13,15 @@ can answer "what exactly happened in that request or that ledger". The
 uptime monitor and the alerting rules are described in
 [RUNBOOK.md](RUNBOOK.md#uptime-monitoring) and [alerts.yml](../ops/alerts.yml).
 
+## Indexer health events
+
+While the indexer holds the lease it emits a structured `info` entry with
+message `indexer health` every `INDEXER_HEALTH_INTERVAL_MS` (default 60000),
+and once on its first completed cycle. The top-level fields are `processedRate`
+(events per second over the interval), `queueDepth` (ledgers waiting behind the
+cursor, also reported as `lagLedgers`), `errorCount` (failed cycles plus skipped
+events in the interval), `processed`, `cursorLedger` and `latestLedger`.
+
 ## What the service already emits
 
 Everything goes to **stdout as one JSON object per line** (pino), which is
@@ -39,7 +48,7 @@ level you add is ingested and billed.
 
 ### Successful probes are silent
 
-An uptime monitor hitting `/health`, `/ready` or `/metrics` every few seconds
+An uptime monitor hitting `/health`, `/health/details`, `/ready` or `/metrics` every few seconds
 would otherwise spend most of a short retention window on identical lines.
 A **2xx** response on any of those paths writes no `incoming request` and no
 `request completed` line (both the `/v1` and legacy paths are covered). This is

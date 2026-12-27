@@ -127,7 +127,13 @@ function positional(positionals, index, usage) {
     }
     return value;
 }
-const VOUCHER_FILTER_FLAGS = ['funder', 'provider', 'beneficiaryRef', 'status'];
+const VOUCHER_FILTER_FLAGS = [
+    'funder',
+    'provider',
+    'beneficiaryRef',
+    'serviceCode',
+    'status',
+];
 /** Every command mirrors one read route of the API. */
 const COMMANDS = [
     {
@@ -259,7 +265,7 @@ const COMMANDS = [
     {
         name: 'vouchers',
         summary: 'Vouchers; one of --funder, --provider, --beneficiary-ref or --status is required',
-        usage: 'sci vouchers [--funder G...] [--provider G...] [--beneficiary-ref <ref>] [--status Funded,Claimed] [--sort createdAt|expiresAt|amount] [--order asc|desc] [--limit <n>]',
+        usage: 'sci vouchers [--funder G...] [--provider G...] [--beneficiary-ref <ref>] [--service-code <code>] [--status Funded,Claimed] [--sort createdAt|expiresAt|amount] [--order asc|desc] [--limit <n>]',
         examples: [
             'sci vouchers --provider GDOO... --status Funded --limit 10',
             "sci vouchers --funder GDUP... --sort expiresAt --order asc --json | jq -r '.vouchers[].id'",
@@ -302,7 +308,7 @@ const COMMANDS = [
     {
         name: 'vouchers-csv',
         summary: 'CSV export with the voucher filters (GET /vouchers.csv)',
-        usage: 'sci vouchers-csv (--funder G... | --provider G... | --beneficiary-ref <ref> | --status ...)',
+        usage: 'sci vouchers-csv (--funder G... | --provider G... | --beneficiary-ref <ref> | --service-code <code> | --status ...)',
         examples: ['sci vouchers-csv --funder GDUP... > vouchers.csv'],
         run: async ({ client, flags }) => ({
             text: await client.vouchersCsv(paramsFrom(flags, VOUCHER_FILTER_FLAGS)),

@@ -412,11 +412,13 @@ describe('the SQL a sparse page generates (#321)', () => {
       // a page that did not ask for them does not read their columns.
       'disputeWindowSecs',
       'presenceCommitment',
+      // The sync watermark (#234): a response field, read only when asked
+      // for or when `sort=updated` pages by it.
+      'updatedAt',
       // Columns no response field can ever ask for.
       'seq',
       'amountKey',
       'refundedAt',
-      'updatedAt',
       'deploymentId',
     ]) {
       expect(pageColumns('Voucher').has(column), column).toBe(false);
@@ -450,8 +452,16 @@ describe('the SQL a sparse page generates (#321)', () => {
         'disputeOutcome',
         'settledNet',
         'settledFee',
+        'updatedAt',
       ].sort(),
     );
+  });
+
+  it('reads updatedAt for the sync keyset even when the fieldset leaves it out (#234)', async () => {
+    const { status, body } = await get(`/vouchers?funder=${FUNDER}&sort=updated&fields=id`);
+    expect(status).toBe(200);
+    expect(pageColumns('Voucher').has('updatedAt')).toBe(true);
+    expect(Object.keys(body.vouchers[0] as Record<string, unknown>)).toEqual(['id']);
   });
 
   it('reads the clinic row only when the response carries it', async () => {

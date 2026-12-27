@@ -12,8 +12,19 @@ import {
   WEBHOOK_SECRETS,
   type WebhookEndpoint,
 } from '../env.js';
-import { webhookDeliveriesAbandoned, webhookDeliveriesPending } from './metrics.js';
+import {
+  webhookCircuitConsecutiveFailures,
+  webhookCircuitState,
+  webhookDeliveriesAbandoned,
+  webhookDeliveriesPending,
+  webhookDeliveriesTotal,
+  webhookDeliveryDuration,
+} from './metrics.js';
+import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
+import { isTracingEnabled, traceContextHeaders, withSpan } from '../tracing.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
+
+export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 
 /**
  * Signed webhook notifications for voucher, clinic and service events.
@@ -26,16 +37,6 @@ import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from 
  * Delivery is decoupled from indexing through the `WebhookDelivery` outbox:
  * a clinic with a slow or unreachable endpoint must never stall the cursor.
  */
-
-/**
- * Header carrying the HMAC-SHA256 of the raw request body.
- *
- * With `WEBHOOK_SECRETS` set, one hex digest per key is sent, comma-separated
- * in the configured (newest first) order. A receiver accepts the delivery if
- * any digest matches its own key, so rotation needs no synchronised cutover
- * (#262). With one key the header value is exactly the single hex digest.
- */
-export const WEBHOOK_SIGNATURE_HEADER = 'x-sci-signature';
 
 /**
  * Stable id of one delivery target (`WebhookDelivery.id`). It is created once
@@ -78,6 +79,11 @@ export const SERVICE_PRICE_CHANGED_EVENT = 'service.price_changed';
  * `examples/email-notifier/`), which must never forward beneficiary references.
  */
 export type VoucherWebhookEvent = {
+  /**
+   * On-chain event id, used only to make the outbox write idempotent: a replay
+   * of the same event reuses its delivery rows instead of notifying twice.
+   */
+  eventId?: string;
   /** Contract event name, e.g. `voucher_settled`. */
   event: string;
   voucherId: string;
@@ -95,6 +101,8 @@ export type VoucherWebhookEvent = {
 
 /** A clinic was registered, or its registry status changed. */
 export type ProviderWebhookEvent = {
+  /** On-chain event id, used to make a replay reuse the same outbox rows. */
+  eventId?: string;
   event: typeof PROVIDER_REGISTERED_EVENT | typeof PROVIDER_STATUS_CHANGED_EVENT;
   provider: string;
   /** Resulting registry status, e.g. `Active`. */
@@ -105,6 +113,8 @@ export type ProviderWebhookEvent = {
 
 /** A clinic's service price changed (including the first listing). */
 export type ServicePriceWebhookEvent = {
+  /** On-chain event id, used to make a replay reuse the same outbox rows. */
+  eventId?: string;
   event: typeof SERVICE_PRICE_CHANGED_EVENT;
   provider: string;
   serviceCode: number;
@@ -207,16 +217,36 @@ export function endpointWantsEvent(
 }
 
 /**
+ * Stable id for the outbox row of one event at one endpoint (#463).
+ *
+ * A replay of the same on-chain event must not queue a second notification,
+ * so the row id is derived from the event id and the endpoint URL rather
+ * than generated randomly. The value keeps the UUID shape receivers already
+ * see in `x-sci-delivery`, and a retry of the row reuses it unchanged.
+ *
+ * `randomUUID()` remains the fallback for callers that have no event id
+ * (hand-written tests and tooling), which keeps their behaviour unchanged.
+ */
+export function deliveryId(eventId: string, url: string): string {
+  const hex = createHash('sha256').update(`${eventId}\n${url}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
  * Queues one delivery per configured endpoint, inside `tx`.
  *
  * Running inside the caller's transaction is the whole point: if the
  * projection that produced the event rolls back, so does the notification.
  * A receiver can therefore trust that everything it is told about is in the
  * read model.
+ *
+ * An event with an `eventId` is queued idempotently: each row is upserted on
+ * its deterministic id, so replaying the same event leaves the outbox exactly
+ * as it was instead of notifying a receiver twice (#463).
  */
 export async function enqueueWebhook(
   tx: Prisma.TransactionClient,
-  event: VoucherWebhookEvent,
+  event: WebhookEvent,
   endpoints: readonly WebhookEndpoint[] = WEBHOOK_ENDPOINTS,
 ): Promise<void> {
   // A filtered-out event produces no row at all: an endpoint that asked for
@@ -224,19 +254,15 @@ export async function enqueueWebhook(
   const targets = endpoints.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
   const payload = JSON.stringify(webhookPayload(event));
-  await tx.webhookDelivery.createMany({
-    data: targets.map((endpoint) => ({
-      id: randomUUID(),
-      url: endpoint.url,
-      event: event.event,
-      voucherId: event.voucherId,
-      status: event.status,
-      txHash: event.txHash ?? null,
-      ledger: event.ledger,
-      payload,
-      nextAttemptAt: new Date(),
-    })),
-  });
+  for (const endpoint of targets) {
+    const row = deliveryRow(endpoint.url, event);
+    const id = event.eventId !== undefined ? deliveryId(event.eventId, endpoint.url) : row.id;
+    await tx.webhookDelivery.upsert({
+      where: { id },
+      create: { ...row, id, payload },
+      update: {},
+    });
+  }
 }
 
 /** Exponential backoff in milliseconds for the given attempt count. */
@@ -481,6 +507,7 @@ export type WebhookDispatcherOptions = {
   baseBackoffMs?: number;
   maxBackoffMs?: number;
   batchSize?: number;
+  concurrency?: number;
   now?: () => Date;
   /** Allow loopback/private destinations; defaults to WEBHOOK_ALLOW_PRIVATE. */
   allowPrivate?: boolean;
@@ -510,6 +537,7 @@ export class WebhookDispatcher {
   private readonly baseBackoffMs: number;
   private readonly maxBackoffMs: number;
   private readonly batchSize: number;
+  private readonly concurrency: number;
   private readonly now: () => Date;
   private readonly allowPrivate: boolean;
   private readonly resolveHost: ResolveHost | undefined;
@@ -544,7 +572,8 @@ export class WebhookDispatcher {
     this.maxAttempts = opts.maxAttempts ?? WEBHOOK_MAX_ATTEMPTS;
     this.baseBackoffMs = opts.baseBackoffMs ?? WEBHOOK_BASE_BACKOFF_MS;
     this.maxBackoffMs = opts.maxBackoffMs ?? WEBHOOK_MAX_BACKOFF_MS;
-    this.batchSize = opts.batchSize ?? 50;
+    this.batchSize = opts.batchSize ?? env.WEBHOOK_DELIVERY_BATCH_SIZE;
+    this.concurrency = opts.concurrency ?? env.WEBHOOK_DELIVERY_CONCURRENCY;
     this.now = opts.now ?? (() => new Date());
     this.allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
     this.resolveHost = opts.resolveHost;
@@ -642,11 +671,22 @@ export class WebhookDispatcher {
       });
 
       let delivered = 0;
-      for (const row of due) {
-        // Half-open admits exactly one probe; the rest of this endpoint's
-        // rows stay held until that probe reports back.
-        if (!this.circuit.admit(row.url)) continue;
-        if (await this.attempt(row)) delivered += 1;
+      // The workers share one iterator, so each row is taken exactly once.
+      const queue = due.values();
+      const worker = async (): Promise<void> => {
+        for (const row of queue) {
+          // Half-open admits exactly one probe; the rest of this endpoint's
+          // rows stay held until that probe reports back.
+          if (!this.circuit.admit(row.url)) continue;
+          if (await this.attempt(row)) delivered += 1;
+        }
+      };
+      // Settled, not all: `delivering` must stay set until every worker stops.
+      const results = await Promise.allSettled(
+        Array.from({ length: Math.min(this.concurrency, due.length) }, worker),
+      );
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason;
       }
       return delivered;
     } finally {
@@ -660,14 +700,16 @@ export class WebhookDispatcher {
    * The span carries the event, attempt and endpoint without its query
    * string, and never the payload: a voucher event is not patient data, but
    * the rule about not copying stored bodies into telemetry is easier to keep
-   * than to re-argue per field. A W3C `traceparent` is sent only when the span
-   * has a real context, so a receiver can join the delivery to the request or
-   * indexer cycle that caused it.
+   * than to re-argue per field. W3C `traceparent` (and `tracestate` when one
+   * is present) is sent only when the span has a real context, so a receiver
+   * can join the delivery to the request or indexer cycle that caused it.
    */
   private async post(row: OutboxRow, attempts: number): Promise<Response> {
     const headers: Record<string, string> = {
       'content-type': 'application/json',
-      [WEBHOOK_SIGNATURE_HEADER]: signWebhook(row.payload, this.secret),
+      [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
+      [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
+      [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
     };
     const send = (): Promise<Response> =>
       this.fetchImpl(row.url, {
@@ -682,8 +724,7 @@ export class WebhookDispatcher {
       span.setAttribute('webhook.event', row.event);
       span.setAttribute('webhook.endpoint', endpointLabel(row.url));
       span.setAttribute('webhook.attempt', attempts);
-      const traceparent = traceparentHeader(span);
-      if (traceparent !== undefined) headers.traceparent = traceparent;
+      Object.assign(headers, traceContextHeaders(span));
       return send();
     });
   }
@@ -694,7 +735,7 @@ export class WebhookDispatcher {
     let retryable = true;
     const startedAt = performance.now();
     // Hash the configured endpoint's numeric index, never its URL or credentials.
-    const endpointIndex = this.urls.indexOf(row.url);
+    const endpointIndex = this.endpoints.findIndex((candidate) => candidate.url === row.url);
     const endpoint =
       endpointIndex < 0
         ? 'unknown'
@@ -713,16 +754,8 @@ export class WebhookDispatcher {
         throw new Error(error);
       }
 
-      const res = await this.fetchImpl(row.url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
-          [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
-          [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
-        },
-        body: row.payload,
-      });
+      const res = await this.post(row, attempts);
+      outcome = res.ok ? 'success' : 'http_error';
 
       if (res.ok) {
         this.circuit.recordSuccess(row.url);
@@ -756,7 +789,14 @@ export class WebhookDispatcher {
       if (error === null) {
         error = (err as Error).message;
         retryable = true;
+        this.circuit.recordFailure(row.url);
       }
+    } finally {
+      webhookDeliveryDuration.observe(
+        { endpoint, outcome },
+        Math.max(0, (performance.now() - startedAt) / 1000),
+      );
+      webhookDeliveriesTotal.inc({ endpoint, outcome });
     }
 
     const abandoned = !retryable || attempts >= this.maxAttempts;

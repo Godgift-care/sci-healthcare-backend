@@ -41,7 +41,9 @@ export const NO_STORE = 'no-store';
 const CACHEABLE_ROUTES = new Set([
   '/providers',
   '/providers/:address',
+  '/providers/:address/onboarding',
   '/providers/:address/history',
+  '/providers/:address/availability',
   '/providers/:address/services',
   '/providers/:address/services/:code/history',
   '/services',
@@ -51,6 +53,8 @@ const CACHEABLE_ROUTES = new Set([
   '/vouchers/due',
   '/vouchers/:id',
   '/beneficiaries/:address/history',
+  '/vouchers/:id/qr',
+  '/disputes/:id/timeline',
   '/receipts',
   '/receipts/summary',
   '/receipts/:voucherId',
@@ -75,15 +79,19 @@ const CACHEABLE_ROUTES = new Set([
  */
 const NO_STORE_ROUTES = new Set([
   '/health',
+  '/health/details',
   '/ready',
   '/metrics',
   '/openapi.json',
+  '/batch',
   '/stream',
   '/ws',
   '/docs',
   '/docs/',
   '/docs/json',
   '/docs/yaml',
+  '/admin/indexer/pause',
+  '/admin/indexer/resume',
 ]);
 
 /** Strips the version prefix so `/v1`, `/v2` and the legacy alias share one policy. */

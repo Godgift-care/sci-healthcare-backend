@@ -14,9 +14,21 @@ export default defineConfig({
       provider: 'v8',
       // Count files no test imports at all: the point of the report is to
       // show which handlers and routes the suite misses (issue #65).
+      //
+      // Process entry points are the exception. The API, indexer and worker
+      // start servers and block, and the CLI scripts run in their own process;
+      // importing any of them would run the entry point instead of testing a
+      // unit. Their compiled paths are checked by scripts.test.ts and their
+      // behaviour is covered through the modules they call.
       all: true,
       include: ['src/**/*.ts'],
-      exclude: ['src/__tests__/**'],
+      exclude: [
+        'src/__tests__/**',
+        'src/index.ts',
+        'src/api.ts',
+        'src/worker.ts',
+        'src/scripts/**',
+      ],
       reporter: ['text'],
       // Thresholds are today's measured values (issue #65): 88.52/88.48/
       // 90.30/88.52 for statements/branches/functions/lines across the

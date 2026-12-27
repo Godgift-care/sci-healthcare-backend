@@ -120,7 +120,7 @@ class Client {
                 // Not a JSON error body
             }
             const errCode = body.error ?? `http_${res.status}`;
-            const message = body.message ?? res.statusText ?? 'Request failed';
+            const message = body.detail ?? body.message ?? res.statusText ?? 'Request failed';
             const details = body.details ?? body.issues;
             // `error` is the only required member of the envelope, so a body that
             // does not carry one is not an envelope and is left out rather than
@@ -219,6 +219,9 @@ class Client {
     }
     async governance() {
         return this.request('/governance');
+    }
+    async deployments() {
+        return this.request('/deployments');
     }
     /**
      * Subscribes to `GET /stream` for one voucher or one clinic.
