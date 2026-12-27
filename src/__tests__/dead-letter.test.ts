@@ -7,7 +7,7 @@ import { prisma } from '../db.js';
 import { env } from '../env.js';
 import { registry } from '../lib/metrics.js';
 import { server } from '../stellar/client.js';
-import { listFailed, retryFailed, showFailed } from '../stellar/failed.js';
+import { listFailed, retryFailed, serializeRaw, showFailed } from '../stellar/failed.js';
 import { Indexer } from '../stellar/indexer.js';
 import { collectEvents } from '../stellar/paging.js';
 
@@ -182,46 +182,56 @@ describe('failed events', () => {
     expect(row.error).toBe('still broken');
   });
 
-  it('lists unresolved failures and shows one decoded event', async () => {
+  it('lists and shows unresolved failed events, and retries a specific id or non-decodable row', async () => {
     stub([failing()]);
     await new Indexer(fakeLog()).tick();
 
-    const rows = await listFailed();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: 'bad-1', name: 'provider_status_changed' });
+    const listed = await listFailed();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.id).toBe('bad-1');
 
     const shown = await showFailed('bad-1');
     expect(shown).toMatchObject({ id: 'bad-1', name: 'provider_status_changed' });
     expect(shown?.decoded?.name).toBe('provider_status_changed');
     expect(await showFailed('missing-id')).toBeNull();
-  });
 
-  it('shows nothing for a resolved failure and retries a single id with non-Error failures', async () => {
+    // Retry with explicit id and non-Error rejection.
+    const failedAgain = await retryFailed(async () => {
+      throw 'string-failure';
+    }, 'bad-1');
+    expect(failedAgain).toEqual({ retried: 1, recovered: 0, remaining: 1 });
+    expect((await prisma.failedEvent.findUniqueOrThrow({ where: { id: 'bad-1' } })).error).toBe(
+      'string-failure',
+    );
+
+    // Undecodable stored raw event is kept as failed with a clear error.
     await prisma.failedEvent.create({
       data: {
-        id: 'resolved-1',
-        name: 'provider_status_changed',
-        ledger: 100,
-        raw: JSON.stringify(failing()),
-        error: 'old',
-        attempts: 1,
+        id: 'undecodable-1',
+        name: 'unknown',
+        ledger: 102,
+        raw: serializeRaw({
+          id: 'undecodable-1',
+          contractId: env.REGISTRY_CONTRACT_ID,
+          ledger: 102,
+          ledgerClosedAt: '2026-10-01T00:00:00Z',
+          topic: undefined as unknown as xdr.ScVal[],
+          value: nativeToScVal(1),
+        }),
+        error: 'initial',
         firstSeen: new Date(),
         lastSeen: new Date(),
-        resolvedAt: new Date(),
       },
     });
-    expect(await showFailed('resolved-1')).toBeNull();
-    expect(await listFailed()).toEqual([]);
+    const undecodableRes = await retryFailed(async () => {}, 'undecodable-1');
+    expect(undecodableRes).toEqual({ retried: 1, recovered: 0, remaining: 1 });
+    expect(
+      (await prisma.failedEvent.findUniqueOrThrow({ where: { id: 'undecodable-1' } })).error,
+    ).toBe('event no longer decodes');
 
-    stub([failing()]);
-    await new Indexer(fakeLog()).tick();
-    const result = await retryFailed(async () => {
-      throw 'plain string failure';
-    }, 'bad-1');
-    expect(result).toEqual({ retried: 1, recovered: 0, remaining: 1 });
-    const row = await prisma.failedEvent.findUniqueOrThrow({ where: { id: 'bad-1' } });
-    expect(row.error).toBe('plain string failure');
-    expect(row.attempts).toBe(2);
+    // Resolving hides it from showFailed and listFailed.
+    await retryFailed(async () => {}, 'bad-1');
+    expect(await showFailed('bad-1')).toBeNull();
   });
 });
 
@@ -293,11 +303,11 @@ describe('http', () => {
 
     expect((await before('events_applied_total')).join('|')).not.toBe(applied0);
     expect((await before('events_skipped_total')).join('|')).not.toBe(skipped0);
-    expect(await registry.getSingleMetricAsString('events_applied_total')).toMatch(
-      /events_applied_total\{contract="[^"]+",name="provider_registered"\}/,
+    expect(await registry.getSingleMetricAsString('events_applied_total')).toContain(
+      'events_applied_total{contract="registry",name="provider_registered"}',
     );
-    expect(await registry.getSingleMetricAsString('events_skipped_total')).toMatch(
-      /events_skipped_total\{contract="[^"]+",name="provider_status_changed"\}/,
+    expect(await registry.getSingleMetricAsString('events_skipped_total')).toContain(
+      'events_skipped_total{contract="registry",name="provider_status_changed"}',
     );
   });
 });

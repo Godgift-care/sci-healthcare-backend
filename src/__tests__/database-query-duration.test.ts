@@ -24,6 +24,8 @@ describe('database query duration metrics (#218)', () => {
       'operation',
     ]);
     const metric = await databaseQueryDuration.get();
+    const labelKeys = Object.keys(metric.values[0]?.labels ?? {});
+    expect(labelKeys).toEqual(expect.arrayContaining(['model', 'operation']));
     expect(JSON.stringify(metric.values)).not.toContain(sensitive);
     expect(
       metric.values.some((v) => v.labels.model === 'Voucher' && v.labels.operation === 'findMany'),

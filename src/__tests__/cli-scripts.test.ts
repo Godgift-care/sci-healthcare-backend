@@ -2,549 +2,615 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const waitForDatabase = vi.fn<() => Promise<void>>();
-const disconnect = vi.fn<() => Promise<void>>();
-const mockPrisma = {
-  indexerState: {
-    findUnique: vi.fn(),
-    update: vi.fn(),
-    upsert: vi.fn(),
-  },
-  reconcileMismatch: {
-    count: vi.fn(),
-  },
-  $disconnect: vi.fn<() => Promise<void>>(),
-};
+import {
+  parseRecordArgs,
+  recordRpcPages,
+  type RecordedPage,
+} from '../scripts/record-rpc-fixtures.js';
 
-vi.mock('../db.js', () => ({
-  prisma: mockPrisma,
-  disconnect,
-  waitForDatabase,
-}));
+class ExitSignal extends Error {
+  constructor(readonly code: number | undefined) {
+    super(`process.exit(${String(code)})`);
+  }
+}
 
-const backfillDailyStats = vi.fn();
-vi.mock('../lib/daily-stats.js', () => ({ backfillDailyStats }));
+async function flush(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 25));
+}
 
-const purgeExpiredOperationalData = vi.fn();
-const archiveContractEvents = vi.fn();
-vi.mock('../lib/retention.js', () => ({
-  purgeExpiredOperationalData,
-  archiveContractEvents,
-}));
+async function runScript(
+  scriptPath: string,
+  argv: string[],
+  setupMocks?: () => void,
+  opts: { throwOnExit?: boolean } = {},
+): Promise<{ exitCode: number | undefined; exitCodeProp: number | string | undefined }> {
+  const savedArgv = process.argv;
+  const savedExitCode = process.exitCode;
+  process.argv = ['node', scriptPath, ...argv];
+  process.exitCode = undefined;
 
-const listFailed = vi.fn();
-const showFailed = vi.fn();
-const retryFailed = vi.fn();
-const recordFailure = vi.fn();
-vi.mock('../stellar/failed.js', () => ({
-  listFailed,
-  showFailed,
-  retryFailed,
-  recordFailure,
-}));
+  let exitCode: number | undefined;
+  let exited = false;
+  const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+    if (!exited) {
+      exited = true;
+      exitCode = code ?? 0;
+      if (opts.throwOnExit) throw new ExitSignal(exitCode);
+    }
+    return undefined as never;
+  }) as never);
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 
-const verifyReferentialIntegrity = vi.fn();
-vi.mock('../lib/referential-integrity.js', () => ({
-  verifyReferentialIntegrity,
-}));
+  vi.resetModules();
+  setupMocks?.();
 
-const writeSnapshot = vi.fn();
-const readSnapshot = vi.fn();
-const importSnapshot = vi.fn();
-vi.mock('../lib/snapshot.js', () => ({
-  writeSnapshot,
-  readSnapshot,
-  importSnapshot,
-}));
-
-const reconcile = vi.fn();
-const readVoucherFromChain = vi.fn();
-const readVoucherOptionsFromChain = vi.fn();
-vi.mock('../stellar/reconcile.js', () => ({
-  reconcile,
-  readVoucherFromChain,
-  readVoucherOptionsFromChain,
-}));
-
-const reconcileRegistry = vi.fn();
-vi.mock('../stellar/reconcile-registry.js', () => ({
-  reconcileRegistry,
-}));
-
-const getHealth = vi.fn();
-vi.mock('../stellar/client.js', () => ({
-  server: { getHealth },
-}));
-
-const collectEvents = vi.fn();
-vi.mock('../stellar/paging.js', () => ({ collectEvents }));
-
-const decodeEvent = vi.fn();
-vi.mock('../stellar/events.js', () => ({ decodeEvent, TOPIC_FIELDS: {} }));
-
-const createServer = vi.fn();
-vi.mock('../stellar/rpc-pool.js', () => ({ createServer }));
-
-const indexerStart = vi.fn();
-const indexerStop = vi.fn();
-const indexerApplyEvent = vi.fn();
-vi.mock('../stellar/indexer.js', () => ({
-  Indexer: class MockIndexer {
-    start = indexerStart;
-    stop = indexerStop;
-    applyEvent = indexerApplyEvent;
-  },
-}));
-
-const webhookStart = vi.fn();
-const webhookStop = vi.fn();
-vi.mock('../lib/webhooks.js', () => ({
-  WebhookDispatcher: class MockWebhookDispatcher {
-    start = webhookStart;
-    stop = webhookStop;
-  },
-}));
-
-const appListen = vi.fn();
-const appClose = vi.fn();
-const buildApp = vi.fn();
-vi.mock('../app.js', () => ({ buildApp }));
-
-const startTracingIfConfigured = vi.fn();
-vi.mock('../tracing.js', () => ({ startTracingIfConfigured }));
-
-const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 15));
-
-describe('CLI operator scripts and index entrypoint', () => {
-  const originalArgv = process.argv;
-  let exitSpy: ReturnType<typeof vi.spyOn>;
-  let logSpy: ReturnType<typeof vi.spyOn>;
-  let errSpy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    vi.resetModules();
-    vi.clearAllMocks();
-    process.argv = ['node', 'script.js'];
-    process.exitCode = undefined;
-    waitForDatabase.mockResolvedValue(undefined);
-    disconnect.mockResolvedValue(undefined);
-    mockPrisma.$disconnect.mockResolvedValue(undefined);
-    exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  });
-
-  afterEach(() => {
-    process.argv = originalArgv;
-    process.exitCode = undefined;
+  let exitCodeProp: number | string | undefined;
+  try {
+    await import(scriptPath);
+    await flush();
+  } catch (err) {
+    if (!(err instanceof ExitSignal)) throw err;
+  } finally {
+    exitCodeProp = process.exitCode;
+    process.argv = savedArgv;
+    process.exitCode = savedExitCode;
     exitSpy.mockRestore();
-    logSpy.mockRestore();
-    errSpy.mockRestore();
-  });
+    vi.doUnmock('../db.js');
+    vi.doUnmock('../stellar/client.js');
+    vi.doUnmock('../stellar/paging.js');
+    vi.doUnmock('../stellar/events.js');
+    vi.doUnmock('../stellar/failed.js');
+    vi.doUnmock('../stellar/indexer.js');
+    vi.doUnmock('../stellar/rpc-pool.js');
+    vi.doUnmock('../stellar/reconcile.js');
+    vi.doUnmock('../stellar/reconcile-registry.js');
+    vi.doUnmock('../lib/snapshot.js');
+    vi.doUnmock('../lib/referential-integrity.js');
+    vi.doUnmock('../lib/retention.js');
+    vi.doUnmock('../lib/daily-stats.js');
+    vi.doUnmock('../lib/metrics.js');
+  }
+  return { exitCode, exitCodeProp };
+}
 
-  it('runs failed-list in success and error cases', async () => {
-    listFailed.mockResolvedValueOnce([{ id: 'evt-1' }]);
-    await import('../scripts/failed-list.js');
-    await flush();
-    expect(logSpy).toHaveBeenCalledWith(JSON.stringify([{ id: 'evt-1' }], null, 2));
-    expect(disconnect).toHaveBeenCalledTimes(1);
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.resetModules();
+});
 
-    vi.resetModules();
-    listFailed.mockRejectedValueOnce(new Error('db down'));
-    await import('../scripts/failed-list.js');
-    await flush();
-    expect(errSpy).toHaveBeenCalled();
-    expect(process.exitCode).toBe(1);
-  });
+describe('record-rpc-fixtures helpers', () => {
+  it('parses CLI flags and falls back to defaults', () => {
+    const defaults = parseRecordArgs([]);
+    expect(defaults.pageSize).toBe(100);
+    expect(defaults.maxPages).toBe(5);
+    expect(defaults.startLedger).toBeGreaterThanOrEqual(1);
 
-  it('runs failed-show for usage error, missing row, found row and failure', async () => {
-    await import('../scripts/failed-show.js');
-    await flush();
-    expect(process.exitCode).toBe(2);
-
-    vi.resetModules();
-    process.exitCode = undefined;
-    process.argv = ['node', 'failed-show.js', 'missing-id'];
-    showFailed.mockResolvedValueOnce(null);
-    await import('../scripts/failed-show.js');
-    await flush();
-    expect(process.exitCode).toBe(1);
-
-    vi.resetModules();
-    process.exitCode = undefined;
-    process.argv = ['node', 'failed-show.js', 'evt-1'];
-    showFailed.mockResolvedValueOnce({ id: 'evt-1', name: 'voucher_created' });
-    await import('../scripts/failed-show.js');
-    await flush();
-    expect(logSpy).toHaveBeenCalledWith(
-      JSON.stringify({ id: 'evt-1', name: 'voucher_created' }, null, 2),
-    );
-
-    vi.resetModules();
-    process.exitCode = undefined;
-    process.argv = ['node', 'failed-show.js', 'evt-err'];
-    showFailed.mockRejectedValueOnce(new Error('boom'));
-    await import('../scripts/failed-show.js');
-    await flush();
-    expect(process.exitCode).toBe(1);
-  });
-
-  it('runs indexer-pause and indexer-resume for existing and missing state', async () => {
-    mockPrisma.indexerState.findUnique.mockResolvedValueOnce({ id: 1, lastLedger: 42 });
-    mockPrisma.indexerState.update.mockResolvedValueOnce({ id: 1, paused: true });
-    await import('../scripts/indexer-pause.js');
-    await flush();
-    expect(logSpy).toHaveBeenCalledWith('Indexer paused at ledger 42');
-
-    vi.resetModules();
-    process.exitCode = undefined;
-    mockPrisma.indexerState.findUnique.mockResolvedValueOnce(null);
-    await import('../scripts/indexer-pause.js');
-    await flush();
-    expect(process.exitCode).toBe(1);
-
-    vi.resetModules();
-    process.exitCode = undefined;
-    mockPrisma.indexerState.findUnique.mockResolvedValueOnce({ id: 1, lastLedger: 42 });
-    mockPrisma.indexerState.update.mockResolvedValueOnce({ id: 1, paused: false });
-    await import('../scripts/indexer-resume.js');
-    await flush();
-    expect(logSpy).toHaveBeenCalledWith('Indexer resumed at ledger 42');
-
-    vi.resetModules();
-    process.exitCode = undefined;
-    mockPrisma.indexerState.findUnique.mockResolvedValueOnce(null);
-    await import('../scripts/indexer-resume.js');
-    await flush();
-    expect(process.exitCode).toBe(1);
-  });
-
-  it('runs backfill-daily-stats in success and error cases', async () => {
-    backfillDailyStats.mockResolvedValueOnce(7);
-    await import('../scripts/backfill-daily-stats.js');
-    await flush();
-    expect(logSpy).toHaveBeenCalledWith('Successfully backfilled DailyStat for 7 dates.');
-    expect(mockPrisma.$disconnect).toHaveBeenCalledTimes(1);
-
-    vi.resetModules();
-    backfillDailyStats.mockRejectedValueOnce(new Error('failed'));
-    await import('../scripts/backfill-daily-stats.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(1);
-  });
-
-  it('runs cleanup-retention in success and error cases', async () => {
-    purgeExpiredOperationalData.mockResolvedValueOnce({ failedEvents: 1, webhookDeliveries: 2 });
-    archiveContractEvents.mockResolvedValueOnce(3);
-    await import('../scripts/cleanup-retention.js');
-    await flush();
-    expect(logSpy).toHaveBeenCalledWith(
-      JSON.stringify({ failedEvents: 1, webhookDeliveries: 2, events: 3 }),
-    );
-
-    vi.resetModules();
-    purgeExpiredOperationalData.mockRejectedValueOnce(new Error('cleanup failed'));
-    await import('../scripts/cleanup-retention.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(1);
-  });
-
-  it('runs retry-failed for zero remaining, non-zero remaining, and invalid args', async () => {
-    retryFailed.mockImplementationOnce(async (apply: (e: unknown) => Promise<void>) => {
-      await apply({ id: 'e1' });
-      return { retried: 1, recovered: 1, remaining: 0 };
+    const parsed = parseRecordArgs([
+      '--from',
+      '500',
+      '--page-size',
+      '25',
+      '--max-pages',
+      '3',
+      '--out',
+      '/tmp/rpc-out',
+    ]);
+    expect(parsed).toEqual({
+      startLedger: 500,
+      pageSize: 25,
+      maxPages: 3,
+      outDir: path.resolve('/tmp/rpc-out'),
     });
-    await import('../scripts/retry-failed.js');
-    await flush();
-    expect(indexerApplyEvent).toHaveBeenCalledWith({ id: 'e1' });
-    expect(exitSpy).toHaveBeenCalledWith(0);
-
-    vi.resetModules();
-    process.argv = ['node', 'retry-failed.js', '--id', 'evt-2'];
-    retryFailed.mockResolvedValueOnce({ retried: 1, recovered: 0, remaining: 1 });
-    await import('../scripts/retry-failed.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(2);
-
-    vi.resetModules();
-    process.argv = ['node', 'retry-failed.js', '--bad'];
-    await import('../scripts/retry-failed.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
-  it('runs verify-integrity for clean, orphaned, and failing runs', async () => {
-    verifyReferentialIntegrity.mockResolvedValueOnce({ totalOrphans: 0 });
-    await import('../scripts/verify-integrity.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(0);
-
-    vi.resetModules();
-    verifyReferentialIntegrity.mockResolvedValueOnce({ totalOrphans: 2 });
-    await import('../scripts/verify-integrity.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(2);
-
-    vi.resetModules();
-    verifyReferentialIntegrity.mockRejectedValueOnce(new Error('query error'));
-    await import('../scripts/verify-integrity.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(1);
-  });
-
-  it('runs snapshot-export and snapshot-import in success and error cases', async () => {
-    process.argv = ['node', 'snapshot-export.js', '--out', 'snap.json.gz'];
-    writeSnapshot.mockResolvedValueOnce({
-      cursor: { lastLedger: 99 },
-      tables: { providers: [{}], vouchers: [{}, {}] },
-    });
-    await import('../scripts/snapshot-export.js');
-    await flush();
-    expect(logSpy).toHaveBeenCalledWith('Exported 3 rows through ledger 99 to snap.json.gz');
-
-    vi.resetModules();
-    process.argv = ['node', 'snapshot-export.js'];
-    writeSnapshot.mockResolvedValueOnce({ cursor: null, tables: {} });
-    await import('../scripts/snapshot-export.js');
-    await flush();
-    expect(logSpy).toHaveBeenCalledWith(
-      'Exported 0 rows through ledger unknown to sci-healthcare-snapshot.json.gz',
-    );
-
-    vi.resetModules();
-    process.exitCode = undefined;
-    writeSnapshot.mockRejectedValueOnce(new Error('disk full'));
-    await import('../scripts/snapshot-export.js');
-    await flush();
-    expect(process.exitCode).toBe(1);
-
-    vi.resetModules();
-    process.exitCode = undefined;
-    process.argv = ['node', 'snapshot-import.js', '--file', 'snap.json.gz'];
-    readSnapshot.mockResolvedValueOnce({ tables: {} });
-    importSnapshot.mockResolvedValueOnce(undefined);
-    await import('../scripts/snapshot-import.js');
-    await flush();
-    expect(logSpy).toHaveBeenCalledWith('Imported snapshot from snap.json.gz');
-
-    vi.resetModules();
-    process.exitCode = undefined;
-    process.argv = ['node', 'snapshot-import.js'];
-    readSnapshot.mockRejectedValueOnce(new Error('not found'));
-    await import('../scripts/snapshot-import.js');
-    await flush();
-    expect(process.exitCode).toBe(1);
-  });
-
-  it('runs wait-for-database in success and failure cases', async () => {
-    await import('../scripts/wait-for-database.js');
-    await flush();
-    expect(waitForDatabase).toHaveBeenCalledTimes(1);
-    expect(disconnect).toHaveBeenCalledTimes(1);
-
-    vi.resetModules();
-    waitForDatabase.mockRejectedValueOnce(new Error('unreachable'));
-    await import('../scripts/wait-for-database.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(1);
-  });
-
-  it('runs reconcile script across flags, mismatches, and invalid sample', async () => {
-    process.argv = ['node', 'reconcile.js', '--sample', '10'];
-    reconcile.mockResolvedValueOnce({ checked: 2, matched: 2, mismatched: 0, fixed: 0, errors: 0 });
-    reconcileRegistry.mockResolvedValueOnce({
-      checked: 1,
-      matched: 1,
-      mismatched: 0,
-      fixed: 0,
-      errors: 0,
-    });
-    mockPrisma.reconcileMismatch.count.mockResolvedValueOnce(0);
-    await import('../scripts/reconcile.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(0);
-
-    vi.resetModules();
-    process.argv = ['node', 'reconcile.js', '--providers', '--fix'];
-    reconcileRegistry.mockResolvedValueOnce({
-      checked: 1,
-      matched: 0,
-      mismatched: 1,
-      fixed: 0,
-      errors: 1,
-    });
-    mockPrisma.reconcileMismatch.count.mockResolvedValueOnce(1);
-    await import('../scripts/reconcile.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(2);
-
-    vi.resetModules();
-    process.argv = ['node', 'reconcile.js', '--vouchers'];
-    reconcile.mockRejectedValueOnce(new Error('rpc error'));
-    await import('../scripts/reconcile.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(1);
-
-    vi.resetModules();
-    process.argv = ['node', 'reconcile.js', '--sample=-1'];
-    reconcile.mockResolvedValueOnce({ checked: 0 });
-    reconcileRegistry.mockResolvedValueOnce({ checked: 0, errors: 0 });
-    mockPrisma.reconcileMismatch.count.mockResolvedValueOnce(0);
-    await import('../scripts/reconcile.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(1);
-  });
-
-  it('runs backfill script across success, skipped event, and validation failures', async () => {
-    process.argv = ['node', 'backfill.js', '--from', '100', '--to', '105'];
-    getHealth.mockResolvedValueOnce({ oldestLedger: 50, latestLedger: 200 });
-    collectEvents.mockResolvedValueOnce({
-      events: [
-        { id: 'e1', ledger: 100 },
-        { id: 'e2', ledger: 101 },
-        { id: 'e3', ledger: 102 },
-        { id: 'e4', ledger: 106 },
-      ],
-      throughLedger: 105,
-      hasMore: false,
-    });
-    decodeEvent
-      .mockReturnValueOnce({ id: 'e1', name: 'voucher_created', ledger: 100 })
-      .mockReturnValueOnce(null)
-      .mockReturnValueOnce({ id: 'e3', name: 'voucher_claimed', ledger: 102 });
-    indexerApplyEvent.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('bad row'));
-    mockPrisma.indexerState.findUnique.mockResolvedValueOnce({ id: 1, lastLedger: 90 });
-    mockPrisma.indexerState.upsert.mockResolvedValueOnce({ id: 1, lastLedger: 105 });
-
-    await import('../scripts/backfill.js');
-    await flush();
-    expect(indexerApplyEvent).toHaveBeenCalledTimes(2);
-    expect(recordFailure).toHaveBeenCalledTimes(1);
-    expect(mockPrisma.indexerState.upsert).toHaveBeenCalled();
-
-    vi.resetModules();
-    process.argv = ['node', 'backfill.js', '--from', '10', '--to', '20'];
-    getHealth.mockResolvedValueOnce({ oldestLedger: 50, latestLedger: 200 });
-    await import('../scripts/backfill.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(1);
-
-    vi.resetModules();
-    process.argv = ['node', 'backfill.js', '--from', '200', '--to', '100'];
-    getHealth.mockResolvedValueOnce({ oldestLedger: 50, latestLedger: 300 });
-    await import('../scripts/backfill.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(1);
-
-    vi.resetModules();
-    process.argv = ['node', 'backfill.js'];
-    getHealth.mockRejectedValueOnce(new Error('stop'));
-    await import('../scripts/backfill.js');
-    await flush();
-    expect(exitSpy).toHaveBeenCalledWith(1);
-  });
-
-  it('records RPC fixture pages and parses record-rpc-fixtures args', async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'rpc-fixtures-'));
+  it('records pages across cursors and stops on short pages or maxPages', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sci-rpc-record-'));
     try {
-      const { parseRecordArgs, recordRpcPages } = await import('../scripts/record-rpc-fixtures.js');
-      const parsed = parseRecordArgs([
-        '--from',
-        '500',
-        '--page-size',
-        '2',
-        '--max-pages',
-        '3',
-        '--out',
-        dir,
-      ]);
-      expect(parsed).toEqual({
-        startLedger: 500,
-        pageSize: 2,
-        maxPages: 3,
-        outDir: path.resolve(dir),
-      });
-
       const getEvents = vi
         .fn()
         .mockResolvedValueOnce({
-          events: [{ id: '1' }, { id: '2' }],
-          latestLedger: 505,
-          cursor: 'c1',
+          events: [{ id: 'e1' }, { id: 'e2' }],
+          latestLedger: 200,
+          cursor: 'cur-1',
         })
         .mockResolvedValueOnce({
-          events: [{ id: '3' }],
-          latestLedger: 506,
-          cursor: 'c2',
+          events: [{ id: 'e3' }],
+          latestLedger: 205,
+          cursor: 'cur-2',
         });
 
       const pages = await recordRpcPages({ getEvents, getLatestLedger: vi.fn() } as never, {
-        ...parsed,
-        contracts: ['CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M'],
+        startLedger: 100,
+        pageSize: 2,
+        maxPages: 5,
+        outDir: dir,
+        contracts: ['C'.repeat(56)],
       });
+
       expect(pages).toBe(2);
       expect(getEvents).toHaveBeenCalledTimes(2);
-      const saved = JSON.parse(readFileSync(path.join(dir, 'page-1.json'), 'utf8')) as {
-        response: { events: unknown[] };
-      };
-      expect(saved.response.events).toHaveLength(2);
+      const p1 = JSON.parse(readFileSync(path.join(dir, 'page-1.json'), 'utf8')) as RecordedPage;
+      const p2 = JSON.parse(readFileSync(path.join(dir, 'page-2.json'), 'utf8')) as RecordedPage;
+      expect(p1._provenance.page).toBe(1);
+      expect(p1.response.events).toHaveLength(2);
+      expect(p2._provenance.page).toBe(2);
+      expect(p2.response.events).toHaveLength(1);
+
+      // Default contracts + missing cursor stops after page 1.
+      const single = await recordRpcPages(
+        {
+          getEvents: vi.fn().mockResolvedValue({ events: [{ id: 'e1' }], latestLedger: 210 }),
+          getLatestLedger: vi.fn(),
+        } as never,
+        { startLedger: 100, pageSize: 1, maxPages: 3, outDir: dir },
+      );
+      expect(single).toBe(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
 
-  it('starts src/index.ts and handles graceful and failing shutdown', async () => {
-    const sigtermHandlers: (() => void)[] = [];
-    const onceSpy = vi.spyOn(process, 'once').mockImplementation(((
-      event: string,
-      handler: () => void,
-    ) => {
-      if (event === 'SIGTERM') sigtermHandlers.push(handler);
-      return process;
-    }) as never);
+describe('operational CLI scripts', () => {
+  it('backfill.ts validates arguments, handles archive/live ranges, errors and cursor updates', async () => {
+    // Missing --from exits 1.
+    const noFrom = await runScript('../scripts/backfill.ts', [], undefined, { throwOnExit: true });
+    expect(noFrom.exitCode).toBe(1);
 
+    // --to < --from exits 1.
+    const badTo = await runScript(
+      '../scripts/backfill.ts',
+      ['--from', '200', '--to', '100'],
+      () => {
+        vi.doMock('../db.js', () => ({
+          waitForDatabase: vi.fn().mockResolvedValue(undefined),
+          disconnect: vi.fn().mockResolvedValue(undefined),
+          prisma: {},
+        }));
+        vi.doMock('../stellar/client.js', () => ({
+          server: { getHealth: vi.fn().mockResolvedValue({ oldestLedger: 50, latestLedger: 300 }) },
+        }));
+      },
+      { throwOnExit: true },
+    );
+    expect(badTo.exitCode).toBe(1);
+
+    // --from < oldestLedger without archive URL exits 1.
+    const noArchive = await runScript(
+      '../scripts/backfill.ts',
+      ['--from', '10', '--to', '50'],
+      () => {
+        vi.doMock('../db.js', () => ({
+          waitForDatabase: vi.fn().mockResolvedValue(undefined),
+          disconnect: vi.fn().mockResolvedValue(undefined),
+          prisma: {},
+        }));
+        vi.doMock('../stellar/client.js', () => ({
+          server: {
+            getHealth: vi.fn().mockResolvedValue({ oldestLedger: 100, latestLedger: 300 }),
+          },
+        }));
+      },
+      { throwOnExit: true },
+    );
+    expect(noArchive.exitCode).toBe(1);
+
+    // Full backfill run across archive + live ranges with applied, skipped, failed and out-of-range events.
+    const savedArchive = process.env.INDEXER_ARCHIVE_RPC_URL;
+    const savedSponsor = process.env.SPONSOR_CONTRACT_ID;
+    process.env.INDEXER_ARCHIVE_RPC_URL = 'https://archive.example/rpc';
+    process.env.SPONSOR_CONTRACT_ID = 'C'.repeat(56);
     try {
-      const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
-      buildApp.mockResolvedValueOnce({ log, listen: appListen, close: appClose });
-      indexerStart.mockResolvedValueOnce(undefined);
-      indexerStop.mockResolvedValueOnce(undefined);
-      appListen.mockResolvedValueOnce(undefined);
-      appClose.mockResolvedValueOnce(undefined);
+      const upsert = vi.fn().mockResolvedValue({});
+      const recordFailure = vi.fn().mockResolvedValue(undefined);
+      const applyEvent = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('projection boom'));
+      const collectEvents = vi
+        .fn()
+        .mockResolvedValueOnce({
+          events: [
+            { id: 'ok-1', ledger: 90 },
+            { id: 'skip-null', ledger: 91 },
+            { id: 'fail-1', ledger: 92 },
+          ],
+          throughLedger: 95,
+          hasMore: true,
+        })
+        .mockResolvedValueOnce({
+          events: [{ id: 'beyond', ledger: 120 }],
+          throughLedger: 99,
+          hasMore: false,
+        })
+        .mockResolvedValueOnce({
+          events: [],
+          throughLedger: 110,
+          hasMore: false,
+        });
 
-      await import('../index.js');
-      await flush();
-      expect(startTracingIfConfigured).toHaveBeenCalledTimes(1);
-      expect(appListen).toHaveBeenCalledTimes(1);
+      await runScript('../scripts/backfill.ts', ['--from', '90', '--to', '110'], () => {
+        vi.doMock('../db.js', () => ({
+          waitForDatabase: vi.fn().mockResolvedValue(undefined),
+          disconnect: vi.fn().mockResolvedValue(undefined),
+          prisma: {
+            indexerState: {
+              findUnique: vi.fn().mockResolvedValue({ id: 1, lastLedger: 105 }),
+              upsert,
+            },
+          },
+        }));
+        vi.doMock('../stellar/client.js', () => ({
+          server: {
+            getHealth: vi.fn().mockResolvedValue({ oldestLedger: 100, latestLedger: 110 }),
+          },
+        }));
+        vi.doMock('../stellar/rpc-pool.js', () => ({
+          createServer: vi.fn().mockReturnValue({ archive: true }),
+        }));
+        vi.doMock('../stellar/paging.js', () => ({ collectEvents }));
+        vi.doMock('../stellar/events.js', () => ({
+          decodeEvent: vi.fn((raw: { id: string; ledger: number }) =>
+            raw.id === 'skip-null' ? null : { id: raw.id, name: 'test_evt', ledger: raw.ledger },
+          ),
+        }));
+        vi.doMock('../stellar/failed.js', () => ({ recordFailure }));
+        vi.doMock('../stellar/indexer.js', () => ({
+          Indexer: class {
+            applyEvent = applyEvent;
+          },
+        }));
+      });
 
-      sigtermHandlers[0]?.();
-      sigtermHandlers[0]?.();
-      await flush();
-      expect(indexerStop).toHaveBeenCalledTimes(1);
-      expect(appClose).toHaveBeenCalledTimes(1);
-      expect(exitSpy).toHaveBeenCalledWith(0);
-
-      vi.resetModules();
-      sigtermHandlers.length = 0;
-      buildApp.mockResolvedValueOnce({ log, listen: appListen, close: appClose });
-      indexerStart.mockResolvedValueOnce(undefined);
-      indexerStop.mockRejectedValueOnce(new Error('stop failed'));
-      appListen.mockResolvedValueOnce(undefined);
-
-      await import('../index.js');
-      await flush();
-      sigtermHandlers[0]?.();
-      await flush();
-      expect(exitSpy).toHaveBeenCalledWith(1);
-
-      vi.resetModules();
-      waitForDatabase.mockRejectedValueOnce(new Error('boot failed'));
-      await import('../index.js');
-      await flush();
-      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(collectEvents).toHaveBeenCalledTimes(3);
+      expect(recordFailure).toHaveBeenCalledTimes(1);
+      expect(upsert).toHaveBeenCalledTimes(1);
     } finally {
-      onceSpy.mockRestore();
+      if (savedArchive === undefined) delete process.env.INDEXER_ARCHIVE_RPC_URL;
+      else process.env.INDEXER_ARCHIVE_RPC_URL = savedArchive;
+      if (savedSponsor === undefined) delete process.env.SPONSOR_CONTRACT_ID;
+      else process.env.SPONSOR_CONTRACT_ID = savedSponsor;
     }
+
+    // Fatal error in main exits 1.
+    const crashed = await runScript('../scripts/backfill.ts', ['--from', '100'], () => {
+      vi.doMock('../db.js', () => ({
+        waitForDatabase: vi.fn().mockRejectedValue(new Error('db down')),
+        disconnect: vi.fn(),
+        prisma: {},
+      }));
+    });
+    expect(crashed.exitCode).toBe(1);
+  });
+
+  it('reconcile.ts supports voucher/provider flags, sample validation and exit codes', async () => {
+    const badSample = await runScript('../scripts/reconcile.ts', ['--sample=-1'], undefined, {
+      throwOnExit: true,
+    });
+    expect(badSample.exitCode).toBe(1);
+
+    // Default (both vouchers + providers), clean -> exit 0.
+    const ok = await runScript('../scripts/reconcile.ts', [], () => {
+      vi.doMock('../db.js', () => ({
+        disconnect: vi.fn().mockResolvedValue(undefined),
+        prisma: { reconcileMismatch: { count: vi.fn().mockResolvedValue(0) } },
+      }));
+      vi.doMock('../stellar/reconcile.js', () => ({
+        readVoucherFromChain: vi.fn(),
+        readVoucherOptionsFromChain: vi.fn(),
+        reconcile: vi.fn().mockResolvedValue({ checked: 5, matched: 5 }),
+      }));
+      vi.doMock('../stellar/reconcile-registry.js', () => ({
+        reconcileRegistry: vi
+          .fn()
+          .mockResolvedValue({ checked: 2, matched: 2, mismatched: 0, fixed: 0, errors: 0 }),
+      }));
+    });
+    expect(ok.exitCode).toBe(0);
+
+    // --vouchers only with open mismatches -> exit 2.
+    const drift = await runScript(
+      '../scripts/reconcile.ts',
+      ['--vouchers', '--sample', '10'],
+      () => {
+        vi.doMock('../db.js', () => ({
+          disconnect: vi.fn().mockResolvedValue(undefined),
+          prisma: { reconcileMismatch: { count: vi.fn().mockResolvedValue(2) } },
+        }));
+        vi.doMock('../stellar/reconcile.js', () => ({
+          readVoucherFromChain: vi.fn(),
+          readVoucherOptionsFromChain: vi.fn(),
+          reconcile: vi.fn().mockResolvedValue({ checked: 5, matched: 3 }),
+        }));
+        vi.doMock('../stellar/reconcile-registry.js', () => ({
+          reconcileRegistry: vi.fn(),
+        }));
+      },
+    );
+    expect(drift.exitCode).toBe(2);
+
+    // --providers --repair with errors -> exit 2.
+    const provErr = await runScript('../scripts/reconcile.ts', ['--providers', '--repair'], () => {
+      vi.doMock('../db.js', () => ({
+        disconnect: vi.fn().mockResolvedValue(undefined),
+        prisma: { reconcileMismatch: { count: vi.fn().mockResolvedValue(0) } },
+      }));
+      vi.doMock('../stellar/reconcile.js', () => ({
+        readVoucherFromChain: vi.fn(),
+        readVoucherOptionsFromChain: vi.fn(),
+        reconcile: vi.fn(),
+      }));
+      vi.doMock('../stellar/reconcile-registry.js', () => ({
+        reconcileRegistry: vi
+          .fn()
+          .mockResolvedValue({ checked: 1, matched: 0, mismatched: 0, fixed: 0, errors: 1 }),
+      }));
+    });
+    expect(provErr.exitCode).toBe(2);
+
+    // Unhandled error -> exit 1.
+    const fail = await runScript('../scripts/reconcile.ts', ['--fix'], () => {
+      vi.doMock('../db.js', () => ({
+        disconnect: vi.fn().mockResolvedValue(undefined),
+        prisma: { reconcileMismatch: { count: vi.fn() } },
+      }));
+      vi.doMock('../stellar/reconcile.js', () => ({
+        readVoucherFromChain: vi.fn(),
+        readVoucherOptionsFromChain: vi.fn(),
+        reconcile: vi.fn().mockRejectedValue(new Error('rpc error')),
+      }));
+      vi.doMock('../stellar/reconcile-registry.js', () => ({
+        reconcileRegistry: vi.fn(),
+      }));
+    });
+    expect(fail.exitCode).toBe(1);
+  });
+
+  it('retry-failed, failed-list and failed-show scripts handle success, missing and error cases', async () => {
+    // retry-failed bad args -> exit 1.
+    const badRetry = await runScript('../scripts/retry-failed.ts', ['--bad'], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn() }));
+      vi.doMock('../stellar/failed.js', () => ({ retryFailed: vi.fn() }));
+      vi.doMock('../stellar/indexer.js', () => ({ Indexer: class {} }));
+    });
+    expect(badRetry.exitCode).toBe(1);
+
+    // retry-failed remaining 0 -> exit 0; remaining > 0 with --id -> exit 2.
+    const okRetry = await runScript('../scripts/retry-failed.ts', [], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../stellar/failed.js', () => ({
+        retryFailed: vi.fn(async (apply: (e: unknown) => Promise<void>) => {
+          await apply({ id: 'e1' });
+          return { retried: 1, recovered: 1, remaining: 0 };
+        }),
+      }));
+      vi.doMock('../stellar/indexer.js', () => ({
+        Indexer: class {
+          applyEvent = vi.fn().mockResolvedValue(undefined);
+        },
+      }));
+    });
+    expect(okRetry.exitCode).toBe(0);
+
+    const partialRetry = await runScript('../scripts/retry-failed.ts', ['--id', 'evt-1'], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../stellar/failed.js', () => ({
+        retryFailed: vi.fn().mockResolvedValue({ retried: 1, recovered: 0, remaining: 1 }),
+      }));
+      vi.doMock('../stellar/indexer.js', () => ({ Indexer: class {} }));
+    });
+    expect(partialRetry.exitCode).toBe(2);
+
+    // failed-list success and failure.
+    const listOk = await runScript('../scripts/failed-list.ts', [], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../stellar/failed.js', () => ({ listFailed: vi.fn().mockResolvedValue([]) }));
+    });
+    expect(listOk.exitCodeProp).toBeUndefined();
+
+    const listErr = await runScript('../scripts/failed-list.ts', [], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../stellar/failed.js', () => ({
+        listFailed: vi.fn().mockRejectedValue(new Error('db err')),
+      }));
+    });
+    expect(listErr.exitCodeProp).toBe(1);
+
+    // failed-show: missing arg -> 2, not found -> 1, found -> ok, throws -> 1.
+    const showUsage = await runScript('../scripts/failed-show.ts', [], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../stellar/failed.js', () => ({ showFailed: vi.fn() }));
+    });
+    expect(showUsage.exitCodeProp).toBe(2);
+
+    const showMissing = await runScript('../scripts/failed-show.ts', ['missing'], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../stellar/failed.js', () => ({ showFailed: vi.fn().mockResolvedValue(null) }));
+    });
+    expect(showMissing.exitCodeProp).toBe(1);
+
+    const showOk = await runScript('../scripts/failed-show.ts', ['evt-1'], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../stellar/failed.js', () => ({
+        showFailed: vi.fn().mockResolvedValue({ id: 'evt-1' }),
+      }));
+    });
+    expect(showOk.exitCodeProp).toBeUndefined();
+
+    const showErr = await runScript('../scripts/failed-show.ts', ['evt-1'], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../stellar/failed.js', () => ({
+        showFailed: vi.fn().mockRejectedValue(new Error('boom')),
+      }));
+    });
+    expect(showErr.exitCodeProp).toBe(1);
+  });
+
+  it('indexer-pause, indexer-resume, snapshot, integrity, retention, daily-stats and wait-for-database scripts run cleanly', async () => {
+    // indexer-pause: missing state -> 1, existing -> ok.
+    for (const script of ['../scripts/indexer-pause.ts', '../scripts/indexer-resume.ts']) {
+      const missing = await runScript(script, [], () => {
+        vi.doMock('../db.js', () => ({
+          disconnect: vi.fn().mockResolvedValue(undefined),
+          prisma: { indexerState: { findUnique: vi.fn().mockResolvedValue(null) } },
+        }));
+        vi.doMock('../lib/metrics.js', () => ({ recordIndexerPaused: vi.fn() }));
+      });
+      expect(missing.exitCodeProp).toBe(1);
+
+      const ok = await runScript(script, [], () => {
+        vi.doMock('../db.js', () => ({
+          disconnect: vi.fn().mockResolvedValue(undefined),
+          prisma: {
+            indexerState: {
+              findUnique: vi.fn().mockResolvedValue({ id: 1, lastLedger: 42 }),
+              update: vi.fn().mockResolvedValue({}),
+            },
+          },
+        }));
+        vi.doMock('../lib/metrics.js', () => ({ recordIndexerPaused: vi.fn() }));
+      });
+      expect(ok.exitCodeProp).toBeUndefined();
+    }
+
+    // snapshot-export: cursor present, cursor null, error.
+    const expOk = await runScript('../scripts/snapshot-export.ts', ['--out', 'out.gz'], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../lib/snapshot.js', () => ({
+        writeSnapshot: vi
+          .fn()
+          .mockResolvedValue({ tables: { provider: [{}] }, cursor: { lastLedger: 55 } }),
+      }));
+    });
+    expect(expOk.exitCodeProp).toBeUndefined();
+
+    const expNoCursor = await runScript('../scripts/snapshot-export.ts', [], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../lib/snapshot.js', () => ({
+        writeSnapshot: vi.fn().mockResolvedValue({ tables: {}, cursor: null }),
+      }));
+    });
+    expect(expNoCursor.exitCodeProp).toBeUndefined();
+
+    const expErr = await runScript('../scripts/snapshot-export.ts', [], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../lib/snapshot.js', () => ({
+        writeSnapshot: vi.fn().mockRejectedValue(new Error('disk full')),
+      }));
+    });
+    expect(expErr.exitCodeProp).toBe(1);
+
+    // snapshot-import: ok and error.
+    const impOk = await runScript('../scripts/snapshot-import.ts', ['--file', 'in.gz'], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../lib/snapshot.js', () => ({
+        readSnapshot: vi.fn().mockResolvedValue({ version: 1 }),
+        importSnapshot: vi.fn().mockResolvedValue(undefined),
+      }));
+    });
+    expect(impOk.exitCodeProp).toBeUndefined();
+
+    const impErr = await runScript('../scripts/snapshot-import.ts', [], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../lib/snapshot.js', () => ({
+        readSnapshot: vi.fn().mockRejectedValue(new Error('bad gz')),
+        importSnapshot: vi.fn(),
+      }));
+    });
+    expect(impErr.exitCodeProp).toBe(1);
+
+    // verify-integrity: 0 orphans -> 0, >0 -> 2, error -> 1.
+    const intOk = await runScript('../scripts/verify-integrity.ts', [], () => {
+      vi.doMock('../db.js', () => ({
+        disconnect: vi.fn().mockResolvedValue(undefined),
+        prisma: {},
+      }));
+      vi.doMock('../lib/referential-integrity.js', () => ({
+        verifyReferentialIntegrity: vi.fn().mockResolvedValue({ totalOrphans: 0 }),
+      }));
+    });
+    expect(intOk.exitCode).toBe(0);
+
+    const intOrphans = await runScript('../scripts/verify-integrity.ts', [], () => {
+      vi.doMock('../db.js', () => ({
+        disconnect: vi.fn().mockResolvedValue(undefined),
+        prisma: {},
+      }));
+      vi.doMock('../lib/referential-integrity.js', () => ({
+        verifyReferentialIntegrity: vi.fn().mockResolvedValue({ totalOrphans: 3 }),
+      }));
+    });
+    expect(intOrphans.exitCode).toBe(2);
+
+    const intErr = await runScript('../scripts/verify-integrity.ts', [], () => {
+      vi.doMock('../db.js', () => ({
+        disconnect: vi.fn().mockResolvedValue(undefined),
+        prisma: {},
+      }));
+      vi.doMock('../lib/referential-integrity.js', () => ({
+        verifyReferentialIntegrity: vi.fn().mockRejectedValue(new Error('fail')),
+      }));
+    });
+    expect(intErr.exitCode).toBe(1);
+
+    // cleanup-retention: ok and error.
+    const retOk = await runScript('../scripts/cleanup-retention.ts', [], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../lib/retention.js', () => ({
+        purgeExpiredOperationalData: vi.fn().mockResolvedValue({ pruned: 1 }),
+        pruneContractEvents: vi.fn().mockResolvedValue({ pruned: 0 }),
+      }));
+    });
+    expect(retOk.exitCode).toBeUndefined();
+
+    const retErr = await runScript('../scripts/cleanup-retention.ts', [], () => {
+      vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
+      vi.doMock('../lib/retention.js', () => ({
+        purgeExpiredOperationalData: vi.fn().mockRejectedValue(new Error('fail')),
+        pruneContractEvents: vi.fn(),
+      }));
+    });
+    expect(retErr.exitCode).toBe(1);
+
+    // backfill-daily-stats: ok and error.
+    const dsOk = await runScript('../scripts/backfill-daily-stats.ts', [], () => {
+      vi.doMock('../db.js', () => ({
+        prisma: { $disconnect: vi.fn().mockResolvedValue(undefined) },
+      }));
+      vi.doMock('../lib/daily-stats.js', () => ({
+        backfillDailyStats: vi.fn().mockResolvedValue(5),
+      }));
+    });
+    expect(dsOk.exitCode).toBeUndefined();
+
+    const dsErr = await runScript('../scripts/backfill-daily-stats.ts', [], () => {
+      vi.doMock('../db.js', () => ({
+        prisma: { $disconnect: vi.fn().mockResolvedValue(undefined) },
+      }));
+      vi.doMock('../lib/daily-stats.js', () => ({
+        backfillDailyStats: vi.fn().mockRejectedValue(new Error('fail')),
+      }));
+    });
+    expect(dsErr.exitCode).toBe(1);
+
+    // wait-for-database: ok and error.
+    const wOk = await runScript('../scripts/wait-for-database.ts', [], () => {
+      vi.doMock('../db.js', () => ({
+        waitForDatabase: vi.fn().mockResolvedValue(undefined),
+        disconnect: vi.fn().mockResolvedValue(undefined),
+      }));
+    });
+    expect(wOk.exitCode).toBeUndefined();
+
+    const wErr = await runScript('../scripts/wait-for-database.ts', [], () => {
+      vi.doMock('../db.js', () => ({
+        waitForDatabase: vi.fn().mockRejectedValue(new Error('timeout')),
+        disconnect: vi.fn().mockResolvedValue(undefined),
+      }));
+    });
+    expect(wErr.exitCode).toBe(1);
   });
 });

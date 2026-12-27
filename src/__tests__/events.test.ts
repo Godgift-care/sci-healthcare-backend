@@ -244,43 +244,59 @@ describe('coercions', () => {
     expect(asBoolean(false)).toBe(false);
     expect(asBoolean(1n)).toBe(true);
     expect(asBoolean(0n)).toBe(false);
-    expect(asBoolean('true')).toBe(true);
-    expect(asBoolean('false')).toBe(false);
     expect(asBoolean(1)).toBe(true);
     expect(asBoolean(0)).toBe(false);
-    expect(() => asBoolean('yes')).toThrow();
+    expect(asBoolean('true')).toBe(true);
+    expect(asBoolean('false')).toBe(false);
+    expect(() => asBoolean('maybe')).toThrow();
     expect(() => asBoolean(undefined)).toThrow();
   });
 
-  it('reads amounts and ids from every accepted representation', () => {
-    expect(asAmount(42n)).toBe('42');
-    expect(asAmount('9007199254740993')).toBe('9007199254740993');
-    expect(asAmount(7)).toBe('7');
-    expect(() => asAmount(1.5)).toThrow();
-    expect(asId(9n)).toBe('9');
-    expect(asId(9)).toBe('9');
-    expect(asId('9')).toBe('9');
-    expect(() => asId(undefined)).toThrow();
+  it('normalises amounts, ids, numbers, hex and status names across input types', () => {
+    expect(asAmount('42')).toBe('42');
+    expect(asAmount(42)).toBe('42');
+    expect(() => asAmount(Number.MAX_SAFE_INTEGER + 1)).toThrow();
+    expect(() => asAmount(null)).toThrow();
+
+    expect(asId(7n)).toBe('7');
+    expect(asId(7)).toBe('7');
+    expect(asId('7')).toBe('7');
+    expect(() => asId(null)).toThrow();
+
     expect(asNumber(5n)).toBe(5);
     expect(asNumber(5)).toBe(5);
     expect(() => asNumber('5')).toThrow();
-    expect(asHex(new Uint8Array([1, 2]))).toBe('0102');
-    expect(asHex(Buffer.from('ab', 'hex'))).toBe('ab');
-    expect(asHex('abcd')).toBe('abcd');
-    expect(() => asHex(42)).toThrow();
-  });
 
-  it('passes through a provider status name and decodes a bodyless event', () => {
+    expect(asHex(new Uint8Array([0xab, 0xcd]))).toBe('abcd');
+    expect(asHex(Buffer.from([0x01, 0x02]))).toBe('0102');
+    expect(asHex('deadbeef')).toBe('deadbeef');
+    expect(() => asHex(123)).toThrow();
+
     expect(providerStatusName('Active')).toBe('Active');
-    const decoded = decodeEvent({
-      id: 'evt-2',
-      contractId: 'c',
+
+    const serialised = serialiseEventData({
+      amount: 123n,
+      bytes: new Uint8Array([0x0a, 0x0b]),
+      when: new Date('2026-10-01T00:00:00.000Z'),
+    });
+    expect(JSON.parse(serialised)).toEqual({
+      amount: '123',
+      bytes: '0a0b',
+      when: '2026-10-01T00:00:00.000Z',
+    });
+
+    const noTopics = decodeEvent({
+      id: 'evt-empty',
+      contractId: 'C'.repeat(56),
       ledger: 1,
       ledgerClosedAt: '2026-09-02T12:00:00Z',
-      topic: undefined as unknown as unknown[],
-      value: 'not-a-scval',
+      topic: undefined as unknown as xdr.ScVal[],
+      value: nativeToScVal(1),
     });
-    expect(decoded).toBeNull();
+    expect(noTopics).toBeNull();
+
+    const scalarValue = decodeEvent(raw([sym('admin_changed')], nativeToScVal(123)));
+    expect(scalarValue?.fields).toEqual({});
   });
 });
 

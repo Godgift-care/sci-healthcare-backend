@@ -20,8 +20,11 @@ import {
   webhookDeliveriesTotal,
   webhookDeliveryDuration,
 } from './metrics.js';
-import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
+import { signWebhook } from './webhook-signature.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
+import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
+
+export { signWebhook } from './webhook-signature.js';
 
 export { signWebhook } from './webhook-signature.js';
 
@@ -217,7 +220,7 @@ export function signWebhook(body: string, secret: string): string {
  */
 export function endpointWantsEvent(
   endpoint: Pick<WebhookEndpoint, 'events' | 'provider'>,
-  event: { event: string; provider?: string | null | undefined },
+  event: Pick<WebhookEvent, 'event'> & { provider?: string | null },
 ): boolean {
   if (endpoint.events !== null && !endpoint.events.includes(event.event)) return false;
   if (endpoint.provider !== null && endpoint.provider !== (event.provider ?? null)) return false;
@@ -740,7 +743,7 @@ export class WebhookDispatcher {
     let retryable = true;
     const startedAt = performance.now();
     // Hash the configured endpoint's numeric index, never its URL or credentials.
-    const endpointIndex = this.endpoints.findIndex((endpoint) => endpoint.url === row.url);
+    const endpointIndex = this.endpoints.findIndex((candidate) => candidate.url === row.url);
     const endpoint =
       endpointIndex < 0
         ? 'unknown'
@@ -804,7 +807,6 @@ export class WebhookDispatcher {
         retryable = true;
         this.circuit.recordFailure(row.url);
       }
-      this.circuit.recordFailure(row.url);
     } finally {
       webhookDeliveryDuration.observe(
         { endpoint, outcome },
