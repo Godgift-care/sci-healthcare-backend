@@ -1,22 +1,32 @@
 {
   "tolerance": 0.5,
   "runs": 3,
+  "metric": "p99",
   "routes": {
     "/v1/vouchers?status=Funded&limit=20": {
       "name": "vouchers_list",
-      "p95": 30.0
+      "p95": 30.0,
+      "p99": 60.0
     },
     "/v1/vouchers/:id": {
       "name": "voucher_detail",
-      "p95": 20.0
+      "p95": 20.0,
+      "p99": 40.0
     },
     "/v1/providers": {
       "name": "providers_list",
-      "p95": 25.0
+      "p95": 25.0,
+      "p99": 50.0
     },
     "/v1/stats": {
       "name": "stats_aggregate",
-      "p95": 35.0
+      "p95": 35.0,
+      "p99": 70.0
+    },
+    "/v1/stats/aggregate": {
+      "name": "stats_programme_aggregate",
+      "p95": 40.0,
+      "p99": 80.0
     }
   }
 }

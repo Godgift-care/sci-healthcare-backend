@@ -1,17 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
 import { compareBaseUnits, fromBaseUnits, isBaseUnitAmount } from '../lib/amounts.js';
 import { lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { countParam } from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
+import { applyFields, parseFields } from '../lib/fields.js';
 import {
   serviceKey,
   serviceLabels,
   formatServicePrice,
   scheduledPriceOf,
 } from '../lib/services.js';
+import * as serviceRepository from '../repositories/services.js';
+import * as voucherRepository from '../repositories/vouchers.js';
 
 type CatalogueRow = {
   code: number;
@@ -52,6 +54,7 @@ const catalogueQuery = z
     sort: z.enum(CATALOGUE_SORTS).default('code'),
     order: z.enum(['asc', 'desc']).default('asc'),
     count: countParam,
+    fields: z.string().max(512).optional(),
   })
   .refine(
     (query) =>
@@ -60,6 +63,16 @@ const catalogueQuery = z
       BigInt(query.minPrice) <= BigInt(query.maxPrice),
     { message: 'minPrice must not exceed maxPrice', path: ['minPrice'] },
   );
+
+/** Top-level keys the service catalogue emits: the allow-list for `?fields=`. */
+const SERVICES_FIELDS = [
+  'code',
+  'label',
+  'providerAddress',
+  'price',
+  'upcomingPrice',
+  'upcomingFrom',
+] as const;
 
 type CatalogueEntry = {
   code: number;
@@ -113,9 +126,7 @@ function compareEntries(
 }
 
 async function computeServiceStats() {
-  const vouchers = await prisma.voucher.findMany({
-    select: { serviceCode: true, providerAddress: true, amount: true },
-  });
+  const vouchers = await voucherRepository.listServiceAmounts();
   // Labels live in each clinic's catalog, keyed by (clinic, code).
   const labelOf = await serviceLabels(vouchers);
 
@@ -172,19 +183,9 @@ export function serviceRoutes(app: FastifyInstance): void {
       if (!parsed.success) {
         throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
       }
-      const { q, minPrice, maxPrice, sort, order, count } = parsed.data;
+      const { q, minPrice, maxPrice, sort, order, fields, count } = parsed.data;
 
-      const rows = await prisma.service.findMany({
-        where: { active: true, provider: { status: 'Active' } },
-        select: {
-          code: true,
-          label: true,
-          price: true,
-          upcomingPrice: true,
-          upcomingFrom: true,
-          providerAddress: true,
-        },
-      });
+      const rows = await serviceRepository.listOfferedServices();
 
       // One moment for the whole page, so the band cannot mix a price from
       // before a schedule with one from after it.
@@ -223,9 +224,11 @@ export function serviceRoutes(app: FastifyInstance): void {
         .filter((entry) => matchesSearch(entry, q) && inPriceRange(entry, minPrice, maxPrice))
         .sort((a, b) => compareEntries(a, b, sort, order));
 
-      // #247: the catalogue is one page today, but its size is still only
-      // reported when the caller asks, matching the cursor list routes.
-      return { ...(count ? { total: services.length } : {}), services };
+      const fieldSet = parseFields(fields, SERVICES_FIELDS, 'GET /services');
+      const project = <T extends Record<string, unknown>>(rows: T[]): Partial<T>[] =>
+        fieldSet ? rows.map((r) => applyFields(r, fieldSet)) : rows;
+
+      return { ...(count ? { total: project(services).length } : {}), services: project(services) };
     },
   );
 
@@ -236,10 +239,7 @@ export function serviceRoutes(app: FastifyInstance): void {
       throw new ApiError(400, 'invalid_code', 'code must be a non-negative integer');
     }
 
-    const rows = await prisma.service.findMany({
-      where: { code: serviceCode, active: true, provider: { status: 'Active' } },
-      include: { provider: { select: { address: true, name: true, country: true } } },
-    });
+    const rows = await serviceRepository.listServiceOffers(serviceCode);
     if (rows.length === 0) throw new ApiError(404, 'service_not_found', 'Service not found');
 
     const now = new Date();

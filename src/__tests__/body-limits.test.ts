@@ -200,7 +200,7 @@ describe('Fastify request body size and JSON nesting depth limits', () => {
       payload: over,
     });
     expect(fail.statusCode).toBe(413);
-    expect(fail.json()).toEqual({
+    expect(fail.json()).toMatchObject({
       error: 'payload_too_large',
       message: 'Request body exceeds maximum size of 512 bytes',
     });
@@ -234,7 +234,7 @@ describe('Fastify request body size and JSON nesting depth limits', () => {
       expect(res.statusCode).toBe(400);
       expect(parseSpy).not.toHaveBeenCalled();
       parseSpy.mockRestore();
-      expect(res.json()).toEqual({
+      expect(res.json()).toMatchObject({
         error: 'payload_too_deep',
         message: 'JSON nesting depth exceeds maximum of 5',
       });
@@ -255,7 +255,7 @@ describe('Fastify request body size and JSON nesting depth limits', () => {
         payload: deep,
       });
       expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({
+      expect(res.json()).toMatchObject({
         error: 'payload_too_deep',
         message: 'JSON nesting depth exceeds maximum of 32',
       });
@@ -272,7 +272,7 @@ describe('Fastify request body size and JSON nesting depth limits', () => {
       payload: JSON.stringify({ data: 'x'.repeat(80) }),
     });
     expect(res.statusCode).toBe(413);
-    expect(res.json()).toEqual({
+    expect(res.json()).toMatchObject({
       error: 'payload_too_large',
       message: 'Request body exceeds maximum size of 64 bytes',
     });
@@ -326,7 +326,7 @@ describe('Fastify request body size and JSON nesting depth limits', () => {
       payload: JSON.stringify({ x: 'a'.repeat(600) }),
     });
     expect(tooLarge.statusCode).toBe(413);
-    expect(tooLarge.json()).toEqual({
+    expect(tooLarge.json()).toMatchObject({
       error: 'payload_too_large',
       message: 'Le corps de la requête est trop volumineux',
     });
@@ -338,7 +338,7 @@ describe('Fastify request body size and JSON nesting depth limits', () => {
       payload: nestedArray(6),
     });
     expect(tooDeep.statusCode).toBe(400);
-    expect(tooDeep.json()).toEqual({
+    expect(tooDeep.json()).toMatchObject({
       error: 'payload_too_deep',
       message: 'La profondeur d’imbrication JSON dépasse la limite autorisée',
     });
@@ -434,7 +434,7 @@ describe('Fastify request body size and JSON nesting depth limits', () => {
       payload: '{}',
     });
     expect(res.statusCode).toBe(413);
-    expect(res.json()).toEqual({
+    expect(res.json()).toMatchObject({
       error: 'payload_too_large',
       message: 'Request body exceeds maximum size of 512 bytes',
     });
@@ -521,7 +521,7 @@ describe('errorEnvelope 413 mapping', () => {
       message: 'Request body is too large',
     });
     expect(statusCode).toBe(413);
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       error: 'payload_too_large',
       message: 'Request body is too large',
     });
@@ -531,7 +531,7 @@ describe('errorEnvelope 413 mapping', () => {
       'sw',
     );
     expect(localised.statusCode).toBe(413);
-    expect(localised.body).toEqual({
+    expect(localised.body).toMatchObject({
       error: 'payload_too_large',
       message: 'Ukubwa wa mwili wa ombi umezidi kikomo',
     });

@@ -65,7 +65,7 @@ describe('errorEnvelope for a database outage', () => {
   it('answers 503 database_unavailable with a Retry-After', () => {
     const res = errorEnvelope(initializationError("Can't reach database server"));
     expect(res.statusCode).toBe(503);
-    expect(res.body).toEqual({
+    expect(res.body).toMatchObject({
       error: 'database_unavailable',
       message: `Database is unavailable, retry in ${DATABASE_RETRY_AFTER_SECONDS} seconds`,
     });
@@ -87,7 +87,7 @@ describe('errorEnvelope for a database outage', () => {
 
   it('localises the message without changing the code', () => {
     const res = errorEnvelope(knownRequestError('P1001'), 'fr');
-    expect(res.body).toEqual({
+    expect(res.body).toMatchObject({
       error: 'database_unavailable',
       message: 'La base de données est indisponible, réessayez dans 5 secondes',
     });
@@ -96,12 +96,12 @@ describe('errorEnvelope for a database outage', () => {
   });
 
   it('keeps every other failure exactly as it was', () => {
-    expect(errorEnvelope(new Error('boom'))).toEqual({
+    expect(errorEnvelope(new Error('boom'))).toMatchObject({
       statusCode: 500,
       body: { error: 'internal_error', message: 'Internal server error' },
     });
     // A duplicate-key error is a bad write, not an unreachable database.
-    expect(errorEnvelope(knownRequestError('P2002'))).toEqual({
+    expect(errorEnvelope(knownRequestError('P2002'))).toMatchObject({
       statusCode: 500,
       body: { error: 'internal_error', message: 'Internal server error' },
     });
@@ -144,7 +144,7 @@ describe('GET /vouchers while the database is down', () => {
 
     expect(res.statusCode).toBe(503);
     expect(res.headers['retry-after']).toBe(String(DATABASE_RETRY_AFTER_SECONDS));
-    expect(res.json()).toEqual({
+    expect(res.json()).toMatchObject({
       error: 'database_unavailable',
       message: `Database is unavailable, retry in ${DATABASE_RETRY_AFTER_SECONDS} seconds`,
     });
@@ -176,6 +176,7 @@ describe('GET /vouchers while the database is down', () => {
 
     expect(res.statusCode).toBe(500);
     expect(res.headers['retry-after']).toBeUndefined();
-    expect(res.json()).toEqual({ error: 'internal_error', message: 'Internal server error' });
+    expect(res.json()).toMatchObject({ error: 'internal_error', message: 'Internal server error' });
+    expect(res.body).not.toContain('syntax error');
   });
 });

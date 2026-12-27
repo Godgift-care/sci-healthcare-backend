@@ -1,3 +1,4 @@
+import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 export type CursorPayload = { createdAt: string; id: string };
@@ -103,4 +104,21 @@ export function nextPageLink(url: string, nextCursor: string | null | undefined)
   const parsed = new URL(url, 'http://localhost');
   parsed.searchParams.set('cursor', nextCursor);
   return `<${parsed.pathname}${parsed.search}>; rel="next"`;
+}
+
+/**
+ * Marks a response that was paged by `?offset=` as deprecated (#482).
+ *
+ * Every list route pages by keyset cursor, which costs the same on page 200
+ * as on page 1 and cannot skip or repeat a row when the read model changes
+ * between requests (ADR-0002). Offset paging is still answered so deployed
+ * clients keep working, but a request that asks for it gets
+ * `Deprecation: true` (RFC 9745), the same signal the unversioned aliases
+ * send, so an integrator sees the migration in their own logs. A request
+ * that never names `offset` is not told off for the default.
+ */
+export function deprecateOffset(query: unknown, reply: Pick<FastifyReply, 'header'>): void {
+  if (query !== null && typeof query === 'object' && 'offset' in query) {
+    reply.header('deprecation', 'true');
+  }
 }

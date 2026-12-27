@@ -115,6 +115,25 @@ export function recordIndexerPaused(paused: boolean): void {
   indexerPaused.set(paused ? 1 : 0);
 }
 
+/**
+ * Contract upgrades whose new events the read model has not caught up with
+ * (#483). Read from the database at scrape time, like `indexer_paused`, so an
+ * API replica reports the same number as the indexer that detected them,
+ * and a restart does not reset it to zero while the upgrade is unresolved.
+ */
+export const indexerContractUpgradesPending = new Gauge({
+  name: 'indexer_contract_upgrades_pending',
+  help: 'Detected contract upgrades whose new event types are not yet projected',
+  registers: [registry],
+  async collect() {
+    try {
+      this.set(await prisma.contractUpgrade.count({ where: { status: 'pending' } }));
+    } catch {
+      // Keep the last known value while the database is unreachable.
+    }
+  },
+});
+
 /** Only fixed contract families and decoder-recognised event names become labels. */
 const KNOWN_EVENT_NAMES = new Set([...Object.keys(TOPIC_FIELDS), 'initialized', 'minter_changed']);
 const KNOWN_CONTRACTS = new Set(['registry', 'voucher', 'receipt', 'faucet', 'sponsor']);

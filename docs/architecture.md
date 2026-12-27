@@ -33,7 +33,8 @@ flowchart LR
   HANDLE -->|"idempotent upserts"| DB[("read model<br/>SQLite / Postgres")]
   HANDLE -->|"cursor advances only after<br/>the whole batch is applied"| CURSOR[("IndexerState<br/>lastLedger + lease")]
   CURSOR -.->|"next poll starts at<br/>lastLedger + 1"| RPC
-  DB --> API["routes/*.ts<br/>read-only Fastify"]
+  DB --> REPO["repositories/*.ts<br/>every route query"]
+  REPO --> API["routes/*.ts<br/>read-only Fastify"]
   API --> FE["Frontend (browser)"]
   FE -.->|"state changes are signatures<br/>in the user's wallet, never<br/>through this service"| RPC
 ```
@@ -158,6 +159,11 @@ touching the cursor**; it is the supported way to repair history.
   names in declaration order), a case in `applyEvent`, whatever Prisma
   model the read model needs, and tests in `src/__tests__/events.test.ts`
   and `indexer.test.ts`.
+- **A query a route needs** lives in `src/repositories/`, one module per
+  aggregate. Repositories take plain filters and positions and own the
+  `where`, order and keyset predicates; routes parse, choose columns and
+  serialise. ESLint rejects an import of `src/db.ts` or `@prisma/client`
+  under `src/routes/`.
 - **A new read endpoint** lives in `src/routes/`, registered in
   `src/app.ts`. Amounts stay decimal strings; see the API section of the
   README.

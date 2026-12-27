@@ -1,6 +1,7 @@
 import { rpc } from '@stellar/stellar-sdk';
 
 import { redactRpcUrl } from '../env.js';
+import { traceContextHeaders } from '../tracing.js';
 
 /**
  * Failover across several Soroban RPC endpoints.
@@ -33,8 +34,41 @@ export type RpcPoolOptions = {
   factory?: (url: string) => rpc.Server;
 };
 
+/**
+ * Adds the active W3C trace context to a request before it leaves for the RPC
+ * endpoint. The SDK's HTTP client is axios-backed and runs this interceptor
+ * for every call, so an API request or indexer cycle that continues an
+ * upstream trace sends its own `traceparent`/`tracestate` on the wire even
+ * when ESM auto-instrumentation is not installed (#451).
+ */
+function propagateTraceContext(server: rpc.Server): rpc.Server {
+  server.httpClient.interceptors.request.use((config) => {
+    const outgoing = traceContextHeaders();
+    if (Object.keys(outgoing).length === 0) return config;
+
+    const headers = config.headers as
+      | { set?: (name: string, value: string) => void }
+      | Record<string, string>
+      | [string, string][]
+      | undefined;
+    if (headers !== undefined && typeof (headers as { set?: unknown }).set === 'function') {
+      for (const [name, value] of Object.entries(outgoing)) {
+        (headers as { set: (key: string, val: string) => void }).set(name, value);
+      }
+      return config;
+    }
+    if (Array.isArray(headers)) {
+      config.headers = [...headers, ...Object.entries(outgoing)];
+      return config;
+    }
+    config.headers = { ...(headers as Record<string, string> | undefined), ...outgoing };
+    return config;
+  });
+  return server;
+}
+
 export function createServer(url: string): rpc.Server {
-  return new rpc.Server(url, { allowHttp: url.startsWith('http://') });
+  return propagateTraceContext(new rpc.Server(url, { allowHttp: url.startsWith('http://') }));
 }
 
 export class RpcPool {

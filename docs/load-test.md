@@ -1,12 +1,25 @@
 # Load test: read API
 
 How the read API behaves under concurrent load, with the harness committed so
-the numbers can be reproduced and compared run to run. The harness is
-[`scripts/loadtest.mjs`](../scripts/loadtest.mjs), driven by `npm run loadtest`.
+the numbers can be reproduced and compared run to run. The autocannon harness is
+[`scripts/loadtest.mjs`](../scripts/loadtest.mjs), driven by `npm run loadtest`,
+and the k6 suite is in [`loadtest/k6/`](../loadtest/k6/README.md) (#459).
 
-It is a local, on-demand tool — not part of CI. It seeds a throwaway SQLite
-database (`prisma/loadtest.db`), starts `src/api.ts` against it, and drives
-three scenarios with [autocannon](https://github.com/mcollina/autocannon).
+Both are local, on-demand tools — not part of CI. The autocannon harness seeds a
+throwaway SQLite database (`prisma/loadtest.db`), starts `src/api.ts` against
+it, and drives three scenarios with [autocannon](https://github.com/mcollina/autocannon).
+The k6 suite targets an already-running instance and covers realistic traffic
+patterns, including a flash-announcement spike:
+
+```sh
+npm run loadtest:k6:smoke      # one pass over every endpoint, checks the harness
+npm run loadtest:k6            # mixed browsing: ramping VUs and weighted endpoints
+npm run loadtest:k6:spike      # sudden arrival-rate spike
+BASE_URL=https://api.example.com API_KEY=... k6 run loadtest/k6/mixed.js
+```
+
+See [`loadtest/k6/README.md`](../loadtest/k6/README.md) for install steps,
+environment variables and thresholds.
 
 ```sh
 npm ci
@@ -87,23 +100,23 @@ Same filter (`status=Settled`, 500 matching rows), differing only in `sort`:
 - **`sort=amount` is ~10× slower than its index-ordered twin** (216 vs
   2,151 req/s; p50 45 ms vs 4 ms) at only 500 matching rows, because the
   route loads every matching voucher and sorts in memory on each request
-  (`src/routes/vouchers/query.ts`). The gap grows with match-set size — filed as
+  (now `src/repositories/vouchers.ts`). The gap grows with match-set size — filed as
   [#96](https://github.com/Godgift-care/sci-healthcare-backend/issues/96).
 - No connection errors, timeouts, 5xx, or 3xx anywhere in any scenario. The
   read paths themselves are stable under saturation; the mixed scenario
   sustained 2.6k req/s with all 2xx.
 
-## CI Regression Check (#309)
+## CI Regression Check (#309, #493)
 
 To ensure performance regressions (such as accidental N+1 query patterns) do not
 land in production, pull requests run an automated regression check against
 seeded Postgres in CI via `npm run perf:check`.
 
-The check benchmarks key read routes against the committed baseline in
-`scripts/perf-baseline.json`:
-- Evaluates routes: `/v1/vouchers?status=Funded&limit=20`, `/v1/vouchers/:id`, `/v1/providers`, `/v1/stats`.
-- Executes **three consecutive benchmark runs** per route and takes the **median** p95 latency. This ensures isolated network or virtualization noise does not cause flaky failures.
-- Compares each route's median p95 against its committed baseline plus tolerance (`baseline * (1 + tolerance)`).
+The check benchmarks key read routes against the baseline from the `main`
+branch (`scripts/perf-baseline.json`):
+- Evaluates routes: `/v1/vouchers?status=Funded&limit=20`, `/v1/vouchers/:id`, `/v1/providers`, `/v1/stats`, `/v1/stats/aggregate`.
+- Executes **three consecutive benchmark runs** per route and takes the **median** p99 latency. This ensures isolated network or virtualization noise does not cause flaky failures.
+- Compares each route's median p99 against its baseline plus tolerance (`baseline * (1 + tolerance)`).
 - If a change introduces an N+1 or other query degradation exceeding tolerance, CI fails with a detailed table indicating which routes regressed.
 
 ```sh

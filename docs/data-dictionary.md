@@ -1,6 +1,6 @@
 # Data dictionary
 
-Every table the indexer writes, every column in it, and where the value
+Every table in the database, every column in it, and where the value
 comes from. The schema in `prisma/schema.prisma` is the source of truth;
 this file is the readable translation of it.
 
@@ -122,7 +122,7 @@ writing history; only a price change reaches `ServicePriceChange`.
 | `label` | `String` | No | `service_upserted.label` | Human-readable name, can change without a price change |
 | `price` | `String` | No | `service_upserted.price` | `i128` as a decimal string, base units of the settlement token |
 | `active` | `Boolean` | No | `service_upserted` sets `true`, `service_removed` sets `false` | Soft delete: the row is kept so old vouchers still resolve a label |
-| `available` | `Boolean` | No | `service_availability_changed` (default `true`) | Whether the clinic is currently accepting new vouchers for this service |
+| `available` | `Boolean` | No | Defaults to `true` | Whether the registry says the service can currently be delivered |
 | `upcomingPrice` | `String?` | Yes | `service_price_scheduled.price` | Price scheduled with notice, `i128` decimal string. Null when nothing is pending, and null once the schedule has taken effect — the contract swaps it into `price` on the next read and emits nothing, so `scheduledPriceOf()` in `src/lib/services.ts` decides which is current (#315) |
 | `upcomingFrom` | `DateTime?` | Yes | `service_price_scheduled.effective_at` | When `upcomingPrice` becomes the price. Null exactly when `upcomingPrice` is; a deployment whose registry predates scheduling never writes either |
 | `provider` | `Provider` | No | relation | Owning clinic |
@@ -242,9 +242,11 @@ the current price; a label-only upsert does not write here.
 
 ## `ContractEvent`
 
-Append-only log of every contract event the indexer processes. The
-projection tables hold the latest state; this holds what happened, in
-ledger order, with the transaction that proved it.
+Hot log of every contract event the indexer processes. The projection tables
+hold the latest state; this holds what happened, in ledger order, with the
+transaction that proved it. Once `EVENT_RETENTION_DAYS` is positive, eligible
+rows older than the cutoff are moved transactionally into
+`ContractEventArchive` so this table stays small without losing history.
 
 | Column | Type | Nullable | Written from | Notes |
 | --- | --- | --- | --- | --- |
@@ -257,6 +259,22 @@ ledger order, with the transaction that proved it.
 | `closedAt` | `DateTime` | No | ledger close time | |
 | `voucherId` | `String?` | Yes | `voucher_id` field when present | Null for events that are not about a voucher |
 | `data` | `String` | No | decoded event fields, serialised as JSON | Text rather than a native JSON column: SQLite has no JSON type. Addresses and amounts are strings, never JS numbers |
+
+## `ContractEventArchive`
+
+Cold archive of `ContractEvent` rows older than `EVENT_RETENTION_DAYS` (#457). Identical columns and indexes to `ContractEvent`, so an archived row keeps its exact shape and no history is lost when the hot log is trimmed. Only events of final vouchers (`Settled`, `Refunded`) and events with no voucher are moved, one transactional batch at a time; open-voucher history stays in the hot log. Primary key on `id` makes repeated runs idempotent — an event already in the archive is not inserted twice.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `String` | No | copied from `ContractEvent.id` | Primary key, so replaying or retrying an archive pass never duplicates a row |
+| `contractId` | `String` | No | copied from `ContractEvent.contractId` | |
+| `contract` | `String` | No | copied from `ContractEvent.contract` | `registry`, `voucher`, `receipt` (or `unknown`) |
+| `name` | `String` | No | copied from `ContractEvent.name` | |
+| `ledger` | `Int` | No | copied from `ContractEvent.ledger` | |
+| `txHash` | `String` | No | copied from `ContractEvent.txHash` | |
+| `closedAt` | `DateTime` | No | copied from `ContractEvent.closedAt` | Ledger close time; this is what the retention cutoff is measured against |
+| `voucherId` | `String?` | Yes | copied from `ContractEvent.voucherId` | Null for events that are not about a voucher |
+| `data` | `String` | No | copied from `ContractEvent.data` | Decoded event fields, serialised as JSON |
 
 ## `FailedEvent`
 
@@ -280,6 +298,45 @@ visible.
 `/ready` reports degraded while this table is non-empty;
 `npm run indexer:reconcile` and `npm run indexer:retry-failed` are the
 remediation commands.
+
+## `ContractUpgrade`
+
+A sign that a monitored contract was upgraded in place (#483). Written by the
+indexer in the same transaction as the event that revealed it, and closed by
+the contract-upgrade migration that runs on the first poll of every process
+(`src/stellar/upgrades.ts`). `indexer_contract_upgrades_pending` counts the
+open rows.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `String` | No | id of the event that revealed the upgrade | Primary key; a replayed range cannot record it twice |
+| `contractId` | `String` | No | event contract id | |
+| `contract` | `String` | No | contract role | `registry`, `voucher`, `receipt`, `faucet` or `sponsor` |
+| `kind` | `String` | No | how it was detected | `upgrade_event` (the contract announced it) or `new_event_type` (an event name with no handler arrived) |
+| `eventName` | `String?` | Yes | the unhandled event name | Set for `new_event_type` only; one row per name per contract |
+| `wasmHash` | `String?` | Yes | upgrade event's `new_wasm_hash` / `wasm_hash` field, hex | Set for `upgrade_event` when the event carries it |
+| `ledger` | `Int` | No | event ledger | |
+| `txHash` | `String` | No | event transaction hash | |
+| `status` | `String` | No | database default `pending` | `migrated` once the read model has caught up |
+| `detectedAt` | `DateTime` | No | database default `now()` | Ingest time, not ledger time |
+| `migratedAt` | `DateTime?` | Yes | the migration | |
+| `replayedEvents` | `Int` | No | database default `0` | Held events the migration replayed |
+
+## `UnhandledEvent`
+
+An event from a monitored contract whose name this build had no handler for
+(#483), held so a build that does can replay it instead of the event being
+dropped behind the cursor.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `String` | No | on-chain event id | Primary key |
+| `contractId` | `String` | No | event contract id | |
+| `name` | `String` | No | event name | |
+| `ledger` | `Int` | No | event ledger | Replay runs in ledger order |
+| `raw` | `String` | No | raw RPC event (topics and value as base64 XDR) | Re-decoded by the build that knows the event's topic names |
+| `firstSeen` | `DateTime` | No | database default `now()` | |
+| `replayedAt` | `DateTime?` | Yes | the contract-upgrade migration | Null while the event is still waiting for a handler |
 
 ## `IndexerState`
 
@@ -439,3 +496,19 @@ not data.
 zero, so a gap in this table is not a gap in the API's output. It can aggregate
 these rows by day, ISO week (Monday start, UTC) or calendar month, and
 `fill=false` returns only periods that have at least one row.
+
+## `FeatureFlag`
+
+Operator-controlled rollout switches for new API features. Rows are written
+by an operator, not by the indexer, and are not part of the on-chain read
+model. A missing row means the feature is off. See
+[feature flags](feature-flags.md) for how a route uses one.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `key` | `String` | No | operator | Primary key; the identifier passed to `config.featureFlag` or `request.featureFlags.isEnabled(...)` |
+| `enabled` | `Boolean` | No | operator | Master switch; `false` disables the feature even at 100 percent |
+| `rolloutPercentage` | `Int` | No | operator | Percentage of rollout subjects (0-100) that see the feature; values outside the range are clamped |
+| `description` | `String?` | Yes | operator | Optional note for operators |
+| `createdAt` | `DateTime` | No | database default `now()` | When the row was created |
+| `updatedAt` | `DateTime` | No | Prisma `@updatedAt` | When the flag was last changed |
