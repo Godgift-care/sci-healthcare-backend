@@ -389,6 +389,59 @@
       "uptimeSeconds": 0
     }
   },
+  "GET /v1/health/details": {
+    "request": "/v1/health/details",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "status": "ok",
+      "checkedAt": "<checked at>",
+      "durationMs": 0,
+      "dependencies": {
+        "database": {
+          "status": "ok",
+          "durationMs": 0,
+          "failedEvents": 0,
+          "reconcileMismatches": 0,
+          "reconcile": "ok",
+          "error": null
+        },
+        "rpc": {
+          "status": "ok",
+          "durationMs": 0,
+          "activeEndpoint": "http://localhost:8000/soroban/rpc",
+          "endpointsConfigured": 1,
+          "latestLedger": 170,
+          "error": null
+        },
+        "webhooks": {
+          "status": "ok",
+          "durationMs": 0,
+          "enabled": true,
+          "pending": 0,
+          "stale": 0,
+          "abandoned": 0,
+          "oldestPendingAgeSeconds": null,
+          "maxPendingAgeSeconds": 900,
+          "breakers": [],
+          "error": null
+        },
+        "indexer": {
+          "status": "ok",
+          "durationMs": 0,
+          "state": "ok",
+          "indexedLedger": 150,
+          "latestLedger": 170,
+          "lagLedgers": 20,
+          "maxLagLedgers": 120,
+          "paused": false,
+          "gap": null,
+          "updatedAt": "<indexer updated>",
+          "error": null
+        }
+      }
+    }
+  },
   "GET /v1/indexer": {
     "request": "/v1/indexer",
     "status": 200,
@@ -410,6 +463,7 @@
     "body": {
       "limit": 50,
       "offset": 0,
+      "nextCursor": null,
       "providers": [
         {
           "address": "GBWBYKGC5OCRELVP5WHAKEMBSZMNUY3HOKVSYBQGLFNWWQHNH2SD53FZ",
@@ -774,6 +828,7 @@
     "body": {
       "limit": 50,
       "offset": 0,
+      "nextCursor": null,
       "totalSpend": "45000000",
       "totalSpendDisplay": "4.5000000",
       "receipts": [
@@ -952,6 +1007,7 @@
       "total": 2,
       "limit": 50,
       "offset": 0,
+      "nextCursor": null,
       "sponsors": [
         {
           "address": "GCSMG45VZYIB7UEYBHPRAUIAFB7AVCCUET33EC74Y6CSRFANXC47PP2A",
@@ -1684,6 +1740,7 @@
     "body": {
       "limit": 50,
       "offset": 0,
+      "nextCursor": null,
       "vouchers": [
         {
           "id": "5",
@@ -2166,6 +2223,85 @@
     "body": {
       "paused": false,
       "lastLedger": 150
+    }
+  },
+  "POST /v1/batch": {
+    "request": "/v1/batch",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "results": [
+        {
+          "status": 200,
+          "body": {
+            "id": "1",
+            "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+            "beneficiaryRef": "72676a6f4fff92b09ab1c6368672b05112062f683014d07c9518d4141d094745",
+            "provider": {
+              "address": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+              "name": "Ikeja General Clinic",
+              "country": "NG"
+            },
+            "serviceCode": 101,
+            "serviceLabel": "Outpatient consult",
+            "amount": "30000000",
+            "amountDisplay": "3.0000000",
+            "matchedAmount": "6000000",
+            "matchedAmountDisplay": "0.6000000",
+            "matchedBy": "GDFEKR6EXP5WZERLLVT7FE5ZT7W7VRMG63ZBW2DXIXYNXISXJBSXEMWO",
+            "matchStatus": "Settled",
+            "matchedAt": "2026-10-12T12:00:00.000Z",
+            "status": "Settled",
+            "createdAt": "2026-10-05T12:00:00.000Z",
+            "expiresAt": "2026-11-04T12:00:00.000Z",
+            "claimedAt": "2026-10-06T08:00:00.000Z",
+            "claimedWithProof": false,
+            "attestedAt": "2026-10-07T04:00:00.000Z",
+            "attestedBy": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "disputeDeadline": "2026-10-07T08:00:00.000Z",
+            "disputeWindowSecs": 604800,
+            "presenceCommitment": null,
+            "disputeReason": null,
+            "disputeResolvedAt": null,
+            "disputeResolvedBy": null,
+            "disputeOutcome": null,
+            "settledNet": "29700000",
+            "settledFee": "300000",
+            "updatedAt": "2026-10-15T11:00:00.000Z",
+            "refundableAt": null,
+            "isSettleable": false,
+            "isRefundable": false,
+            "receipt": {
+              "voucherId": "1",
+              "beneficiaryRef": "72676a6f4fff92b09ab1c6368672b05112062f683014d07c9518d4141d094745",
+              "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+              "serviceCode": 101,
+              "amount": "30000000",
+              "settledAt": "2026-10-07T14:00:00.000Z",
+              "deploymentId": 3
+            }
+          }
+        },
+        {
+          "status": 400,
+          "body": {
+            "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+            "title": "Invalid query parameters",
+            "status": 400,
+            "detail": "Invalid sub-request parameters",
+            "error": "invalid_query",
+            "message": "Invalid sub-request parameters",
+            "details": [
+              {
+                "path": [
+                  "requests"
+                ],
+                "message": "`path` does not name an allowed read route"
+              }
+            ]
+          }
+        }
+      ]
     }
   }
 }
