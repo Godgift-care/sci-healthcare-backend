@@ -1,4 +1,5 @@
 import { columnSelect, includesField } from '../../lib/fields.js';
+import type { VoucherSort } from '../../repositories/vouchers.js';
 import { MATCH_FIELDS, VOUCHER_FIELDS } from './schema.js';
 
 /**
@@ -54,9 +55,12 @@ const VOUCHER_DERIVED: Record<string, readonly string[]> = {
  * against the unprojected row, and the amount and timing columns would take
  * the route down with a 500 first.
  */
-export function voucherSelect(fieldSet: readonly string[] | null) {
+export function voucherSelect(fieldSet: readonly string[] | null, sort?: VoucherSort) {
   return {
     ...columnSelect(fieldSet, VOUCHER_FIELDS, VOUCHER_ALWAYS, VOUCHER_DERIVED),
+    // The keyset of `sort=updated` (#234), read even when the response leaves
+    // `updatedAt` out, because the next cursor is built from it.
+    ...(sort === 'updated' ? { updatedAt: true } : {}),
     ...(includesField(fieldSet, 'provider')
       ? { provider: { select: { name: true, country: true } } }
       : {}),

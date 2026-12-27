@@ -16,9 +16,17 @@ export type VoucherFilter = {
   /** Inclusive bounds, in base units. */
   minAmount?: string | undefined;
   maxAmount?: string | undefined;
+  /** The attester that signed the voucher off (#232). */
+  attester?: string | undefined;
+  disputeOutcome?: string | undefined;
+  disputeReason?: number | undefined;
+  /** Inclusive: only rows written at or after this instant (#234). */
+  updatedSince?: Date | undefined;
 };
 
-export type VoucherSort = 'createdAt' | 'expiresAt' | 'amount';
+/** The orderings `GET /vouchers` can page through; `updated` is #234. */
+export const VOUCHER_SORTS = ['createdAt', 'expiresAt', 'amount', 'updated'] as const;
+export type VoucherSort = (typeof VOUCHER_SORTS)[number];
 
 /** The position of one voucher in newest-first order, for keyset paging. */
 export type VoucherPosition = { createdAt: Date; id: string };
@@ -56,6 +64,8 @@ export type VoucherRow = {
   disputeOutcome: string | null;
   settledNet: string | null;
   settledFee: string | null;
+  /** Absent on a page whose fieldset left it out, unless `sort=updated` (#234). */
+  updatedAt?: Date;
   providerAddress: string;
   /** Absent on a page whose fieldset left `provider` out (#321). */
   provider?: { name: string; country: string };
@@ -75,6 +85,7 @@ function amountBound(base: string): string {
 function voucherWhere(filter: VoucherFilter): Prisma.VoucherWhereInput {
   const { funder, provider, beneficiaryRef, serviceCode, status } = filter;
   const { createdFrom, createdTo, minAmount, maxAmount } = filter;
+  const { attester, disputeOutcome, disputeReason, updatedSince } = filter;
   return {
     ...(funder ? { funder } : {}),
     ...(provider ? { providerAddress: provider } : {}),
@@ -97,6 +108,12 @@ function voucherWhere(filter: VoucherFilter): Prisma.VoucherWhereInput {
           },
         }
       : {}),
+    ...(attester ? { attestedBy: attester } : {}),
+    ...(disputeOutcome ? { disputeOutcome } : {}),
+    ...(disputeReason === undefined ? {} : { disputeReason }),
+    // Inclusive, so a mirror that asks again with the newest `updatedAt` it
+    // holds cannot miss a row written later in that same millisecond.
+    ...(updatedSince ? { updatedAt: { gte: updatedSince } } : {}),
   };
 }
 
@@ -204,7 +221,8 @@ export async function listVouchersAfter(
 export async function listVouchers(query: {
   filter: VoucherFilter;
   select: Prisma.VoucherSelect;
-  sort: VoucherSort;
+  /** `updated` has its own keyset: see `listVouchersByUpdate()`. */
+  sort: Exclude<VoucherSort, 'updated'>;
   order: SortDirection;
   take: number;
   skip: number;
@@ -216,6 +234,45 @@ export async function listVouchers(query: {
     orderBy: [voucherOrder(sort, order), ...idOrder(order)],
     take,
     skip,
+  });
+  return rows;
+}
+
+/**
+ * One page of `sort=updated` (#234), by keyset (`after`) or offset (`skip`),
+ * ordered by last write and then the primary key.
+ *
+ * Many rows share one `updatedAt` — a replayed ledger page writes dozens in
+ * the same millisecond — so the timestamp alone would let a page boundary
+ * fall inside a tie and skip or repeat rows. `id` is unique, so the pair is a
+ * total order, and the keyset predicate compares exactly those two columns.
+ * The string id is enough here: this order is about finding every change once,
+ * not about reading voucher 9 before voucher 10.
+ */
+export async function listVouchersByUpdate(query: {
+  filter: VoucherFilter;
+  select: Prisma.VoucherSelect;
+  order: SortDirection;
+  take: number;
+  after?: { updatedAt: Date; id: string } | undefined;
+  skip?: number;
+}): Promise<VoucherRow[]> {
+  const { filter, select, order, take, after, skip } = query;
+  const comparison = order === 'asc' ? 'gt' : 'lt';
+  const keyset: Prisma.VoucherWhereInput = after
+    ? {
+        OR: [
+          { updatedAt: { [comparison]: after.updatedAt } },
+          { updatedAt: after.updatedAt, id: { [comparison]: after.id } },
+        ],
+      }
+    : {};
+  const rows = await prisma.voucher.findMany({
+    where: { ...voucherWhere(filter), ...keyset },
+    select,
+    orderBy: [{ updatedAt: order }, { id: order }],
+    take,
+    ...(skip === undefined ? {} : { skip }),
   });
   return rows;
 }

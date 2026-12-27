@@ -423,7 +423,8 @@
           "metadataError": null,
           "capacity": null,
           "openVouchers": 0,
-          "services": []
+          "services": [],
+          "updatedAt": "2026-10-15T11:00:00.000Z"
         },
         {
           "address": "GDRHSGBLCHN4DNXQMIHWR3XJH4JM4ZNEIZGURNG42KSQVYULDW3PQH3I",
@@ -462,7 +463,8 @@
               "upcomingPrice": null,
               "upcomingFrom": null
             }
-          ]
+          ],
+          "updatedAt": "2026-10-15T11:00:00.000Z"
         },
         {
           "address": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
@@ -500,7 +502,8 @@
               "upcomingPrice": null,
               "upcomingFrom": null
             }
-          ]
+          ],
+          "updatedAt": "2026-10-15T11:00:00.000Z"
         }
       ]
     }
@@ -556,7 +559,8 @@
           "upcomingFrom": null,
           "active": false
         }
-      ]
+      ],
+      "updatedAt": "2026-10-15T11:00:00.000Z"
     }
   },
   "GET /v1/providers/{address}/availability": {
@@ -1715,6 +1719,7 @@
           "disputeOutcome": "Provider",
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": null,
           "isSettleable": false,
           "isRefundable": false
@@ -1753,6 +1758,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": null,
           "isSettleable": false,
           "isRefundable": false
@@ -1791,6 +1797,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": null,
           "isSettleable": true,
           "isRefundable": false
@@ -1829,6 +1836,7 @@
           "disputeOutcome": null,
           "settledNet": "29700000",
           "settledFee": "300000",
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": null,
           "isSettleable": false,
           "isRefundable": false
@@ -1867,6 +1875,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": "2026-10-21T12:00:00.000Z",
           "isSettleable": false,
           "isRefundable": false
@@ -1905,6 +1914,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": "2026-10-14T12:00:00.000Z",
           "isSettleable": false,
           "isRefundable": true
@@ -1956,6 +1966,7 @@
       "disputeOutcome": null,
       "settledNet": "29700000",
       "settledFee": "300000",
+      "updatedAt": "2026-10-15T11:00:00.000Z",
       "refundableAt": null,
       "isSettleable": false,
       "isRefundable": false,
@@ -2053,6 +2064,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": "2026-10-14T12:00:00.000Z",
           "isSettleable": false,
           "isRefundable": true
@@ -2091,6 +2103,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": "2026-10-21T12:00:00.000Z",
           "isSettleable": false,
           "isRefundable": false
@@ -2129,6 +2142,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": null,
           "isSettleable": true,
           "isRefundable": false

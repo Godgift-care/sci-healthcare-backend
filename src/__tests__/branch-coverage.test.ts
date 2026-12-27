@@ -176,6 +176,8 @@ describe('pure service and provider helpers', () => {
         status: 'Active',
         statusReason: null,
         registeredAt: new Date(0),
+        // Required since the `sort=updated` keyset (#234).
+        updatedAt: new Date(0),
         metadata: null,
         metadataUri: null,
         metadataStatus: null,

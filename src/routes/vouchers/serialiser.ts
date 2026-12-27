@@ -56,8 +56,11 @@ export function serialise(v: Row, labels: Map<string, string>, match: VoucherMat
     disputeResolvedAt: v.disputeResolvedAt,
     disputeResolvedBy: v.disputeResolvedBy,
     disputeOutcome: v.disputeOutcome,
-    settledNet: v.settledNet == null ? v.settledNet : decimalString(v.settledNet),
-    settledFee: v.settledFee == null ? v.settledFee : decimalString(v.settledFee),
+    settledNet: v.settledNet,
+    settledFee: v.settledFee,
+    // The last write to this row, so a mirror knows which `updatedSince` to
+    // ask with next (#234).
+    updatedAt: v.updatedAt,
     // Convenience flags so the UI does not re-derive the state machine.
     refundableAt: refundable,
     isSettleable: isSettleable(v),
