@@ -752,11 +752,19 @@ const ADMIN_REQUEST_OPTIONS: RequestOptions = {
   payload: ADMIN_BODY,
 };
 
+/** One read that succeeds and one the batch refuses, each in its own slot. */
+const BATCH_REQUEST_OPTIONS: RequestOptions = {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  payload: JSON.stringify({ requests: [{ path: '/v1/vouchers/1' }, { path: '/v1/metrics' }] }),
+};
+
 /** Endpoint key -> request URL. Path parameters use one fixed fixture row. */
 const REQUESTS: ReadonlyArray<readonly [string, string, RequestOptions?]> = [
   ['GET /v1/health', '/v1/health'],
   ['GET /v1/version', '/v1/version'],
   ['GET /v1/ready', '/v1/ready'],
+  ['GET /v1/health/details', '/v1/health/details'],
   ['GET /v1/indexer', '/v1/indexer'],
   ['GET /v1/stats', '/v1/stats'],
   ['GET /v1/stats/aggregate', '/v1/stats/aggregate'],
@@ -807,11 +815,27 @@ const REQUESTS: ReadonlyArray<readonly [string, string, RequestOptions?]> = [
   ['GET /.well-known/security.txt', '/.well-known/security.txt'],
   ['POST /v1/admin/indexer/pause', '/v1/admin/indexer/pause', ADMIN_REQUEST_OPTIONS],
   ['POST /v1/admin/indexer/resume', '/v1/admin/indexer/resume', ADMIN_REQUEST_OPTIONS],
+  ['POST /v1/batch', '/v1/batch', BATCH_REQUEST_OPTIONS],
 ];
 
 function normaliseBody(key: string, body: unknown): unknown {
   if (key === 'GET /v1/health' && body && typeof body === 'object') {
     return { ...(body as Record<string, unknown>), uptimeSeconds: 0 };
+  }
+  if (key === 'GET /v1/health/details' && body && typeof body === 'object') {
+    // Probe timings and clock readings differ on every run.
+    const details = body as { dependencies: Record<string, Record<string, unknown>> };
+    const dependencies = Object.fromEntries(
+      Object.entries(details.dependencies).map(([name, dependency]) => [
+        name,
+        {
+          ...dependency,
+          durationMs: 0,
+          ...('updatedAt' in dependency ? { updatedAt: '<indexer updated>' } : {}),
+        },
+      ]),
+    );
+    return { ...details, checkedAt: '<checked at>', durationMs: 0, dependencies };
   }
   if (key === 'GET /v1/version' && body && typeof body === 'object') {
     return { ...(body as Record<string, unknown>), startedAt: '<process start>' };

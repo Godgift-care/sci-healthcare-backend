@@ -295,6 +295,149 @@
       }
     }
   },
+  "GET /health/details": {
+    "ok": {
+      "description": "Every dependency — database, Soroban RPC, webhook queue and indexer lag — is healthy, with individual probe status and timing in milliseconds. Endpoints and error codes are sanitised so no credentials or secrets ever appear.",
+      "example": {
+        "status": "ok",
+        "checkedAt": "2026-11-18T16:34:28.834Z",
+        "durationMs": 4.12,
+        "dependencies": {
+          "database": {
+            "status": "ok",
+            "durationMs": 1.05,
+            "failedEvents": 0,
+            "reconcileMismatches": 0,
+            "reconcile": "ok",
+            "error": null
+          },
+          "rpc": {
+            "status": "ok",
+            "durationMs": 3.84,
+            "activeEndpoint": "http://localhost:8000/soroban/rpc",
+            "endpointsConfigured": 1,
+            "latestLedger": 5000000,
+            "error": null
+          },
+          "webhooks": {
+            "status": "ok",
+            "durationMs": 1.18,
+            "enabled": true,
+            "pending": 0,
+            "stale": 0,
+            "abandoned": 0,
+            "oldestPendingAgeSeconds": null,
+            "maxPendingAgeSeconds": 900,
+            "breakers": [],
+            "error": null
+          },
+          "indexer": {
+            "status": "ok",
+            "durationMs": 0.42,
+            "state": "ok",
+            "indexedLedger": 5000000,
+            "latestLedger": 5000000,
+            "lagLedgers": 0,
+            "maxLagLedgers": 120,
+            "paused": false,
+            "gap": null,
+            "updatedAt": "2026-11-18T16:34:25.000Z",
+            "error": null
+          }
+        }
+      }
+    },
+    "errors": {
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 120
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 0
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          }
+        }
+      },
+      "503": {
+        "description": "One or more dependencies are degraded or unreachable. Each entry under `dependencies` reports its own status, probe timing and fixed machine-readable error code, never raw connection strings or secrets.",
+        "example": {
+          "status": "degraded",
+          "checkedAt": "2026-11-18T16:34:28.834Z",
+          "durationMs": 12.5,
+          "dependencies": {
+            "database": {
+              "status": "ok",
+              "durationMs": 1.12,
+              "failedEvents": 0,
+              "reconcileMismatches": 0,
+              "reconcile": "ok",
+              "error": null
+            },
+            "rpc": {
+              "status": "error",
+              "durationMs": 12.31,
+              "activeEndpoint": "http://localhost:8000/soroban/rpc",
+              "endpointsConfigured": 1,
+              "latestLedger": null,
+              "error": "rpc_unavailable"
+            },
+            "webhooks": {
+              "status": "ok",
+              "durationMs": 0.98,
+              "enabled": true,
+              "pending": 0,
+              "stale": 0,
+              "abandoned": 0,
+              "oldestPendingAgeSeconds": null,
+              "maxPendingAgeSeconds": 900,
+              "breakers": [],
+              "error": null
+            },
+            "indexer": {
+              "status": "degraded",
+              "durationMs": 0.45,
+              "state": "unavailable",
+              "indexedLedger": 5000000,
+              "latestLedger": null,
+              "lagLedgers": null,
+              "maxLagLedgers": 120,
+              "paused": false,
+              "gap": null,
+              "updatedAt": "2026-11-18T16:34:25.000Z",
+              "error": "rpc_unavailable"
+            }
+          }
+        }
+      }
+    }
+  },
   "GET /indexer": {
     "ok": {
       "description": "The indexer cursor, latest ledger, calculated lag and persisted pause or retention-gap state.",
@@ -843,7 +986,7 @@
   },
   "GET /providers": {
     "ok": {
-      "description": "A page of clinics with their active services. Filter by `status` (`Pending`, `Active`, `Suspended` or `Retired`), `country`, `q` `serviceCode` (only clinics with that service active) or `updatedSince` (ISO 8601, inclusive); sort by `name`, `registered` (default, newest first), `country` or `updated` (last write, oldest first by default, for incremental sync), with `order=asc|desc`. `nextCursor` encodes the ordering and answers `400 invalid_cursor` if used with another one; `total` is only present without a cursor, because a keyset page does not count. `statusReason` is the last registry reason code, or null for events from older deployments. `capacity` is the clinic voucher cap the indexer read from the registry, `null` until the clinic has ever set one (`0` means unlimited), and `openVouchers` counts its `Funded` and `Claimed` vouchers. `updatedAt` is when the indexer last wrote the clinic, the watermark for the next `updatedSince`.",
+      "description": "A page of clinics with their active services. Filter by `status` (`Pending`, `Active`, `Suspended` or `Retired`), `country`, `q`, `addresses` (a comma-separated list of up to 50 valid Stellar account addresses), `serviceCode` (only clinics with that service active) or `updatedSince` (ISO 8601, inclusive); unknown addresses in `addresses` are ignored. Sort by `name`, `registered` (default, newest first), `country` or `updated` (last write, oldest first by default, for incremental sync), with `order=asc|desc`. `nextCursor` encodes the ordering and answers `400 invalid_cursor` if used with another one; `total` is only present without a cursor, because a keyset page does not count. `statusReason` is the last registry reason code, or null for events from older deployments. `capacity` is the clinic voucher cap the indexer read from the registry, `null` until the clinic has ever set one (`0` means unlimited), and `openVouchers` counts its `Funded` and `Claimed` vouchers. `updatedAt` is when the indexer last wrote the clinic, the watermark for the next `updatedSince`.",
       "example": {
         "total": 13,
         "limit": 1,
@@ -2760,6 +2903,7 @@
         "total": 1,
         "limit": 2,
         "offset": 0,
+        "nextCursor": null,
         "totalSpend": "24375000",
         "totalSpendDisplay": "2.4375000",
         "receipts": [
@@ -3798,6 +3942,7 @@
         "total": 1,
         "limit": 50,
         "offset": 0,
+        "nextCursor": null,
         "sponsors": [
           {
             "address": "GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
@@ -4332,6 +4477,91 @@
               "type": "integer"
             },
             "example": 5
+          }
+        }
+      }
+    }
+  },
+  "POST /batch": {
+    "ok": {
+      "description": "Runs up to 20 independent GET read requests server-side and returns their responses in request order. The batch route itself answers 200 whenever the batch envelope is valid; each entry carries the sub-request’s own HTTP status and body, including 400 for an invalid or disallowed sub-request, 404 for a missing resource and 429 when that sub-request’s own rate limit is spent. Each sub-request is validated and rate-limited independently against its own route, exactly as a direct GET would be.",
+      "example": {
+        "results": [
+          {
+            "status": 200,
+            "body": {
+              "id": "1",
+              "status": "Funded",
+              "amount": "30000000"
+            }
+          },
+          {
+            "status": 404,
+            "body": {
+              "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#voucher_not_found",
+              "title": "Voucher not found",
+              "status": 404,
+              "detail": "Voucher not found",
+              "instance": "/v1/vouchers/999999",
+              "error": "voucher_not_found",
+              "message": "Voucher not found"
+            }
+          }
+        ]
+      }
+    },
+    "errors": {
+      "400": {
+        "description": "`error: invalid_query` when the body is not `{ \"requests\": [...] }`, the array is empty or has more than 20 entries. A bad entry inside a valid batch does not reject the batch: it appears as its own `400` result with this same code.",
+        "example": {
+          "error": "invalid_query",
+          "message": "Invalid request body",
+          "details": [
+            {
+              "code": "too_big",
+              "maximum": 20,
+              "inclusive": true,
+              "origin": "array",
+              "path": ["requests"],
+              "message": "Too big: expected array to have <=20 items"
+            }
+          ]
+        }
+      },
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 120
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 0
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
           }
         }
       }

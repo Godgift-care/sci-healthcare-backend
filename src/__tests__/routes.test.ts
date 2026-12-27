@@ -1620,6 +1620,26 @@ describe('GET /providers', () => {
     expect(body.providers.map((p: { name: string }) => p.name)).toEqual(['Ikeja General Clinic']);
   });
 
+  it('looks up several clinic addresses and ignores unknown addresses', async () => {
+    const { status, body } = await get(`/providers?addresses=${CLINIC},${FUNDER},${SECOND_CLINIC}`);
+    expect(status).toBe(200);
+    expect(body.providers.map((p: { address: string }) => p.address).sort()).toEqual(
+      [CLINIC, SECOND_CLINIC].sort(),
+    );
+  });
+
+  it('rejects invalid or too many provider addresses', async () => {
+    const invalid = await get('/providers?addresses=not-an-address');
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error).toBe('invalid_query');
+
+    const tooMany = await get(
+      `/providers?addresses=${Array.from({ length: 51 }, () => CLINIC).join(',')}`,
+    );
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.body.error).toBe('invalid_query');
+  });
+
   it('filters by status and lists only active services', async () => {
     const { body } = await get('/providers?status=Active&count=true');
     expect(body.total).toBe(2);
@@ -3765,7 +3785,7 @@ describe('cursor pagination', () => {
 
   it('returns null nextCursor on the last page', async () => {
     const { body } = await get(`/vouchers?funder=${FUNDER}&limit=100`);
-    expect(body.nextCursor).toBeUndefined();
+    expect(body.nextCursor).toBeNull();
   });
 
   it('rejects an invalid cursor', async () => {

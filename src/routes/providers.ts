@@ -48,6 +48,28 @@ const listQuery = z.object({
   status: z.enum(['Pending', 'Active', 'Suspended', 'Retired']).optional(),
   country: z.string().length(2).optional(),
   q: z.string().min(1).max(64).optional(),
+  addresses: z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) return undefined;
+      const addresses = value.split(',').map((address) => address.trim());
+      if (addresses.length > 50) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'addresses must contain at most 50 entries',
+        });
+        return z.NEVER;
+      }
+      if (addresses.some((address) => !accountAddress.safeParse(address).success)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'addresses must contain valid Stellar account addresses',
+        });
+        return z.NEVER;
+      }
+      return addresses;
+    }),
   // A clinic is listed only when it has this service active: a code the
   // clinic paused or removed is not an offering (#238).
   serviceCode: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
@@ -379,6 +401,7 @@ export function providerRoutes(app: FastifyInstance): void {
         summary: 'List clinics, optionally filtered by service and sortable',
         description:
           'Filters: `status`, `country`, `q` (name contains, case-insensitive), ' +
+          '`addresses` (comma-separated Stellar account addresses, at most 50), ' +
           '`serviceCode` (clinics with that service active) and `updatedSince` ' +
           '(ISO 8601, inclusive: clinics written at or after it). Sorts by `sort=name`, ' +
           '`registered` (default), `country` or `updated` (last write, for ' +
@@ -398,6 +421,7 @@ export function providerRoutes(app: FastifyInstance): void {
         status,
         country,
         q,
+        addresses,
         serviceCode,
         updatedSince,
         sort,
@@ -414,6 +438,7 @@ export function providerRoutes(app: FastifyInstance): void {
         status,
         country,
         q,
+        addresses,
         serviceCode,
         updatedSince: updatedSince ? new Date(updatedSince) : undefined,
       };
@@ -542,10 +567,10 @@ export function providerRoutes(app: FastifyInstance): void {
       const hasNext = rows.length > limit;
       const page = hasNext ? rows.slice(0, limit) : rows;
       const last = page[page.length - 1];
+      // Always present on the last offset page too: an absent value is null
+      // under the API field-presence policy, never an omitted key.
       const nextCursor =
-        hasNext && last
-          ? encodeSortCursor(sortKeyOf(last, sort), last.address, sort, order)
-          : undefined;
+        hasNext && last ? encodeSortCursor(sortKeyOf(last, sort), last.address, sort, order) : null;
       const link = nextPageLink(req.url, nextCursor);
       if (link) reply.header('link', link);
 

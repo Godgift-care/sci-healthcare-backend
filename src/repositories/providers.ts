@@ -14,6 +14,8 @@ export type ProviderFilter = {
   country?: string | undefined;
   /** Case-insensitive substring of the clinic name. */
   q?: string | undefined;
+  /** Restrict the directory to these clinic addresses. */
+  addresses?: string[] | undefined;
   /** Only clinics with this service active: a paused code is not an offering (#238). */
   serviceCode?: number | undefined;
   /** Inclusive: only clinics written at or after this instant (#234). */
@@ -62,11 +64,12 @@ function nameContains(q: string): Prisma.StringFilter<'Provider'> {
 }
 
 function providerWhere(filter: ProviderFilter): Prisma.ProviderWhereInput {
-  const { status, country, q, serviceCode, updatedSince } = filter;
+  const { status, country, q, addresses, serviceCode, updatedSince } = filter;
   return {
     ...(status ? { status } : {}),
     ...(country ? { country } : {}),
     ...(q ? { name: nameContains(q) } : {}),
+    ...(addresses ? { address: { in: addresses } } : {}),
     ...(serviceCode === undefined
       ? {}
       : { services: { some: { code: serviceCode, active: true } } }),
