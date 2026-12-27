@@ -28,8 +28,9 @@ describe('package.json', () => {
     expect(pkg.scripts?.['db:generate']).toBe('prisma generate');
     expect(pkg.scripts?.['db:push']).toBe('prisma db push');
     expect(pkg.scripts?.['db:migrate']).toBe(
-      'node dist/scripts/wait-for-database.js && prisma migrate deploy',
+      'node dist/scripts/wait-for-database.js && node dist/scripts/migrate.js',
     );
+    expect(pkg.scripts?.['db:migrate:dry-run']).toBe('node dist/scripts/migrate.js --dry-run');
     expect(pkg.scripts?.['db:seed']).toBe('prisma db seed');
   });
 

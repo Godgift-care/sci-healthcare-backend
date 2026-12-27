@@ -5,7 +5,8 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
-import { drainHttpServer } from './lib/http-drain.js';
+import { beginDraining, waitForDrain } from './lib/draining.js';
+import { startDatabaseMaintenanceScheduler } from './lib/db-maintenance.js';
 import { startTracingIfConfigured } from './tracing.js';
 
 /**
@@ -26,39 +27,35 @@ export async function start(opts: ApiOptions = {}): Promise<FastifyInstance> {
   startTracingIfConfigured();
 
   const app = await buildApp();
-  await auditStartupStateSafely(app.log);
+  const maintenance = startDatabaseMaintenanceScheduler({ log: app.log });
 
-  /**
-   * Drains in-flight HTTP requests before the process leaves (#413).
-   *
-   * New connections stop at once and `/ready` turns 503, then the requests
-   * already accepted get up to `SHUTDOWN_TIMEOUT_MS` to finish. The hard
-   * timer is the backstop for the whole sequence, so a wedged socket cannot
-   * hold a deploy open indefinitely.
-   */
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    beginDraining();
+    maintenance.stop();
     app.log.info(
-      { signal, graceMs: env.SHUTDOWN_TIMEOUT_MS },
-      'shutting down api: draining in-flight requests',
+      { signal, drainMs: env.SHUTDOWN_DRAIN_MS },
+      'draining connections before closing api',
     );
-
-    const hardExit = setTimeout(() => {
-      app.log.error({ signal }, 'shutdown did not complete in time; exiting forcefully');
-      process.exit(1);
-    }, env.SHUTDOWN_TIMEOUT_MS + 5_000);
+    const hardExit = setTimeout(
+      () => {
+        app.log.error({ signal }, 'api shutdown did not complete in time; exiting forcefully');
+        process.exit(1);
+      },
+      env.SHUTDOWN_TIMEOUT_MS + env.SHUTDOWN_DRAIN_MS + 5_000,
+    );
     hardExit.unref();
-
     try {
-      const outcome = await drainHttpServer(app, {
-        graceMs: env.SHUTDOWN_TIMEOUT_MS,
-        log: app.log,
-      });
-      app.log.info(outcome, 'http drain finished');
+      await waitForDrain(env.SHUTDOWN_DRAIN_MS);
+      await app.close();
       await disconnect();
       clearTimeout(hardExit);
+      app.log.info({ signal }, 'api shutdown complete');
       process.exit(0);
     } catch (err) {
-      app.log.error({ err, signal }, 'shutdown failed; exiting');
+      app.log.error({ err, signal }, 'api shutdown failed; exiting');
       process.exit(1);
     }
   };

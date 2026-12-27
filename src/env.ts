@@ -54,6 +54,13 @@ const envShape = z.object({
   PORT: z.coerce.number().int().positive().default(8080),
   HOST: z.string().default('0.0.0.0'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  /**
+   * Comma-separated field names whose values never reach a structured log
+   * (#448). Query parameters of the same names are masked in request URLs.
+   */
+  LOG_REDACT_FIELDS: z
+    .string()
+    .default('beneficiaryRef,beneficiaryAddress,patientName,patientEmail,patientPhone'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   /**
    * Public frontend base URL for the voucher page, where a voucher is claimed.
@@ -68,11 +75,11 @@ const envShape = z.object({
   MAINTENANCE_MODE: z.enum(['true', 'false']).default('false'),
   READY_MAX_LAG_LEDGERS: z.coerce.number().int().nonnegative().default(120),
   /**
-   * Indexer lag in ledgers above which the API enters read-only degraded
-   * mode (#389): reads carry staleness headers/banner data and expensive
-   * aggregate routes are shed with 503. 0 disables the mode.
+   * How long a graceful shutdown keeps answering after `/ready` starts
+   * returning 503 (#449), so load balancers stop sending new traffic before
+   * the listener closes and in-flight requests finish.
    */
-  DEGRADED_LAG_LEDGERS: z.coerce.number().int().nonnegative().default(300),
+  SHUTDOWN_DRAIN_MS: z.coerce.number().int().nonnegative().default(5000),
   /**
    * How long a webhook delivery may stay pending before `/ready` reports the
    * backlog. Every retry finishes inside the backoff ceiling (six attempts
@@ -108,10 +115,18 @@ const envShape = z.object({
   DATABASE_STATEMENT_TIMEOUT_EXPORT_MS: z.coerce.number().int().positive().default(60_000),
   DATABASE_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   DATABASE_SLOW_QUERY_MS: z.coerce.number().int().nonnegative().default(500),
-  // Archive ContractEvent rows older than this many days, for settled/refunded
-  // vouchers only (#275, #457). 0 or unset keeps the full hot log forever;
-  // the upper bound keeps a misconfigured window from emptying the log at once.
-  EVENT_RETENTION_DAYS: z.coerce.number().int().min(0).max(MAX_EVENT_RETENTION_DAYS).default(0),
+  /**
+   * Background VACUUM ANALYZE / REINDEX schedule (#450). Off by default;
+   * windows are UTC `HH:MM-HH:MM` ranges, and an overnight range is allowed.
+   */
+  DB_MAINTENANCE_ENABLED: z.enum(['true', 'false']).default('false'),
+  DB_MAINTENANCE_WINDOWS: z.string().default('02:00-04:00'),
+  DB_MAINTENANCE_VACUUM_INTERVAL_MS: z.coerce.number().int().positive().default(86_400_000),
+  DB_MAINTENANCE_REINDEX_INTERVAL_MS: z.coerce.number().int().positive().default(604_800_000),
+  DB_MAINTENANCE_REINDEX_TABLES: z.string().default(''),
+  // Prune ContractEvent rows older than this many days, for settled/refunded
+  // vouchers only (#275). 0 or unset keeps the full log forever.
+  EVENT_RETENTION_DAYS: z.coerce.number().int().nonnegative().default(0),
 
   STELLAR_NETWORK: z.enum(['testnet', 'public', 'futurenet']).default('testnet'),
   // One of these two is required. `SOROBAN_RPC_URLS` is the comma-separated

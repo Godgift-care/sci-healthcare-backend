@@ -12,12 +12,13 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `PORT` | No | `8080` | `8080` | HTTP port the API listens on |
 | `HOST` | No | `0.0.0.0` | `0.0.0.0` | Address the API binds to |
 | `LOG_LEVEL` | No | `info` | `info` | pino log level: `fatal`, `error`, `warn`, `info`, `debug` or `trace` |
+| `LOG_REDACT_FIELDS` | No | `beneficiaryRef,beneficiaryAddress,patientName,patientEmail,patientPhone` | `beneficiaryRef,patientName` | Comma-separated field names redacted in structured logs and masked in logged request URLs |
 | `CORS_ORIGIN` | No | `http://localhost:3000` | `https://sci-healthcare.vercel.app` | Comma-separated origins allowed to call the API |
 | `API_KEY_HASHES` | No |  | `sha256:...` | Comma-separated SHA-256 hashes of integrator API keys; each matching key gets the larger keyed rate-limit budget and its own metric label |
 | `RATE_LIMIT_KEYED_MAX` | No | `1200` | `1200` | Per-minute request budget for clients presenting a valid API key; public clients keep the default budget |
 | `MAINTENANCE_MODE` | No | `false` | `true` | When `true`, every data route answers 503 with `Retry-After`; `/health` stays 200 (used during database restore) |
 | `READY_MAX_LAG_LEDGERS` | No | `120` | `120` | Indexer lag in ledgers at which `/ready` reports degraded (503) |
-| `DEGRADED_LAG_LEDGERS` | No | `300` | `300` | Indexer lag in ledgers above which reads carry staleness headers and expensive routes are shed with 503; `0` disables degraded mode |
+| `SHUTDOWN_DRAIN_MS` | No | `5000` | `5000` | Grace period in milliseconds after `/ready` reports draining before the HTTP listener closes |
 | `READY_WEBHOOK_MAX_AGE_MS` | No | `900000` | `900000` | Age at which a pending webhook delivery makes `/ready` report a backlog and answer 503 |
 | `API_KEY_HASHES` | No |  | `clinic-a:<sha256>,clinic-a:<sha256>` | Comma-separated `integrator-name:sha256hex` pairs for optional rate-limit keys; at most two hashes per integrator |
 | `RATE_LIMIT_KEYED_MAX` | No | `1200` | `1200` | Requests per minute allowed to each recognized API key |
@@ -27,7 +28,11 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `DATABASE_POOL_SIZE` | No | — | `5` | Maximum Postgres connection pool size; applied via `connection_limit` parameter on Postgres URLs, ignored on SQLite |
 | `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | Queries at or above this duration in milliseconds are logged as slow, with model and operation but no query values |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | No | — | `10000` | Maximum Postgres query execution time in milliseconds; applied via `statement_timeout` parameter on Postgres URLs, ignored on SQLite |
-| `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | Threshold in milliseconds above which a Prisma query emits a slow-query warning log |
+| `DB_MAINTENANCE_ENABLED` | No | `false` | `true` | Enable the background VACUUM ANALYZE and REINDEX scheduler |
+| `DB_MAINTENANCE_WINDOWS` | No | `02:00-04:00` | `02:00-04:00,14:00-15:00` | Comma-separated UTC `HH:MM-HH:MM` low-traffic windows in which maintenance jobs may run |
+| `DB_MAINTENANCE_VACUUM_INTERVAL_MS` | No | `86400000` | `86400000` | Minimum interval in milliseconds between scheduled VACUUM ANALYZE runs |
+| `DB_MAINTENANCE_REINDEX_INTERVAL_MS` | No | `604800000` | `604800000` | Minimum interval in milliseconds between scheduled REINDEX runs |
+| `DB_MAINTENANCE_REINDEX_TABLES` | No |  | `Voucher,Receipt` | Comma-separated tables to REINDEX; blank reindexes the whole public schema |
 | `IPFS_GATEWAY_URL` | No | `https://ipfs.io/ipfs` | `https://gateway.pinata.cloud/ipfs` | Base URL of the gateway used to resolve `ipfs://<cid>` provider metadata pointers. The CID and path are appended to it; only http(s) gateways are accepted |
 | `PROVIDER_METADATA_TTL_MS` | No | `86400000` | `86400000` | How long a cached provider metadata document is trusted before the refresh pass re-requests it. The request is conditional on the stored ETag, so an unchanged document costs one `304` |
 | `EVENT_RETENTION_DAYS` | No | `0` | `365` | Archive `ContractEvent` rows older than this many days into `ContractEventArchive` and remove them from the hot log, in batches, for vouchers in a final status (`Settled`, `Refunded`) and for events that belong to no voucher. Each batch copies and deletes in one transaction, so no event is lost; repeat runs are idempotent. History of open vouchers is never archived. Integer `0`–`365`; `0` (default) keeps the full hot log forever |

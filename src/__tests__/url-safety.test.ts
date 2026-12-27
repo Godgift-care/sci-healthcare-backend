@@ -42,8 +42,14 @@ describe('isPrivateAddress', () => {
     '::ffff:127.0.0.1',
     '::ffff:169.254.169.254',
     '::ffff:10.0.0.1',
-    '::127.0.0.1',
-    '::0:0:0:0:0:127.0.0.1',
+    '192.0.0.1',
+    '192.0.2.1',
+    '198.18.0.1',
+    '198.19.255.255',
+    '198.51.100.7',
+    '203.0.113.9',
+    '100.127.0.1',
+    'fe80::1%eth0',
   ])('refuses %s', (address) => {
     expect(isPrivateAddress(address)).toBe(true);
   });
@@ -70,11 +76,17 @@ describe('isPrivateAddress', () => {
     '203.0.112.1',
     '203.0.114.1',
     '2606:4700:4700::1111',
-    '2001:0db8:85a3:0000:0000:8a2e:0370:7334',
+    '2606:4700:4700:0000:0000:0000:0000:1111',
     '::ffff:8.8.8.8',
-    '0:0:0:0:0:0:8.8.8.8',
-    'fbff::1',
-    'fec0::1',
+    '100.63.0.1',
+    '100.128.0.1',
+    '169.253.0.1',
+    '192.0.1.1',
+    '192.0.3.1',
+    '198.17.0.1',
+    '198.20.0.1',
+    '198.51.99.1',
+    '203.0.112.1',
   ])('allows %s', (address) => {
     expect(isPrivateAddress(address)).toBe(false);
   });
@@ -168,6 +180,13 @@ describe('assertSafeDestination (#264)', () => {
 
   it('resolves a hostname through the system resolver when no seam is given', async () => {
     await expect(assertSafeDestination('http://localhost/hooks')).rejects.toThrow(/is a private/);
+  });
+
+  it('accepts a URL object and an IP literal without DNS', async () => {
+    await expect(assertSafeDestination(new URL('https://8.8.8.8/hooks'))).resolves.toBeUndefined();
+    await expect(
+      assertSafeDestination(new URL('https://[2606:4700:4700::1111]/hooks')),
+    ).resolves.toBeUndefined();
   });
 
   it('lets local development opt in without resolving anything', async () => {

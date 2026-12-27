@@ -1,13 +1,9 @@
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import pino from 'pino';
-import type { FastifyBaseLogger } from 'fastify';
-import type { Prisma } from '@prisma/client';
-
 import { disconnect, prisma } from '../db.js';
+import { createLogger } from '../lib/logger.js';
 import { reconcileRegistry } from '../stellar/reconcile-registry.js';
-import { env } from '../env.js';
 import {
   readVoucherFromChain,
   readVoucherOptionsFromChain,
@@ -62,12 +58,7 @@ export function parseReconcileArgs(argv: string[]): ReconcileCliArgs {
   };
 }
 
-export type ReconcileDeps = {
-  reconcile?: typeof reconcile;
-  reconcileRegistry?: typeof reconcileRegistry;
-  countMismatches?: (where: Prisma.ReconcileMismatchWhereInput) => Promise<number>;
-  log?: FastifyBaseLogger;
-};
+const log = createLogger();
 
 export type ReconcileRunResult = {
   result: Record<string, unknown>;

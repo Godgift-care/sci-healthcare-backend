@@ -1,11 +1,13 @@
 import { pathToFileURL } from 'node:url';
 
 import type { FastifyBaseLogger } from 'fastify';
-import pino from 'pino';
 
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
-import { auditStartupStateSafely } from './lib/ops-audit.js';
+import { beginDraining, waitForDrain } from './lib/draining.js';
+import { startDatabaseMaintenanceScheduler } from './lib/db-maintenance.js';
+import { createLogger } from './lib/logger.js';
+import { WebhookDispatcher } from './lib/webhooks.js';
 import { Indexer } from './stellar/indexer.js';
 import { startTracingIfConfigured } from './tracing.js';
 
@@ -26,16 +28,23 @@ export async function start(opts: WorkerOptions = {}): Promise<Indexer> {
   // No-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set (#54).
   startTracingIfConfigured();
 
-  const log: FastifyBaseLogger = opts.logger ?? pino({ level: env.LOG_LEVEL });
-  await auditStartupStateSafely(log);
+  const log: FastifyBaseLogger = opts.logger ?? createLogger();
   const indexer = new Indexer(log);
 
+  const webhooks = new WebhookDispatcher(log);
+  webhooks.start();
+  const maintenance = startDatabaseMaintenanceScheduler({ log });
+
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
-    log.info(
-      { signal, timeoutMs: env.SHUTDOWN_TIMEOUT_MS },
-      'shutting down indexer: finishing the current cycle',
-    );
+    if (shuttingDown) return;
+    shuttingDown = true;
+    beginDraining();
+    log.info({ signal }, 'shutting down indexer: draining then finishing the current cycle');
     try {
+      maintenance.stop();
+      await waitForDrain(env.SHUTDOWN_DRAIN_MS);
+      await webhooks.stop();
       await indexer.stop();
       await disconnect();
       log.info({ signal }, 'indexer shutdown complete');

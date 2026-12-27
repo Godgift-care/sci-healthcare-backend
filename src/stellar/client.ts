@@ -1,5 +1,5 @@
 import { Address, Contract, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
-import pino from 'pino';
+import { createLogger } from '../lib/logger.js';
 
 import { env, redactRpcUrl, RPC_URLS } from '../env.js';
 import { FailoverRpcServer, RpcPool } from './rpc-pool.js';
@@ -8,7 +8,7 @@ import { FailoverRpcServer, RpcPool } from './rpc-pool.js';
  * The pool logs endpoint switches, which matter whichever process hit them,
  * so it gets its own logger rather than the request or indexer logger.
  */
-const log = pino({ level: env.LOG_LEVEL, name: 'soroban-rpc' });
+const log = createLogger({ name: 'soroban-rpc' });
 
 export const pool = new RpcPool(RPC_URLS, {
   maxFailures: env.SOROBAN_RPC_MAX_FAILURES,

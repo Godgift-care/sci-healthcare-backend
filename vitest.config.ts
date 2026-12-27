@@ -22,12 +22,15 @@ export default defineConfig({
       // behaviour is covered through the modules they call.
       all: true,
       include: ['src/**/*.ts'],
+      // Entry points and CLI scripts are process wiring, not library code:
+      // their logic lives in src/lib and is tested there, and a few are
+      // exercised as subprocesses by the integration suite.
       exclude: [
         'src/__tests__/**',
+        'src/scripts/**',
         'src/index.ts',
         'src/api.ts',
         'src/worker.ts',
-        'src/scripts/**',
       ],
       reporter: ['text'],
       // Thresholds are today's measured values (issue #65): 88.52/88.48/

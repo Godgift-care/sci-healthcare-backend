@@ -1,9 +1,8 @@
 import { parseArgs } from 'node:util';
 
-import pino from 'pino';
-
 import { disconnect, prisma, waitForDatabase } from '../db.js';
 import { env, INDEXED_CONTRACTS } from '../env.js';
+import { createLogger } from '../lib/logger.js';
 import { server } from '../stellar/client.js';
 import { decodeEvent } from '../stellar/events.js';
 import { Indexer, type EventBatchItem } from '../stellar/indexer.js';
@@ -24,7 +23,7 @@ if (!Number.isInteger(from) || from < 0) {
   process.exit(1);
 }
 
-const log = pino({ level: env.LOG_LEVEL });
+const log = createLogger();
 
 async function main(): Promise<void> {
   await waitForDatabase();

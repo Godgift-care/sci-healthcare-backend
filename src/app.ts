@@ -55,16 +55,11 @@ import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
 import {
-  JSON_API_TYPE,
-  JsonApiIdMissingError,
-  jsonApiCollection,
-  negotiateJsonApi,
-  toJsonApiDocument,
-  toJsonApiErrors,
-} from './lib/json-api.js';
-import { redactBeneficiaryRef } from './lib/log-redaction.js';
-import { openapiDocsTransform } from './lib/openapi.js';
-import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
+  parseRedactFields,
+  redactUrl,
+  redactionPaths,
+  REDACTED_CENSOR,
+} from './lib/log-redaction.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
 import { openapiDocsTransform } from './lib/openapi.js';
 import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
@@ -225,10 +220,12 @@ function degradedHeaders(status: DegradedStatus): Record<string, string> {
  * URL run through `redactBeneficiaryRef`. Error logs carry `{ err }` only —
  * validation messages name the failing parameter but never echo its value.
  */
+const LOG_REDACT_FIELDS = parseRedactFields(env.LOG_REDACT_FIELDS);
+
 function serializeRequestForLog(req: FastifyRequest): Record<string, unknown> {
   return {
     method: req.method,
-    url: redactBeneficiaryRef(req.url),
+    url: redactUrl(req.url, LOG_REDACT_FIELDS),
     version: req.headers['accept-version'],
     host: req.host,
     remoteAddress: req.ip,
@@ -241,12 +238,22 @@ type LoggerOption = NonNullable<FastifyServerOptions['logger']>;
 function withRedactedLogging(logger: FastifyServerOptions['logger']): LoggerOption | false {
   if (!logger) return false;
   // A ready-made logger instance is the caller's; only the plain options
-  // object can be extended with our request serializer.
+  // object can be extended with our request serializer and redaction list.
   if (typeof logger !== 'object' || !('level' in logger)) return logger;
-  const options = logger as { serializers?: Record<string, (value: unknown) => unknown> } & object;
+  const options = logger as {
+    serializers?: Record<string, (value: unknown) => unknown>;
+    redact?: { paths?: string[]; censor?: string } | string[];
+  } & object;
+  const existingPaths = Array.isArray(options.redact)
+    ? options.redact
+    : (options.redact?.paths ?? []);
   return {
     ...options,
     serializers: { ...options.serializers, req: serializeRequestForLog },
+    redact: {
+      paths: [...new Set([...redactionPaths(LOG_REDACT_FIELDS), ...existingPaths])],
+      censor: (!Array.isArray(options.redact) && options.redact?.censor) || REDACTED_CENSOR,
+    },
   };
 }
 

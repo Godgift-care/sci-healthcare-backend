@@ -1,7 +1,8 @@
 import { buildApp } from './app.js';
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
-import { drainHttpServer } from './lib/http-drain.js';
+import { beginDraining, waitForDrain } from './lib/draining.js';
+import { startDatabaseMaintenanceScheduler } from './lib/db-maintenance.js';
 import { WebhookDispatcher } from './lib/webhooks.js';
 import { Indexer } from './stellar/indexer.js';
 import { startTracingIfConfigured } from './tracing.js';
@@ -25,6 +26,12 @@ async function main(): Promise<void> {
   const indexer = new Indexer(app.log);
   await indexer.start();
 
+  // Webhook delivery runs on its own loop so a slow endpoint can never
+  // hold up the cursor.
+  const webhooks = new WebhookDispatcher(app.log);
+  webhooks.start();
+  const maintenance = startDatabaseMaintenanceScheduler({ log: app.log });
+
   let shuttingDown = false;
 
   /**
@@ -43,28 +50,30 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
 
+    beginDraining();
     app.log.info(
-      { signal, timeoutMs: env.SHUTDOWN_TIMEOUT_MS },
-      'shutting down: finishing the current indexer cycle, then closing the server',
+      { signal, timeoutMs: env.SHUTDOWN_TIMEOUT_MS, drainMs: env.SHUTDOWN_DRAIN_MS },
+      'shutting down: marking not ready, draining connections, then finishing the current indexer cycle',
     );
 
-    const hardExit = setTimeout(() => {
-      app.log.error(
-        { signal, timeoutMs: env.SHUTDOWN_TIMEOUT_MS + 5_000 },
-        'shutdown did not complete in time; exiting forcefully',
-      );
-      process.exit(1);
-    }, env.SHUTDOWN_TIMEOUT_MS + 5_000);
+    const hardExit = setTimeout(
+      () => {
+        app.log.error(
+          { signal, timeoutMs: env.SHUTDOWN_TIMEOUT_MS + env.SHUTDOWN_DRAIN_MS + 5_000 },
+          'shutdown did not complete in time; exiting forcefully',
+        );
+        process.exit(1);
+      },
+      env.SHUTDOWN_TIMEOUT_MS + env.SHUTDOWN_DRAIN_MS + 5_000,
+    );
     hardExit.unref();
 
     try {
-      // Started first, so new traffic is refused immediately and the requests
-      // already accepted can finish while the indexer commits its cycle. The
-      // two waits overlap instead of adding up.
-      const draining = drainHttpServer(app, {
-        graceMs: env.SHUTDOWN_TIMEOUT_MS,
-        log: app.log,
-      });
+      maintenance.stop();
+      // `/ready` is already 503. Keep the listener open for the configured
+      // window so the load balancer stops routing here and in-flight requests
+      // finish before `close()` waits on the remaining connections.
+      await waitForDrain(env.SHUTDOWN_DRAIN_MS);
       await webhooks.stop();
       await indexer.stop();
       app.log.info(await draining, 'http drain finished');

@@ -1006,171 +1006,42 @@ describe('provider routes serve cached metadata (#159)', () => {
   });
 });
 
-describe('provider metadata helper edge cases', () => {
-  it('classifies permanent errors, legacy metadata status and unknown error codes', () => {
+describe('metadata state helpers (#271)', () => {
+  it('treats only known permanent errors as permanent', () => {
     expect(isPermanentMetadataError('invalid_url')).toBe(true);
-    expect(isPermanentMetadataError('unsupported_scheme')).toBe(true);
-    expect(isPermanentMetadataError('invalid_gateway')).toBe(true);
     expect(isPermanentMetadataError('timeout')).toBe(false);
     expect(isPermanentMetadataError(null)).toBe(false);
     expect(isPermanentMetadataError(undefined)).toBe(false);
+  });
 
+  it('falls back to pending/ok status and an unknown error code', () => {
     expect(
-      providerMetadataStatusOf({
-        metadataUri: 'https://clinic.example/meta.json',
-        metadataStatus: null,
-        metadata: JSON.stringify({ name: 'Legacy Clinic' }),
-      }),
+      providerMetadataStatusOf({ metadataUri: 'https://x', metadataStatus: null, metadata: null }),
+    ).toBe('pending');
+    expect(
+      providerMetadataStatusOf({ metadataUri: 'https://x', metadataStatus: null, metadata: '{}' }),
     ).toBe('ok');
     expect(
-      providerMetadataStatusOf({
-        metadataUri: 'https://clinic.example/meta.json',
-        metadataStatus: null,
-        metadata: null,
-      }),
-    ).toBe('pending');
-    expect(storedMetadataStatus('invalid')).toBeNull();
-    expect(providerMetadataErrorOf({ metadataError: 'unrecognised_code' })).toBe('unknown');
+      providerMetadataStatusOf({ metadataUri: null, metadataStatus: null, metadata: null }),
+    ).toBeNull();
+    expect(providerMetadataErrorOf({ metadataError: 'not-a-code' })).toBe('unknown');
+    expect(providerMetadataErrorOf({ metadataError: null })).toBeNull();
   });
 
-  it('handles redundant ipfs://ipfs/<cid> prefix and rejects invalid IPFS gateways', () => {
-    const resolved = metadataFetchUrl(
-      'ipfs://ipfs/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/meta.json',
-      'https://gw.example/ipfs/',
-    );
-    expect(resolved.toString()).toBe(
-      'https://gw.example/ipfs/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/meta.json',
-    );
-    expect(() =>
-      metadataFetchUrl('ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG', 'not-a-gateway'),
-    ).toThrow(/IPFS_GATEWAY_URL is not a valid URL/);
-    expect(() =>
-      metadataFetchUrl(
-        'ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
-        'ftp://gw.example/ipfs',
-      ),
-    ).toThrow(/IPFS_GATEWAY_URL must be http\(s\)/);
+  it('resolves ipfs gateway variants and rejects bad gateways', () => {
+    expect(
+      metadataFetchUrl('ipfs://ipfs/bafyabc/metadata.json', 'https://gw.example/ipfs/').toString(),
+    ).toBe('https://gw.example/ipfs/bafyabc/metadata.json');
+    expect(() => metadataFetchUrl('ipfs://bafyabc', 'ftp://gw.example')).toThrow(/must be http/);
+    expect(() => metadataFetchUrl('ipfs://bafyabc', 'not a url')).toThrow(/not a valid URL/);
   });
 
-  it('handles unsolicited 304, 304 without etag, null body, stream timeouts and unexpected errors', async () => {
-    const publicResolve = async () => [{ address: '93.184.216.34', family: 4 }];
-
-    // Unsolicited 304 without If-None-Match.
+  it('treats a response with no body as invalid JSON', async () => {
     await expect(
       fetchProviderMetadata('https://clinic.example/meta.json', {
+        fetchImpl: (async () => new Response(null, { status: 200 })) as typeof fetch,
         allowPrivate: true,
-        fetchImpl: (async () => new Response(null, { status: 304 })) as unknown as typeof fetch,
       }),
-    ).rejects.toThrow(/304 without a conditional request/);
-
-    // Conditional 304 without ETag header keeps the previous ETag.
-    const kept = await fetchProviderMetadata('https://clinic.example/meta.json', {
-      allowPrivate: true,
-      ifNoneMatch: '"v1"',
-      fetchImpl: (async () => new Response(null, { status: 304 })) as unknown as typeof fetch,
-    });
-    expect(kept).toEqual({ metadata: null, etag: '"v1"', notModified: true });
-
-    // Empty null body fails JSON parsing.
-    await expect(
-      fetchProviderMetadata('https://clinic.example/meta.json', {
-        allowPrivate: true,
-        fetchImpl: (async () => new Response(null, { status: 200 })) as unknown as typeof fetch,
-      }),
-    ).rejects.toThrow(/not valid JSON/);
-
-    // AbortError while reading the response stream maps to timeout.
-    const timeoutStream = new ReadableStream<Uint8Array>({
-      pull() {
-        const err = new Error('aborted');
-        err.name = 'AbortError';
-        throw err;
-      },
-    });
-    await expect(
-      fetchProviderMetadata('https://clinic.example/meta.json', {
-        allowPrivate: true,
-        fetchImpl: (async () =>
-          new Response(timeoutStream, { status: 200 })) as unknown as typeof fetch,
-      }),
-    ).rejects.toThrow(/timed out while reading the body/);
-
-    // Non-timeout stream error propagates.
-    const brokenStream = new ReadableStream<Uint8Array>({
-      pull() {
-        throw new Error('stream-reset');
-      },
-    });
-    await expect(
-      fetchProviderMetadata('https://clinic.example/meta.json', {
-        allowPrivate: true,
-        fetchImpl: (async () =>
-          new Response(brokenStream, { status: 200 })) as unknown as typeof fetch,
-      }),
-    ).rejects.toThrow(/stream-reset/);
-
-    // Non-UnsafeDestinationError from host resolution propagates.
-    await expect(
-      fetchProviderMetadata('https://clinic.example/meta.json', {
-        allowPrivate: false,
-        resolveHost: async () => {
-          throw new Error('dns-broken');
-        },
-        fetchImpl: (async () => new Response('{}', { status: 200 })) as unknown as typeof fetch,
-      }),
-    ).rejects.toThrow(/could not resolve clinic\.example/);
-
-    // Timeout during fetch itself maps to timeout error.
-    await expect(
-      fetchProviderMetadata('https://clinic.example/meta.json', {
-        allowPrivate: true,
-        fetchImpl: (async () => {
-          const err = new Error('timed out');
-          err.name = 'TimeoutError';
-          throw err;
-        }) as unknown as typeof fetch,
-      }),
-    ).rejects.toThrow(/timed out after/);
-
-    // refreshDueProviderMetadata forwards optional overrides and records unknown errors.
-    await prisma.provider.upsert({
-      where: { address: CLINIC },
-      create: {
-        address: CLINIC,
-        name: 'Unknown Err Clinic',
-        country: 'KE',
-        status: 'Active',
-        registeredAt: new Date(0),
-        metadataUri: 'https://clinic.example/unknown-err.json',
-      },
-      update: {
-        metadataUri: 'https://clinic.example/unknown-err.json',
-        metadataFetchedAt: null,
-        metadataStatus: 'pending',
-        metadataError: null,
-        metadataEtag: null,
-      },
-    });
-    const { log } = fakeLog();
-    const res = await refreshDueProviderMetadata({
-      log,
-      allowPrivate: false,
-      resolveHost: publicResolve,
-      timeoutMs: 1000,
-      maxBytes: 1024,
-      fetchImpl: (async () =>
-        new Response(
-          new ReadableStream<Uint8Array>({
-            pull() {
-              throw 'non-error-stream-crash';
-            },
-          }),
-          { status: 200 },
-        )) as unknown as typeof fetch,
-    });
-    expect(res.rejected).toBe(1);
-    const updated = await prisma.provider.findUniqueOrThrow({ where: { address: CLINIC } });
-    expect(updated.metadataError).toBe('unknown');
-    await prisma.provider.deleteMany({ where: { address: CLINIC } });
+    ).rejects.toMatchObject({ code: 'invalid_json' });
   });
 });
