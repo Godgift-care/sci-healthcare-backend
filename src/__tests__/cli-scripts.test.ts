@@ -28,10 +28,10 @@ const backfillDailyStats = vi.fn();
 vi.mock('../lib/daily-stats.js', () => ({ backfillDailyStats }));
 
 const purgeExpiredOperationalData = vi.fn();
-const pruneContractEvents = vi.fn();
+const archiveContractEvents = vi.fn();
 vi.mock('../lib/retention.js', () => ({
   purgeExpiredOperationalData,
-  pruneContractEvents,
+  archiveContractEvents,
 }));
 
 const listFailed = vi.fn();
@@ -237,7 +237,7 @@ describe('CLI operator scripts and index entrypoint', () => {
 
   it('runs cleanup-retention in success and error cases', async () => {
     purgeExpiredOperationalData.mockResolvedValueOnce({ failedEvents: 1, webhookDeliveries: 2 });
-    pruneContractEvents.mockResolvedValueOnce(3);
+    archiveContractEvents.mockResolvedValueOnce(3);
     await import('../scripts/cleanup-retention.js');
     await flush();
     expect(logSpy).toHaveBeenCalledWith(
@@ -510,20 +510,17 @@ describe('CLI operator scripts and index entrypoint', () => {
       buildApp.mockResolvedValueOnce({ log, listen: appListen, close: appClose });
       indexerStart.mockResolvedValueOnce(undefined);
       indexerStop.mockResolvedValueOnce(undefined);
-      webhookStop.mockResolvedValueOnce(undefined);
       appListen.mockResolvedValueOnce(undefined);
       appClose.mockResolvedValueOnce(undefined);
 
       await import('../index.js');
       await flush();
       expect(startTracingIfConfigured).toHaveBeenCalledTimes(1);
-      expect(webhookStart).toHaveBeenCalledTimes(1);
       expect(appListen).toHaveBeenCalledTimes(1);
 
       sigtermHandlers[0]?.();
       sigtermHandlers[0]?.();
       await flush();
-      expect(webhookStop).toHaveBeenCalledTimes(1);
       expect(indexerStop).toHaveBeenCalledTimes(1);
       expect(appClose).toHaveBeenCalledTimes(1);
       expect(exitSpy).toHaveBeenCalledWith(0);
@@ -532,7 +529,7 @@ describe('CLI operator scripts and index entrypoint', () => {
       sigtermHandlers.length = 0;
       buildApp.mockResolvedValueOnce({ log, listen: appListen, close: appClose });
       indexerStart.mockResolvedValueOnce(undefined);
-      webhookStop.mockRejectedValueOnce(new Error('stop failed'));
+      indexerStop.mockRejectedValueOnce(new Error('stop failed'));
       appListen.mockResolvedValueOnce(undefined);
 
       await import('../index.js');

@@ -5,21 +5,42 @@ name: Security scan
 # Logic and tests: .github/scripts/security-scan.cjs; settings:
 # .github/security-scan.json.
 #
-# Runs as pull_request_target so the workflow and scanner always come from
-# the default branch: a pull request cannot weaken the scan that judges it.
-# The pull request is fetched as git objects and read as data only. Nothing
-# from it is checked out, installed, built or executed here.
+# Every trigger here runs the copy of this workflow and of the scanner that
+# lives on the default branch, so a pull request cannot weaken the scan that
+# judges it. The pull request is fetched as git objects and read as data
+# only. Nothing from it is checked out, installed, built or executed here.
 
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, labeled, ready_for_review]
+  # `pull_request_target` runs are refused at startup across this
+  # organisation, so every scan triggered that way ends as
+  # `startup_failure`: no job, no logs, and no `security-scan` status, which
+  # leaves every pull request waiting on a required check that can never
+  # arrive. The trigger is kept for the day that policy changes, but the
+  # scan no longer depends on it. These three all start normally and
+  # between them cover every open pull request: CI finishing on a commit,
+  # a maintainer asking for a rescan, and a sweep that picks up whatever
+  # the other two missed.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    - cron: '*/20 * * * *'
   # Maintainers: scan a pull request on demand (e.g. one opened before the
-  # scan existed, or after changing the settings).
+  # scan existed, or after changing the settings). Leave `pr` blank to scan
+  # every open pull request that still needs it.
+  #
+  # Read the input as `github.event.inputs.pr`, never `inputs.pr`: the
+  # `inputs` context does not exist on a `pull_request_target`,
+  # `workflow_run` or `schedule` run, so referencing it fails those runs.
+  # `github.event.inputs` is valid on every event and is simply null when
+  # the run was not dispatched.
   workflow_dispatch:
     inputs:
       pr:
-        description: Pull request number to scan
-        required: true
+        description: Pull request to scan; blank scans every open one that needs it
+        required: false
 
 permissions:
   contents: read
@@ -27,25 +48,73 @@ permissions:
   pull-requests: write
   statuses: write
 
-concurrency:
-  group: security-scan-${{ github.event.pull_request.number || inputs.pr }}
-  cancel-in-progress: true
-
 jobs:
+  select:
+    name: choose what to scan
+    # Re-runs on labels only for the maintainer review label.
+    if: github.event.action != 'labeled' || github.event.label.name == 'security-reviewed'
+    runs-on: ubuntu-latest
+    outputs:
+      prs: ${{ steps.pick.outputs.prs }}
+    steps:
+      - name: Choose which pull requests to scan
+        id: pick
+        uses: actions/github-script@v8
+        env:
+          PR_INPUT: ${{ github.event.inputs.pr }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        with:
+          script: |
+            // One pull request when the event names one, otherwise every
+            // open pull request whose head has no settled scan: missing,
+            // still pending from a run that never finished, or errored.
+            // A `failure` status is left alone — those findings stand
+            // until a maintainer asks for a rescan by number.
+            if (context.payload.pull_request) {
+              core.setOutput('prs', JSON.stringify([context.payload.pull_request.number]));
+              return;
+            }
+            if (process.env.PR_INPUT) {
+              core.setOutput('prs', JSON.stringify([Number(process.env.PR_INPUT)]));
+              return;
+            }
+            const open = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'open', per_page: 100,
+            });
+            const sha = process.env.RUN_SHA;
+            const candidates = sha ? open.filter((p) => p.head.sha === sha) : open;
+            const prs = [];
+            for (const p of candidates) {
+              const { data } = await github.rest.repos.getCombinedStatusForRef({
+                ...context.repo, ref: p.head.sha,
+              });
+              const status = data.statuses.find((s) => s.context === 'security-scan');
+              if (!status || status.state === 'pending' || status.state === 'error') prs.push(p.number);
+            }
+            core.info(`scanning: ${prs.join(', ') || 'nothing'}`);
+            core.setOutput('prs', JSON.stringify(prs));
+
   scan:
     # Not "security-scan": that name belongs to the commit status the scan
     # posts, which is what branch protection and the bot require. This job
     # succeeds whenever the scan completes, whatever it found.
     name: malware scan
-    # Re-runs on labels only for the maintainer review label.
-    if: github.event.action != 'labeled' || github.event.label.name == 'security-reviewed'
+    needs: select
+    if: needs.select.outputs.prs != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.select.outputs.prs) }}
+    concurrency:
+      group: security-scan-${{ matrix.pr }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - name: Resolve the pull request
         id: pr
         uses: actions/github-script@v8
         env:
-          PR_INPUT: ${{ inputs.pr }}
+          PR_INPUT: ${{ matrix.pr }}
         with:
           script: |
             const pr = context.payload.pull_request
