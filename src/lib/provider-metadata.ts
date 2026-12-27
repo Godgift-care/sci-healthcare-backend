@@ -386,7 +386,6 @@ export async function fetchProviderMetadata(
   const fetchImpl = opts.fetchImpl ?? fetch;
   const timeoutMs = opts.timeoutMs ?? METADATA_FETCH_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? METADATA_MAX_BYTES;
-  const target = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
   const allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
 
   // Resolve ipfs pointers through the configured gateway and keep the
@@ -554,7 +553,6 @@ export type RefreshOptions = {
   ipfsGatewayUrl?: string;
   /** How old a document may get before it is re-requested (#270). */
   refreshMs?: number;
-  ipfsGatewayUrl?: string;
   /** Allow loopback/private destinations; defaults to WEBHOOK_ALLOW_PRIVATE. */
   allowPrivate?: boolean;
   /** Resolver seam for tests. */
