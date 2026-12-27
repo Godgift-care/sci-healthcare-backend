@@ -55,7 +55,7 @@ export type DirectoryRow = {
 
 /** Case-insensitive on Postgres; SQLite's LIKE is already case-insensitive for ASCII. */
 function nameContains(q: string): Prisma.StringFilter<'Provider'> {
-  const filter: { contains: string; mode?: string } = { contains: q };
+  const filter: { contains: string; mode?: 'insensitive' } = { contains: q };
   // `mode` exists only in a client generated for Postgres, hence the cast.
   if (isPostgres) filter.mode = 'insensitive';
   return filter;

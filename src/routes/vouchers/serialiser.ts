@@ -1,4 +1,4 @@
-import { decimalString, fromBaseUnits, type DecimalAmount } from '../../lib/amounts.js';
+import { decimalString, fromBaseUnits } from '../../lib/amounts.js';
 import { isRefundable, isSettleable, refundableAt } from '../../lib/lifecycle.js';
 import { providerDetails } from '../../lib/providers.js';
 import { receiptsByVoucherId } from '../../lib/receipts.js';

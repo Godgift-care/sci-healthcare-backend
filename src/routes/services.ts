@@ -1,7 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { compareBaseUnits, fromBaseUnits, isBaseUnitAmount } from '../lib/amounts.js';
+import {
+  compareBaseUnits,
+  decimalString,
+  fromBaseUnits,
+  isBaseUnitAmount,
+} from '../lib/amounts.js';
 import { lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { countParam } from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';

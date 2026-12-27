@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { compareBaseUnits, fromBaseUnits } from '../lib/amounts.js';
+import { compareBaseUnits, decimalString, fromBaseUnits } from '../lib/amounts.js';
 import { nextAvailableSlots, parseServiceHours } from '../lib/availability.js';
 import { env } from '../env.js';
 import { negotiateLanguage } from '../lib/i18n.js';

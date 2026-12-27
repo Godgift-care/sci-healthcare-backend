@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { fromBaseUnits } from '../lib/amounts.js';
+import { decimalString, fromBaseUnits } from '../lib/amounts.js';
 import { isValidRef } from '../lib/beneficiary.js';
 import { csvRow } from '../lib/csv.js';
 import {

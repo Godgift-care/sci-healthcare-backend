@@ -2200,9 +2200,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 72
+        "y": 80
       },
-      "id": 20,
+      "id": 24,
       "options": {
         "legend": {
           "calcs": ["lastNotNull"],
@@ -2290,11 +2290,11 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 80,
+        "y": 88,
         "w": 24,
         "h": 10
       },
-      "id": 21,
+      "id": 25,
       "options": {
         "legend": {
           "calcs": ["mean", "max"],

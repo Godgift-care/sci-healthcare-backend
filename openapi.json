@@ -5152,7 +5152,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every projected event in one transaction, in ledger order. An unknown hash returns an empty list rather than 404.",
+            "description": "Every contract event that shares this transaction hash, in ledger order.",
             "content": {
               "application/json": {
                 "example": {
@@ -5160,14 +5160,15 @@
                   "total": 1,
                   "events": [
                     {
-                      "id": "demo-settled-9100000000002",
-                      "contract": "receipt",
-                      "name": "voucher_settled",
+                      "id": "demo-created-9100000000002",
+                      "contract": "voucher",
+                      "name": "voucher_created",
                       "ledger": 2140512,
                       "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
                       "closedAt": "2026-11-18T16:23:09.725Z",
                       "data": {
                         "voucher_id": "9100000000002",
+                        "service_code": 101,
                         "amount": "25000000"
                       }
                     }
@@ -12431,7 +12432,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every projected event in one transaction, in ledger order. An unknown hash returns an empty list rather than 404.",
+            "description": "Every contract event that shares this transaction hash, in ledger order.",
             "content": {
               "application/json": {
                 "example": {
@@ -12439,14 +12440,15 @@
                   "total": 1,
                   "events": [
                     {
-                      "id": "demo-settled-9100000000002",
-                      "contract": "receipt",
-                      "name": "voucher_settled",
+                      "id": "demo-created-9100000000002",
+                      "contract": "voucher",
+                      "name": "voucher_created",
                       "ledger": 2140512,
                       "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
                       "closedAt": "2026-11-18T16:23:09.725Z",
                       "data": {
                         "voucher_id": "9100000000002",
+                        "service_code": 101,
                         "amount": "25000000"
                       }
                     }
