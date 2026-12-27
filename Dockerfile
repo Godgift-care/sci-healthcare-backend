@@ -44,6 +44,8 @@ COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/dist ./dist
+# tsc does not emit the runtime JSON fixture read by src/lib/openapi.ts.
+COPY --from=build /app/src/fixtures ./dist/src/fixtures
 
 # The image never needs to write to disk; run it as the unprivileged user that
 # ships with the Node image.
