@@ -536,12 +536,12 @@ told about voucher events. `/ready` is what makes that visible.
 
 ### What to do
 
-1. **Is the delivery loop running?** It runs in the process that starts the
-   dispatcher (combined mode, or the API process in a split deployment);
-   look for `webhook delivery started` at boot and a recent
-   `webhook delivery cycle failed` if it is erroring. A process with no such
-   line at all has webhooks disabled — check `WEBHOOK_URLS` and
-   `WEBHOOK_SECRET`.
+1. **Is the delivery loop running?** It runs in the dedicated webhook worker
+   (`npm run start:webhooks`, `npm run dev:webhooks` in development); look for
+   `sci-healthcare webhook worker running` and `webhook delivery started` at
+   boot, and a recent `webhook delivery cycle failed` if it is erroring. A
+   worker with no `webhook delivery started` line has webhooks disabled — check
+   `WEBHOOK_URLS`, `WEBHOOK_ENDPOINTS` and `WEBHOOK_SECRET`.
 2. **Is it the endpoint?** The log line `webhook delivery failed` carries
    `url`, `attempts`, `error` and `abandoned`. `HTTP 5xx`, `408` and `429`
    are retried; any other 4xx is permanent and abandons the delivery
@@ -560,6 +560,20 @@ Disabling webhooks (`WEBHOOK_URLS` empty) makes `/ready` report
 `checks.webhooks.state = "disabled"` and stop degrading, which is what you
 want only if you have decided those notifications are not being delivered at
 all. Pending rows from before are then never drained.
+
+## Rolling back a migration
+
+Every migration directory has a matching `down.sql` beside `migration.sql`.
+`./scripts/check-migration-rollbacks.sh` applies every migration to a
+throwaway Postgres database, rolls them back one at a time, and checks that
+both the schema and fixture data return to their previous state. CI runs it in
+the migrations job on every pull request.
+
+To roll back the latest migration by hand on Postgres, run its `down.sql` in a
+transaction with the app stopped, then delete its row from
+`"_prisma_migrations"`. Do not edit migration history in place while a
+deployment is still running. The amount-column rollback below is the detailed
+procedure for one specific migration.
 
 ## Rolling back the NUMERIC amount columns (#273)
 

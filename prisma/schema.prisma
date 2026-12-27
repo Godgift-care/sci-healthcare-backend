@@ -86,6 +86,9 @@ model Provider {
 
   @@index([status])
   @@index([country])
+  // GET /providers?updatedSince=...&sort=updated (#234): range filter plus
+  // the `(updatedAt, address)` keyset of the sync walk.
+  @@index([updatedAt, address])
 }
 
 model Service {
@@ -234,7 +237,12 @@ model Voucher {
   @@index([expiresAt])
   @@index([createdAt])
   @@index([refundedAt])
-  @@index([attestedBy])
+  // GET /vouchers?attester=...      ORDER BY createdAt (#232). Replaces the
+  // single-column attestedBy index it strictly prefixes, like #58 did.
+  @@index([attestedBy, createdAt])
+  // GET /vouchers?updatedSince=...&sort=updated (#234): the range filter and
+  // the `(updatedAt, id)` keyset of the sync walk read one index.
+  @@index([updatedAt, id])
 }
 
 /// An attester trusted to confirm care, as announced on the registry.

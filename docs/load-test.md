@@ -1,12 +1,25 @@
 # Load test: read API
 
 How the read API behaves under concurrent load, with the harness committed so
-the numbers can be reproduced and compared run to run. The harness is
-[`scripts/loadtest.mjs`](../scripts/loadtest.mjs), driven by `npm run loadtest`.
+the numbers can be reproduced and compared run to run. The autocannon harness is
+[`scripts/loadtest.mjs`](../scripts/loadtest.mjs), driven by `npm run loadtest`,
+and the k6 suite is in [`loadtest/k6/`](../loadtest/k6/README.md) (#459).
 
-It is a local, on-demand tool — not part of CI. It seeds a throwaway SQLite
-database (`prisma/loadtest.db`), starts `src/api.ts` against it, and drives
-three scenarios with [autocannon](https://github.com/mcollina/autocannon).
+Both are local, on-demand tools — not part of CI. The autocannon harness seeds a
+throwaway SQLite database (`prisma/loadtest.db`), starts `src/api.ts` against
+it, and drives three scenarios with [autocannon](https://github.com/mcollina/autocannon).
+The k6 suite targets an already-running instance and covers realistic traffic
+patterns, including a flash-announcement spike:
+
+```sh
+npm run loadtest:k6:smoke      # one pass over every endpoint, checks the harness
+npm run loadtest:k6            # mixed browsing: ramping VUs and weighted endpoints
+npm run loadtest:k6:spike      # sudden arrival-rate spike
+BASE_URL=https://api.example.com API_KEY=... k6 run loadtest/k6/mixed.js
+```
+
+See [`loadtest/k6/README.md`](../loadtest/k6/README.md) for install steps,
+environment variables and thresholds.
 
 ```sh
 npm ci

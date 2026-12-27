@@ -54,17 +54,17 @@ export function registerVoucherCsv(app: FastifyInstance): void {
     if (!parsed.success) {
       throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
     }
-    const { funder, provider, beneficiaryRef, status } = parsed.data;
+    const { funder, provider, beneficiaryRef, serviceCode, status } = parsed.data;
 
-    if (!funder && !provider && !beneficiaryRef && !status) {
+    if (!funder && !provider && !beneficiaryRef && serviceCode === undefined && !status) {
       throw new ApiError(
         400,
         'filter_required',
-        'Provide at least one of: funder, provider, beneficiaryRef, status',
+        'Provide at least one of: funder, provider, beneficiaryRef, serviceCode, status',
       );
     }
 
-    const filter: VoucherFilter = { funder, provider, beneficiaryRef, status };
+    const filter: VoucherFilter = { funder, provider, beneficiaryRef, serviceCode, status };
 
     reply
       .header('content-type', 'text/csv; charset=utf-8')

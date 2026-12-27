@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { compareBaseUnits, fromBaseUnits } from '../lib/amounts.js';
+import { nextAvailableSlots, parseServiceHours } from '../lib/availability.js';
 import { env } from '../env.js';
 import { negotiateLanguage } from '../lib/i18n.js';
 import {
@@ -33,7 +34,12 @@ import { serialiseProviderDetail, openVoucherCounts } from '../lib/providers.js'
 import { accountAddress } from '../lib/stellar-address.js';
 import { formatServicePrice } from '../lib/services.js';
 import * as providerRepository from '../repositories/providers.js';
-import { PROVIDER_SORTS, type DirectoryRow, type ProviderSort } from '../repositories/providers.js';
+import {
+  dateColumnOf,
+  PROVIDER_SORTS,
+  type DirectoryRow,
+  type ProviderSort,
+} from '../repositories/providers.js';
 import * as serviceRepository from '../repositories/services.js';
 import type { SortDirection } from '../repositories/types.js';
 import * as voucherRepository from '../repositories/vouchers.js';
@@ -45,6 +51,8 @@ const listQuery = z.object({
   // A clinic is listed only when it has this service active: a code the
   // clinic paused or removed is not an offering (#238).
   serviceCode: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
+  // Incremental sync (#234): only clinics written at or after this instant.
+  updatedSince: z.string().max(64).datetime({ offset: true }).optional(),
   sort: z.enum(PROVIDER_SORTS).default('registered'),
   order: z.enum(['asc', 'desc']).optional(),
   cursor: cursorParam,
@@ -81,6 +89,8 @@ const PROVIDER_FIELDS = [
   'capacity',
   'openVouchers',
   'services',
+  // When the indexer last wrote this clinic: the watermark for `updatedSince` (#234).
+  'updatedAt',
 ] as const;
 
 /** Every voucher status, in the order the contract moves through them. */
@@ -96,7 +106,8 @@ const VOUCHER_STATUSES = [
 /**
  * The directory columns every page needs, whatever was asked for (#321):
  * `registeredAt` and `address` are the keyset cursor, and the row cannot be
- * paged or keyed without them.
+ * paged or keyed without them. `sort=updated` adds `updatedAt`, its keyset
+ * (#234), in `providerSelect()`.
  */
 const PROVIDER_ALWAYS = ['address', 'registeredAt'] as const;
 
@@ -121,13 +132,19 @@ const PROVIDER_DERIVED: Record<string, readonly string[]> = {
  * column this cuts out of a request that does not want it, which is the whole
  * reason a clinic list asking for hours and a phone number asked for them.
  */
-function providerSelect(fieldSet: readonly string[] | null) {
+function providerSelect(fieldSet: readonly string[] | null, sort?: ProviderSort) {
   return {
     ...columnSelect(fieldSet, PROVIDER_FIELDS, PROVIDER_ALWAYS, PROVIDER_DERIVED),
+    // The keyset of `sort=updated` (#234), whatever the fieldset carries.
+    ...(sort === 'updated' ? { updatedAt: true } : {}),
     ...(includesField(fieldSet, 'services')
       ? {
           services: {
             where: { active: true },
+            // Without an explicit order Postgres returns the catalogue in
+            // physical row order, which an update to one service changes.
+            // Service codes are unique per clinic, so they order it stably.
+            orderBy: { code: 'asc' as const },
             select: {
               code: true,
               label: true,
@@ -167,8 +184,63 @@ function formatProvider(p: DirectoryRow, openVouchers: number, now: Date) {
       label: s.label,
       ...formatServicePrice(s, now),
     })),
+    // #234: the last write to the clinic row, so a mirror knows which
+    // `updatedSince` to ask with next.
+    updatedAt: p.updatedAt,
   };
 }
+
+const availabilityQuery = z.object({
+  from: z
+    .string()
+    .refine((value) => !Number.isNaN(Date.parse(value)), 'must be an ISO 8601 instant')
+    .optional(),
+  days: z.coerce.number().int().min(1).max(30).default(7),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
+  slotMinutes: z.coerce.number().int().min(5).max(240).default(30),
+});
+
+const availabilityTimeRange = z.object({
+  open: z.string(),
+  close: z.string(),
+});
+
+const availabilitySchedule = z.object({
+  sun: z.array(availabilityTimeRange),
+  mon: z.array(availabilityTimeRange),
+  tue: z.array(availabilityTimeRange),
+  wed: z.array(availabilityTimeRange),
+  thu: z.array(availabilityTimeRange),
+  fri: z.array(availabilityTimeRange),
+  sat: z.array(availabilityTimeRange),
+});
+
+const providerAvailabilityResponse = z.object({
+  providerAddress: z.string(),
+  name: z.string(),
+  status: z.string(),
+  timezone: z.literal('UTC'),
+  acceptingVouchers: z
+    .boolean()
+    .describe(
+      'True when the clinic is Active, has at least one active and available service, and is below its voucher capacity (capacity 0 or null means unlimited).',
+    ),
+  serviceHours: availabilitySchedule
+    .nullable()
+    .describe('Normalised weekly hours in UTC; null when no parseable hours were published.'),
+  nextAvailableSlots: z.array(
+    z.object({
+      start: z.string(),
+      end: z.string(),
+    }),
+  ),
+  services: z.array(
+    z.object({
+      code: z.number().int(),
+      label: z.string(),
+    }),
+  ),
+});
 
 const providerStatsResponse = z.object({
   address: z.string(),
@@ -275,14 +347,20 @@ const clinicServicesQuery = z.object({
   order: z.enum(CLINIC_SERVICE_FILTERS.order).default('asc'),
 });
 
-/** The default direction matches the route's historical newest-first order. */
+/**
+ * The default direction matches the route's historical newest-first order;
+ * `updated` is a sync walk and reads oldest change first (#234).
+ */
 function directionOf(sort: ProviderSort, order: SortDirection | undefined): SortDirection {
   return order ?? (sort === 'registered' ? 'desc' : 'asc');
 }
 
 /** The column value a cursor stores for this ordering. */
 function sortKeyOf(row: DirectoryRow, sort: ProviderSort): string | Date {
-  return sort === 'registered' ? row.registeredAt : row[sort];
+  if (sort === 'registered') return row.registeredAt;
+  // `providerSelect(fieldSet, 'updated')` always reads the keyset column.
+  if (sort === 'updated') return row.updatedAt!;
+  return sort === 'name' ? row.name : row.country;
 }
 
 /** Numeric median; keep fractional seconds when averaging an even sample. */
@@ -300,9 +378,11 @@ export function providerRoutes(app: FastifyInstance): void {
       schema: {
         summary: 'List clinics, optionally filtered by service and sortable',
         description:
-          'Filters: `status`, `country`, `q` (name contains, case-insensitive) and ' +
-          '`serviceCode` (clinics with that service active). Sorts by `sort=name`, ' +
-          '`registered` (default) or `country`, with `order=asc` or `desc` ' +
+          'Filters: `status`, `country`, `q` (name contains, case-insensitive), ' +
+          '`serviceCode` (clinics with that service active) and `updatedSince` ' +
+          '(ISO 8601, inclusive: clinics written at or after it). Sorts by `sort=name`, ' +
+          '`registered` (default), `country` or `updated` (last write, for ' +
+          'incremental sync), with `order=asc` or `desc` ' +
           '(default: `desc` for `registered`, `asc` otherwise). The sort and ' +
           'order are encoded in `nextCursor`; a cursor from another ordering is ' +
           '`400 invalid_cursor`.',
@@ -319,6 +399,7 @@ export function providerRoutes(app: FastifyInstance): void {
         country,
         q,
         serviceCode,
+        updatedSince,
         sort,
         cursor,
         limit,
@@ -329,7 +410,13 @@ export function providerRoutes(app: FastifyInstance): void {
         radiusKm,
       } = parsed.data;
       const order = directionOf(sort, parsed.data.order);
-      const filter = { status, country, q, serviceCode };
+      const filter = {
+        status,
+        country,
+        q,
+        serviceCode,
+        updatedSince: updatedSince ? new Date(updatedSince) : undefined,
+      };
 
       const fieldSet = parseFields(fields, PROVIDER_FIELDS, 'GET /providers');
       const project = <T extends Record<string, unknown>>(rows: T[]): Partial<T>[] =>
@@ -407,13 +494,13 @@ export function providerRoutes(app: FastifyInstance): void {
         }
         const value = sortCursor?.value ?? legacyCursor!.createdAt;
         const address = sortCursor?.id ?? legacyCursor!.id;
-        if (sort === 'registered' && Number.isNaN(new Date(value).getTime())) {
+        if (dateColumnOf(sort) && Number.isNaN(new Date(value).getTime())) {
           throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
         }
 
         const rows = await providerRepository.listProviders({
           filter,
-          select: providerSelect(fieldSet),
+          select: providerSelect(fieldSet, sort),
           sort,
           order,
           take: limit + 1,
@@ -442,7 +529,7 @@ export function providerRoutes(app: FastifyInstance): void {
       const [rows, total] = await Promise.all([
         providerRepository.listProviders({
           filter,
-          select: providerSelect(fieldSet),
+          select: providerSelect(fieldSet, sort),
           sort,
           order,
           take: limit + 1,
@@ -533,6 +620,81 @@ export function providerRoutes(app: FastifyInstance): void {
    * the comparison is BigInt; a database or string sort would put `900000000`
    * before `30000000000`.
    */
+  /**
+   * A clinic's service hours and next bookable slots (#487).
+   *
+   * Hours come from the cached off-chain metadata (`metadata.hours`, either a
+   * summary string or a per-day object) and are interpreted in UTC because the
+   * metadata schema carries no timezone. Slots are derived from those hours in
+   * fixed `slotMinutes` windows, starting at or after `from` (default now) and
+   * searching up to `days` calendar days ahead. A clinic that is not Active,
+   * is at capacity, or has no active and available service reports
+   * `acceptingVouchers: false` and an empty slot list.
+   */
+  app.get(
+    '/providers/:address/availability',
+    {
+      schema: {
+        tags: ['providers'],
+        summary: "A clinic's service hours and next available slots",
+        description:
+          "Returns the clinic's normalised weekly service hours in UTC and its " +
+          'next available appointment slots. Query: `from` (ISO 8601 instant, ' +
+          'default now), `days` (1-30, default 7), `limit` (1-100, default 10) ' +
+          'and `slotMinutes` (5-240, default 30). Slots are emitted only while ' +
+          'the clinic is accepting vouchers.',
+        response: { 200: providerAvailabilityResponse },
+      },
+      config: {
+        swaggerTransform: ({ schema, url }) => ({
+          schema: {
+            ...schema,
+            response: {
+              200: z.toJSONSchema(providerAvailabilityResponse, { target: 'draft-7' }),
+            },
+          },
+          url,
+        }),
+      },
+    },
+    async (req) => {
+      const { address } = req.params as { address: string };
+      const parsed = availabilityQuery.safeParse(req.query);
+      if (!parsed.success) {
+        throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
+      }
+      const { from, days, limit, slotMinutes } = parsed.data;
+
+      const provider = await providerRepository.findProviderAvailability(address);
+      if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
+
+      const openVouchers = (await openVoucherCounts([address])).get(address) ?? 0;
+      const belowCapacity =
+        provider.capacity === null || provider.capacity === 0 || openVouchers < provider.capacity;
+      const acceptingVouchers =
+        provider.status === 'Active' && provider.services.length > 0 && belowCapacity;
+
+      const metadata = providerMetadataOf({ metadata: provider.metadata });
+      const serviceHours = parseServiceHours(metadata?.hours);
+      const start = from === undefined ? new Date() : new Date(from);
+      const nextSlots =
+        acceptingVouchers && serviceHours !== null
+          ? nextAvailableSlots(serviceHours, { from: start, days, limit, slotMinutes })
+          : [];
+
+      return {
+        providerAddress: provider.address,
+        name: provider.name,
+        status: provider.status,
+        timezone: 'UTC' as const,
+        acceptingVouchers,
+        serviceHours,
+        nextAvailableSlots: nextSlots,
+        services: provider.services,
+      };
+    },
+  );
+
   app.get(
     '/providers/:address/services',
     {

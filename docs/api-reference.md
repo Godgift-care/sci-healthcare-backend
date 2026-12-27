@@ -112,7 +112,34 @@ shared cache never hands one client's French error to another who asked in Swahi
 | `GET /stream` | Live voucher state transitions as the indexer commits them (server-sent events) |
 | `GET /feed.xml` | The latest settled vouchers and newly verified clinics as an Atom 1.0 feed, for feed readers; 20 entries at most, and no patient references |
 
-`GET /vouchers` **requires at least one filter**. An unfiltered dump of every voucher is not a useful endpoint and invites scraping. It accepts `sort=createdAt|expiresAt|amount` and `order=asc|desc` (defaults: `createdAt`, `desc`). Amounts are compared with `BigInt`, so `amount` sorting is numeric rather than lexicographic.
+`GET /vouchers` **requires at least one filter**. An unfiltered dump of every voucher is not a useful endpoint and invites scraping. It accepts `sort=createdAt|expiresAt|amount|updated` and `order=asc|desc` (defaults: `createdAt`, `desc`; `asc` for `updated`). Amounts are compared with `BigInt`, so `amount` sorting is numeric rather than lexicographic.
+
+The filters, any of which satisfies the requirement and all of which combine:
+`funder`, `provider`, `beneficiaryRef`, `status` (comma-separated),
+`createdFrom`/`createdTo`, `minAmount`/`maxAmount`, and:
+
+- `attester=G…` — vouchers that attester signed off (`attestedBy`). The address
+  is checksum-validated like `funder` and `provider`, so a typo is
+  `400 invalid_query` rather than an empty page.
+- `disputeOutcome=Funder|Provider` — how the dispute was resolved: `Funder`
+  when the funder was refunded, `Provider` when the clinic was paid. Any other
+  value is `400 invalid_query`; an open dispute has no outcome yet.
+- `disputeReason=<n>` — the integer reason code the dispute was raised with.
+- `updatedSince=<ISO 8601>` — rows the indexer wrote at or after that instant
+  (inclusive). See incremental sync below.
+
+**Incremental sync.** A system that mirrors the vouchers (or the clinics, on
+`GET /providers`, which takes the same `updatedSince` and `sort=updated`) does
+not need to re-read every page to find what changed. Every voucher and clinic
+carries `updatedAt`, the last time the indexer wrote it. Walk
+`?updatedSince=<last watermark>&sort=updated` following `nextCursor` to the end,
+then keep the largest `updatedAt` seen as the next watermark. `sort=updated`
+orders by `(updatedAt, id)` — `address` for clinics — so rows sharing a
+timestamp are still a total order and paging never skips or repeats one. The
+cursor records the sort and direction it was issued for; using it with another
+is `400 invalid_cursor`. `updatedSince` is inclusive so a row written later in
+the same millisecond as the watermark is not missed; the rows at exactly the
+watermark come back once more and are safe to upsert again.
 
 `GET /vouchers` and `GET /vouchers/:id` also accept `?include=receipt,provider`,
 so a mobile page renders a voucher's receipt and clinic without one request per
@@ -447,11 +474,52 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
   unknown filter value is `400 invalid_query`. The response is cacheable like the
   other read routes, and the unversioned route is an alias.
 
+- **`GET /v1/providers/:address/availability`**: A clinic's weekly service hours and next bookable appointment slots (#487).
+  ```bash
+  curl "http://localhost:8080/v1/providers/GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK/availability?from=2026-12-21T10:15:00Z&days=7&limit=10&slotMinutes=30"
+  ```
+  ```json
+  {
+    "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+    "name": "Ikeja General Clinic",
+    "status": "Active",
+    "timezone": "UTC",
+    "acceptingVouchers": true,
+    "serviceHours": {
+      "sun": [],
+      "mon": [{ "open": "08:00", "close": "17:00" }],
+      "tue": [{ "open": "08:00", "close": "17:00" }],
+      "wed": [{ "open": "08:00", "close": "17:00" }],
+      "thu": [{ "open": "08:00", "close": "17:00" }],
+      "fri": [{ "open": "08:00", "close": "17:00" }],
+      "sat": [{ "open": "09:00", "close": "13:00" }]
+    },
+    "nextAvailableSlots": [
+      { "start": "2026-12-21T10:30:00.000Z", "end": "2026-12-21T11:00:00.000Z" }
+    ],
+    "services": [{ "code": 101, "label": "Outpatient consult" }]
+  }
+  ```
+  Hours come from `metadata.hours` (either the summary string form or the
+  per-day object form) and are interpreted in UTC because the metadata schema
+  has no timezone; `serviceHours` is `null` when no parseable hours were
+  published. Query parameters: `from` (ISO 8601 instant, default now), `days`
+  (1–30, default 7), `limit` (1–100, default 10) and `slotMinutes` (5–240,
+  default 30). Slots are zero-length-free windows that end no later than closing
+  time. `acceptingVouchers` is false and no slots are emitted when the clinic is
+  not Active, is at its voucher capacity (`capacity` greater than zero and
+  `openVouchers` at or above it), or has no active and available service.
+  Unknown providers are `404 provider_not_found`; invalid query values are
+  `400 invalid_query`. The response is cacheable and the unversioned route is
+  an alias.
+
 - **`GET /v1/providers` filters and ordering.** `serviceCode=101` lists only
   clinics with that service active, so a paused or delisted code is not an
-  offering; it combines with `status`, `country` and `q`. `sort=name`,
-  `registered` (the default, newest first) or `country`, with `order=asc|desc`
-  (`asc` is the default for `name` and `country`, `desc` for `registered`). The
+  offering; it combines with `status`, `country` and `q`. `updatedSince` (ISO
+  8601, inclusive) lists only clinics written at or after it. `sort=name`,
+  `registered` (the default, newest first), `country` or `updated` (last write,
+  for incremental sync), with `order=asc|desc` (`desc` is the default for
+  `registered`, `asc` for the others). The
   ordering is encoded in `nextCursor`; passing that cursor to another sort or
   order answers `400 invalid_cursor` rather than paging a different column and
   skipping rows. Each ordering tie-breaks on the clinic address, so paging has
@@ -772,6 +840,42 @@ The fetch is fenced in: http(s) or an `ipfs://` CID through the configured gatew
     </entry>
   </feed>
   ```
+
+### 9. Signed Admin API
+
+Admin operations are POST-only and require an HMAC-SHA256 signature over the
+request body (#475). Send two headers on every call:
+
+- `X-Admin-Timestamp`: Unix time in seconds; requests more than five minutes
+  from server time are rejected.
+- `X-Admin-Signature`: lowercase hex HMAC-SHA256 of
+  `<timestamp>.<raw request body>`. A `sha256=` prefix is accepted.
+
+`ADMIN_SIGNING_SECRET` holds one key or comma-separated rotation keys (each at
+least 16 characters). When it is blank the admin API answers `503
+admin_disabled`.
+
+```sh
+BODY='{"reason":"database maintenance"}'
+TS=$(date +%s)
+SIG=$(printf '%s' "${TS}.${BODY}" | openssl dgst -sha256 -hmac "$ADMIN_SIGNING_SECRET" -hex | awk '{print $NF}')
+curl -X POST "http://localhost:8080/v1/admin/indexer/pause" \
+  -H 'content-type: application/json' \
+  -H "x-admin-timestamp: $TS" \
+  -H "x-admin-signature: $SIG" \
+  -d "$BODY"
+```
+
+- **`POST /v1/admin/indexer/pause`**: Pause the durable indexer cursor. The
+  optional JSON body may carry `reason` (1–500 characters). Answers
+  `{ "paused": true, "lastLedger": 4465530 }`.
+- **`POST /v1/admin/indexer/resume`**: Resume a paused indexer from its saved
+  cursor. Same headers and body; answers `{ "paused": false, "lastLedger": ... }`.
+
+Missing headers answer `401 admin_signature_required`; a wrong, stale or
+tampered signature answers `401 admin_signature_invalid`; invalid JSON/body
+answers `400 bad_request`; a missing `IndexerState` row answers `409
+indexer_not_initialized`. Admin responses carry `Cache-Control: no-store`.
 
 Amounts are `i128` on chain and are returned as **decimal strings**. Parsing one into a JavaScript number loses precision above 2^53 — use `BigInt`.
 

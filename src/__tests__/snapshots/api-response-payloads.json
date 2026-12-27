@@ -416,7 +416,7 @@
       "paused": false,
       "gap": false,
       "gapOldestLedger": null,
-      "updatedAt": "2026-10-15T11:00:00.000Z"
+      "updatedAt": "<indexer updated>"
     }
   },
   "GET /v1/providers": {
@@ -439,7 +439,8 @@
           "metadataError": null,
           "capacity": null,
           "openVouchers": 0,
-          "services": []
+          "services": [],
+          "updatedAt": "2026-10-15T11:00:00.000Z"
         },
         {
           "address": "GDRHSGBLCHN4DNXQMIHWR3XJH4JM4ZNEIZGURNG42KSQVYULDW3PQH3I",
@@ -478,7 +479,8 @@
               "upcomingPrice": null,
               "upcomingFrom": null
             }
-          ]
+          ],
+          "updatedAt": "2026-10-15T11:00:00.000Z"
         },
         {
           "address": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
@@ -516,7 +518,8 @@
               "upcomingPrice": null,
               "upcomingFrom": null
             }
-          ]
+          ],
+          "updatedAt": "2026-10-15T11:00:00.000Z"
         }
       ]
     }
@@ -571,6 +574,31 @@
           "upcomingPrice": null,
           "upcomingFrom": null,
           "active": false
+        }
+      ],
+      "updatedAt": "2026-10-15T11:00:00.000Z"
+    }
+  },
+  "GET /v1/providers/{address}/availability": {
+    "request": "/v1/providers/GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK/availability?from=2026-10-15T12:00:00.000Z",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+      "name": "Ikeja General Clinic",
+      "status": "Active",
+      "timezone": "UTC",
+      "acceptingVouchers": true,
+      "serviceHours": null,
+      "nextAvailableSlots": [],
+      "services": [
+        {
+          "code": 101,
+          "label": "Outpatient consult"
+        },
+        {
+          "code": 202,
+          "label": "Malaria rapid test"
         }
       ]
     }
@@ -1707,6 +1735,7 @@
           "disputeOutcome": "Provider",
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": null,
           "isSettleable": false,
           "isRefundable": false
@@ -1745,6 +1774,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": null,
           "isSettleable": false,
           "isRefundable": false
@@ -1783,6 +1813,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": null,
           "isSettleable": true,
           "isRefundable": false
@@ -1821,6 +1852,7 @@
           "disputeOutcome": null,
           "settledNet": "29700000",
           "settledFee": "300000",
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": null,
           "isSettleable": false,
           "isRefundable": false
@@ -1859,6 +1891,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": "2026-10-21T12:00:00.000Z",
           "isSettleable": false,
           "isRefundable": false
@@ -1897,6 +1930,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": "2026-10-14T12:00:00.000Z",
           "isSettleable": false,
           "isRefundable": true
@@ -1948,6 +1982,7 @@
       "disputeOutcome": null,
       "settledNet": "29700000",
       "settledFee": "300000",
+      "updatedAt": "2026-10-15T11:00:00.000Z",
       "refundableAt": null,
       "isSettleable": false,
       "isRefundable": false,
@@ -2045,6 +2080,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": "2026-10-14T12:00:00.000Z",
           "isSettleable": false,
           "isRefundable": true
@@ -2083,6 +2119,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": "2026-10-21T12:00:00.000Z",
           "isSettleable": false,
           "isRefundable": false
@@ -2121,6 +2158,7 @@
           "disputeOutcome": null,
           "settledNet": null,
           "settledFee": null,
+          "updatedAt": "2026-10-15T11:00:00.000Z",
           "refundableAt": null,
           "isSettleable": true,
           "isRefundable": false
@@ -2128,92 +2166,22 @@
       ]
     }
   },
-  "GET /v1/webhooks/subscriptions": {
-    "request": "/v1/webhooks/subscriptions",
+  "POST /v1/admin/indexer/pause": {
+    "request": "/v1/admin/indexer/pause",
     "status": 200,
     "contentType": "application/json; charset=utf-8",
     "body": {
-      "total": 1,
-      "limit": 50,
-      "offset": 0,
-      "subscriptions": [
-        {
-          "id": "sub-1",
-          "url": "https://clinic.example/hook",
-          "events": [
-            "voucher_settled"
-          ],
-          "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
-          "active": true,
-          "hasSecret": true,
-          "createdAt": "2026-10-11T12:00:00.000Z",
-          "updatedAt": "2026-10-11T12:00:00.000Z"
-        }
-      ]
+      "paused": true,
+      "lastLedger": 150
     }
   },
-  "GET /v1/webhooks/subscriptions/{id}": {
-    "request": "/v1/webhooks/subscriptions/sub-1",
+  "POST /v1/admin/indexer/resume": {
+    "request": "/v1/admin/indexer/resume",
     "status": 200,
     "contentType": "application/json; charset=utf-8",
     "body": {
-      "id": "sub-1",
-      "url": "https://clinic.example/hook",
-      "events": [
-        "voucher_settled"
-      ],
-      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
-      "active": true,
-      "hasSecret": true,
-      "createdAt": "2026-10-11T12:00:00.000Z",
-      "updatedAt": "2026-10-11T12:00:00.000Z"
-    }
-  },
-  "PATCH /v1/webhooks/subscriptions/{id}": {
-    "request": "/v1/webhooks/subscriptions/sub-1",
-    "status": 200,
-    "contentType": "application/json; charset=utf-8",
-    "body": {
-      "id": "sub-1",
-      "url": "https://clinic.example/hook",
-      "events": null,
-      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
-      "active": false,
-      "hasSecret": true,
-      "createdAt": "2026-10-11T12:00:00.000Z",
-      "updatedAt": "<timestamp>"
-    }
-  },
-  "POST /v1/webhooks/subscriptions": {
-    "request": "/v1/webhooks/subscriptions",
-    "status": 201,
-    "contentType": "application/json; charset=utf-8",
-    "body": {
-      "id": "<generated>",
-      "url": "https://clinic.example/second-hook",
-      "events": [
-        "voucher_settled"
-      ],
-      "provider": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
-      "active": true,
-      "hasSecret": true,
-      "createdAt": "<timestamp>",
-      "updatedAt": "<timestamp>"
-    }
-  },
-  "POST /v1/webhooks/test": {
-    "request": "/v1/webhooks/test",
-    "status": 200,
-    "contentType": "application/json; charset=utf-8",
-    "body": {
-      "ok": true,
-      "delivered": true,
-      "status": 200,
-      "latencyMs": 0,
-      "deliveryId": "<generated>",
-      "event": "ping",
-      "url": "https://clinic.example.test/hook",
-      "error": null
+      "paused": false,
+      "lastLedger": 150
     }
   }
 }
