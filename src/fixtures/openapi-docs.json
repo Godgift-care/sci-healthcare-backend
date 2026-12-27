@@ -2798,7 +2798,7 @@
       }
     }
   },
-"GET /receipts": {
+  "GET /receipts": {
     "ok": {
       "description": "Settled visits for exactly one beneficiary reference or one clinic, newest first by default. `from` is inclusive and `to` is exclusive on `settledAt`; `order=asc` walks the same history oldest-first. `totalSpend` is the whole filtered set, not the page.",
       "example": {
