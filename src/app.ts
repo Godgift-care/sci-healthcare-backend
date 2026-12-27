@@ -186,7 +186,7 @@ export type BuildAppOptions = {
 declare module 'fastify' {
   interface FastifyRequest {
     apiKeyId: string | null;
-    apiKeyIntegrator: string | null;
+    traceSpan: Span | null;
   }
 }
 
@@ -310,6 +310,54 @@ export async function buildApp(
   });
 
   installBodyLimits(app, { maxBodyBytes: bodyLimit, maxJsonDepth });
+
+  // One server span per request, continuing an incoming W3C trace context
+  // when the caller supplied one (#451), and active for the rest of the
+  // request so outgoing RPC calls inherit the same trace.
+  app.decorateRequest('traceSpan', null);
+  const requestSpanEnd = new WeakMap<FastifyRequest, () => void>();
+  app.addHook('onRequest', (req, reply, done) => {
+    const path = req.url.split('?')[0]!.split('#')[0]!;
+    const route = req.routeOptions.url;
+    const parent = extractTraceContext(req.headers);
+    const span = startSpan(`${req.method} ${route ?? path}`, {
+      parent,
+      kind: SpanKind.SERVER,
+      attributes: {
+        'http.request.method': req.method,
+        'url.path': path,
+        ...(route !== undefined ? { 'http.route': route } : {}),
+      },
+    });
+    req.traceSpan = span;
+
+    let finished = false;
+    const finish = (): void => {
+      if (finished) return;
+      finished = true;
+      span.setAttribute('http.response.status_code', reply.statusCode);
+      if (reply.statusCode >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
+      span.end();
+    };
+    requestSpanEnd.set(req, finish);
+    // A hijacked response (the SSE stream) never reaches onResponse; its
+    // socket close is the fallback that ends the span exactly once.
+    reply.raw.once('close', finish);
+
+    runWithTraceContext(trace.setSpan(parent, span), () => done());
+  });
+
+  app.addHook('onError', async (req, _reply, err) => {
+    const span = req.traceSpan;
+    if (!span) return;
+    span.recordException(err);
+    span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
+  });
+
+  app.addHook('onResponse', (req, _reply, done) => {
+    requestSpanEnd.get(req)?.();
+    done();
+  });
 
   // One server span per request, continuing an incoming W3C trace context
   // when the caller supplied one (#451), and active for the rest of the

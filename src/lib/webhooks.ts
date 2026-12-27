@@ -20,7 +20,8 @@ import {
   webhookDeliveriesTotal,
   webhookDeliveryDuration,
 } from './metrics.js';
-import { signWebhook } from './webhook-signature.js';
+import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
+import { isTracingEnabled, traceContextHeaders, withSpan } from '../tracing.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
 import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
 
