@@ -93,8 +93,7 @@ export type VoucherWebhookEvent = {
   ledger: number;
   /**
    * Clinic the voucher belongs to, used only to decide which endpoints are
-   * told about the event. It is deliberately not part of the payload: the
-   * wire format stays the one documented in `docs/webhooks.md`.
+   * told about the event. It is deliberately not part of the payload.
    */
   provider?: string | null;
 };
@@ -195,8 +194,8 @@ function deliveryRow(url: string, event: WebhookEvent): Prisma.WebhookDeliveryCr
  * The `x-sci-signature` value for `body`: one digest per key, in order.
  *
  * A receiver compares the digest made with its own key against any entry in
- * the list, so during a rotation both the old and the new receiver accept the
- * same delivery (#262).
+ * the list, so during a rotation both the old and the new receiver accept
+ * the same delivery (#262).
  */
 export function webhookSignatureHeader(body: string, secrets: readonly string[]): string {
   return secrets.map((secret) => signWebhook(body, secret)).join(', ');

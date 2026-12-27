@@ -87,6 +87,7 @@ beforeEach(async () => {
   await prisma.contractEvent.deleteMany();
   await prisma.servicePriceChange.deleteMany();
   await prisma.providerStatusChange.deleteMany();
+  await prisma.voucher.deleteMany();
   await prisma.service.deleteMany();
   await prisma.provider.deleteMany();
 });

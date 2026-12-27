@@ -495,6 +495,31 @@ describe('refreshDueProviderMetadata', () => {
     expect(row.metadataError).toBeNull();
   });
 
+  it('forwards timeout, size, private-address and resolver options to the fetch', async () => {
+    await clinicWithUri('ipfs://QmCid');
+    const { log } = fakeLog();
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify(VALID_DOCUMENT), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    ) as unknown as typeof fetch;
+
+    const result = await refreshDueProviderMetadata({
+      log,
+      fetchImpl,
+      ipfsGatewayUrl: 'https://gw.example',
+      timeoutMs: 1_000,
+      maxBytes: 10_000,
+      allowPrivate: true,
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+
+    expect(result).toEqual({ fetched: 1, unchanged: 0, rejected: 0 });
+    expect(fetchImpl).toHaveBeenCalledWith('https://gw.example/QmCid', expect.any(Object));
+  });
+
   it('ignores a bad document with the reason logged, and stamps the attempt', async () => {
     await clinicWithUri(uri('/invalid.json'));
     const { log, warns } = fakeLog();
