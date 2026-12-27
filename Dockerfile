@@ -8,7 +8,7 @@
 #   build   - everything, including the Prisma CLI, used by the `migrate`
 #             service in docker-compose.yml to apply the schema before the
 #             API starts.
-#   runtime - production dependencies only, non-root, runs `dist/index.js`.
+#   runtime - production dependencies only, non-root, runs `dist/src/index.js`.
 #
 # The committed schema stays on SQLite; `scripts/use-postgres.sh` flips it to
 # Postgres inside the image, so a contributor cloning the repo still needs no
@@ -57,4 +57,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || '8080') + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
 
-CMD ["node", "dist/index.js"]
+CMD ["node", "dist/src/index.js"]
