@@ -11,7 +11,7 @@
   "overrides": {
     "axios": "1.23.0",
     "glob": {
-      "minimatch": "11.0.22"
+      "minimatch": "^11.0.22"
     }
   },
   "workspaces": [
@@ -91,7 +91,7 @@
     "@opentelemetry/sdk-node": "0.223.0",
     "@prisma/client": "6.19.3",
     "@prisma/instrumentation": "6.19.3",
-    "@stellar/stellar-sdk": "17.2.1",
+    "@stellar/stellar-sdk": "17.5.0",
     "fastify": "5.12.7",
     "fastify-type-provider-zod": "7.0.0",
     "pino": "9.6.0",
@@ -122,12 +122,6 @@
     "typescript-eslint": "8.71.1",
     "vite": "^7.3.8",
     "vitest": "5.1.1"
-  },
-  "overrides": {
-    "axios": "1.23.0",
-    "glob": {
-      "minimatch": "^11.0.22"
-    }
   },
   "lint-staged": {
     "**/*.{ts,js,mjs,cjs}": [
