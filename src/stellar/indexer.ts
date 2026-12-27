@@ -254,6 +254,8 @@ export type IndexerOptions = {
   rpcServer?: Pick<rpc.Server, 'getEvents' | 'getLatestLedger' | 'getHealth'>;
   /** Batch page size passed to collectEvents. */
   pageSize?: number;
+  /** Interval for structured health log entries; defaults to INDEXER_HEALTH_INTERVAL_MS. */
+  healthIntervalMs?: number;
   /** Interval for scheduled reconciliation; defaults to RECONCILE_INTERVAL_MS. */
   reconcileIntervalMs?: number;
   /** Reconciliation runner, overridable for tests. */
@@ -286,6 +288,14 @@ export class Indexer {
   private lastMetadataCheckAt = 0;
   /** Wall-clock ms of the last operational data retention check (#142). */
   private lastRetentionCheckAt = 0;
+  /** Structured health reporting (#492). */
+  private readonly healthIntervalMs: number;
+  private lastHealthAt = 0;
+  private healthProcessed = 0;
+  private healthErrors = 0;
+  private lastQueueDepth = 0;
+  private lastCursorLedger: number | null = null;
+  private lastLatestLedger: number | null = null;
   /** Wall-clock ms of the last scheduled reconciliation attempt. */
   private lastReconcileAt = Date.now();
   /** Last non-terminal voucher visited by the bounded reconciliation pass. */
@@ -313,6 +323,7 @@ export class Indexer {
       opts.optionsReader ?? (env.NODE_ENV === 'test' ? undefined : readVoucherOptionsFromChain);
     this.rpcServer = opts.rpcServer ?? server;
     this.pageSize = opts.pageSize ?? env.INDEXER_PAGE_SIZE;
+    this.healthIntervalMs = opts.healthIntervalMs ?? env.INDEXER_HEALTH_INTERVAL_MS;
     this.reconcileIntervalMs = opts.reconcileIntervalMs ?? env.RECONCILE_INTERVAL_MS ?? 0;
     this.reconciliationRunner = opts.reconciliationRunner ?? reconcile;
   }
@@ -516,6 +527,7 @@ export class Indexer {
    */
   private noteFailure(err: unknown, msg: string): void {
     this.failures += 1;
+    this.healthErrors += 1;
     this.hasMore = false;
     if (this.failures === 1) {
       this.log.error({ err }, msg);
@@ -551,7 +563,50 @@ export class Indexer {
       return 0;
     } finally {
       this.running = false;
+      this.maybeEmitHealth();
     }
+  }
+
+  /**
+   * Emits one structured health log entry per interval (#492).
+   *
+   * Monitoring dashboards consume these lines for processed rate, queue depth
+   * (the number of ledgers waiting behind the cursor) and error count (failed
+   * cycles plus skipped events in the interval). The first completed cycle
+   * always emits one so an operator sees data immediately.
+   */
+  private maybeEmitHealth(): void {
+    const now = Date.now();
+    if (this.lastHealthAt !== 0 && now - this.lastHealthAt < this.healthIntervalMs) return;
+
+    const windowMs =
+      this.lastHealthAt === 0
+        ? Math.max(1, this.healthIntervalMs)
+        : Math.max(1, now - this.lastHealthAt);
+    const processed = this.healthProcessed;
+    const errorCount = this.healthErrors;
+    const processedRate = Number(((processed * 1000) / windowMs).toFixed(2));
+    const queueDepth = this.lastQueueDepth;
+
+    this.log.info(
+      {
+        event: 'indexer_health',
+        processedRate,
+        processed,
+        queueDepth,
+        lagLedgers: queueDepth,
+        errorCount,
+        intervalMs: windowMs,
+        cursorLedger: this.lastCursorLedger,
+        latestLedger: this.lastLatestLedger,
+        failureStreak: this.failures,
+      },
+      'indexer health',
+    );
+
+    this.lastHealthAt = now;
+    this.healthProcessed = 0;
+    this.healthErrors = 0;
   }
 
   /**
@@ -702,6 +757,9 @@ export class Indexer {
     if (startLedger > health.latestLedger) {
       // Caught up: nothing to read is still a poll that worked.
       indexerLagLedgers.set(Math.max(0, health.latestLedger - state.lastLedger));
+      this.lastLatestLedger = health.latestLedger;
+      this.lastCursorLedger = state.lastLedger;
+      this.lastQueueDepth = Math.max(0, health.latestLedger - state.lastLedger);
       markIndexerSuccess();
       return 0;
     }
@@ -782,6 +840,7 @@ export class Indexer {
               );
               const key = `${labels.contract}:${labels.name}`;
               skippedByName.set(key, (skippedByName.get(key) ?? 0) + 1);
+              this.healthErrors += 1;
               this.log.warn(
                 {
                   err,
@@ -821,6 +880,10 @@ export class Indexer {
       eventsSkipped.inc({ contract, name }, n);
     }
     indexerLagLedgers.set(Math.max(0, health.latestLedger - advanceTo));
+    this.lastLatestLedger = health.latestLedger;
+    this.lastCursorLedger = advanceTo;
+    this.lastQueueDepth = Math.max(0, health.latestLedger - advanceTo);
+    this.healthProcessed += applied;
     markIndexerSuccess();
 
     await this.publishCommitted(pending);

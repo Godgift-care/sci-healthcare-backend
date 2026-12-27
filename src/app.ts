@@ -46,12 +46,23 @@ import {
 import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
+import {
+  JSON_API_TYPE,
+  JsonApiIdMissingError,
+  jsonApiCollection,
+  negotiateJsonApi,
+  toJsonApiDocument,
+  toJsonApiErrors,
+} from './lib/json-api.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
+import { parseAdminSecrets } from './lib/admin-signature.js';
 import { openapiDocsTransform } from './lib/openapi.js';
 import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
+import { adminRoutes } from './routes/admin.js';
 import { attesterRoutes } from './routes/attesters.js';
+import { failureRoutes } from './routes/failures.js';
 import { disputeRoutes } from './routes/disputes.js';
 import { feedRoutes } from './routes/feed.js';
 import { governanceRoutes } from './routes/governance.js';
@@ -150,6 +161,8 @@ export type BuildAppOptions = {
   bodyLimit?: number;
   /** Deepest JSON nesting a request body may have (default 32). */
   maxJsonDepth?: number;
+  /** Override `ADMIN_SIGNING_SECRET` for tests; empty disables admin routes. */
+  adminSigningSecret?: string;
 };
 
 declare module 'fastify' {
@@ -192,7 +205,10 @@ function withRedactedLogging(logger: FastifyServerOptions['logger']): LoggerOpti
   };
 }
 
-async function registerRoutes(scope: FastifyInstance): Promise<void> {
+async function registerRoutes(
+  scope: FastifyInstance,
+  adminSecrets: readonly string[],
+): Promise<void> {
   await scope.register(healthRoutes);
   await scope.register(providerRoutes);
   await scope.register(serviceRoutes);
@@ -205,6 +221,8 @@ async function registerRoutes(scope: FastifyInstance): Promise<void> {
   await scope.register(attesterRoutes);
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
+  await scope.register(failureRoutes);
+  await scope.register(adminRoutes, { secrets: adminSecrets });
 }
 
 /**
@@ -396,8 +414,46 @@ export async function buildApp(
   });
   await app.register(rateLimit, {
     ...DEFAULT_RATE_LIMIT,
+    // #249: emit the IETF draft `RateLimit-*` response headers on every route.
     enableDraftSpec: true,
     keyGenerator: (req) => (req.apiKeyId ? `api-key:${req.apiKeyId}` : req.ip),
+  });
+
+  // The JSON:API representation of the main collections (#415). It re-shapes
+  // the finished body, so queries and pagination are the default ones. Added
+  // before the caching hook, and before compression's route-level hook runs.
+  app.addHook('onSend', async (req, reply, payload) => {
+    const collection = jsonApiCollection(req.routeOptions.url);
+    if (!collection) return payload;
+    const vary = reply.getHeader('vary');
+    reply.header('vary', vary === undefined ? 'Accept' : `${String(vary)}, Accept`);
+
+    const choice = negotiateJsonApi(req.headers.accept);
+    if (choice === 'default' || typeof payload !== 'string') return payload;
+    if (choice === 'not-acceptable') reply.code(406);
+
+    reply.header('content-type', JSON_API_TYPE);
+    const body = JSON.parse(payload) as Record<string, unknown>;
+    if (choice === 'not-acceptable') {
+      return JSON.stringify(
+        toJsonApiErrors(
+          { error: 'not_acceptable', message: 'Unsupported JSON:API media type parameter' },
+          406,
+        ),
+      );
+    }
+    if (reply.statusCode !== 200) {
+      return JSON.stringify(toJsonApiErrors(body, reply.statusCode));
+    }
+    try {
+      return JSON.stringify(toJsonApiDocument(body, collection, req.url));
+    } catch (error) {
+      if (!(error instanceof JsonApiIdMissingError)) throw error;
+      reply.code(400);
+      return JSON.stringify(
+        toJsonApiErrors({ error: 'fields_missing_id', message: error.message }, 400),
+      );
+    }
   });
 
   // Every response, including errors and 404s, carries the id that appears
@@ -434,7 +490,13 @@ export async function buildApp(
       return payload;
     }
 
-    const etag = cacheEtag(lastLedger, req.url);
+    // Each representation needs its own validator, or a 304 could revalidate
+    // one against the other.
+    const representation =
+      jsonApiCollection(req.routeOptions.url) && negotiateJsonApi(req.headers.accept) === 'json-api'
+        ? `${req.url} ${JSON_API_TYPE}`
+        : req.url;
+    const etag = cacheEtag(lastLedger, representation);
     reply.header('etag', etag);
 
     if (matchesEtag(req.headers['if-none-match'], etag)) {
@@ -535,9 +597,12 @@ export async function buildApp(
 
   // `/v1` is the canonical API. The unversioned paths stay as aliases for
   // clients already deployed against them, and say so on every response.
+  const adminSecrets = parseAdminSecrets(
+    opts.adminSigningSecret !== undefined ? opts.adminSigningSecret : env.ADMIN_SIGNING_SECRET,
+  );
   await app.register(
     async (v1) => {
-      await registerRoutes(v1);
+      await registerRoutes(v1, adminSecrets);
     },
     { prefix: '/v1' },
   );
@@ -555,7 +620,7 @@ export async function buildApp(
       );
       return payload;
     });
-    await registerRoutes(legacy);
+    await registerRoutes(legacy, adminSecrets);
   });
 
   return app;

@@ -34,13 +34,12 @@ export function registerVoucherQr(app: FastifyInstance): void {
         throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
       }
 
-      const voucherId = await voucherRepository.findVoucherId(id);
-      if (!voucherId) {
+      if (!(await voucherRepository.voucherExists(id))) {
         throw new ApiError(404, 'voucher_not_found', 'Voucher not found');
       }
 
-      const claimUrl = voucherClaimUrl(voucherId);
-      const filename = `voucher-${safeFilename(voucherId)}`;
+      const claimUrl = voucherClaimUrl(id);
+      const filename = `voucher-${safeFilename(id)}`;
 
       if (parsed.data.format === 'svg') {
         const svg = await voucherQrSvg(claimUrl);

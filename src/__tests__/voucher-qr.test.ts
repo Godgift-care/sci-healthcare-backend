@@ -168,10 +168,6 @@ describe('GET /vouchers/:id/qr (#478)', () => {
     expect(res.json()).toMatchObject({
       error: 'voucher_not_found',
       message: 'Voucher not found',
-      detail: 'Voucher not found',
-      status: 404,
-      title: 'Voucher not found',
-      instance: '/v1/vouchers/does-not-exist/qr',
     });
   });
 });

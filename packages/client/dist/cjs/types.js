@@ -34,6 +34,8 @@ exports.API_ERROR_CODES = [
     'service_not_found',
     'voucher_not_found',
     'dispute_not_found',
+    'failure_not_found',
+    'unauthorized',
     'receipt_not_found',
     'attester_not_found',
     'sponsor_not_found',
@@ -45,6 +47,11 @@ exports.API_ERROR_CODES = [
     'maintenance_mode',
     'internal_error',
     'stream_full',
+    // Signed admin endpoint refusals (#475).
+    'admin_disabled',
+    'admin_signature_required',
+    'admin_signature_invalid',
+    'indexer_not_initialized',
 ];
 /** Whether an `ApiError.error` is one of the codes the API documents. */
 function isApiErrorCode(code) {

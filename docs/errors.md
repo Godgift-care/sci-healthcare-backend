@@ -122,6 +122,35 @@ the `allowed` list.
 
 `404`. The matching desk has never seen this sponsor.
 
+### failure_not_found
+
+`404`. No unresolved projection failure has this id; it was never recorded, or it has since been
+resolved.
+
+## Not allowed
+
+### unauthorized
+
+`401`. The route needs an operator API key. Send one in `x-api-key` that is listed in
+`OPERATOR_API_KEY_HASHES`.
+
+### admin_disabled
+
+`503`. The signed admin surface is disabled because `ADMIN_SIGNING_SECRET` is not configured.
+
+### admin_signature_required
+
+`401`. A signed admin request needs both `X-Admin-Timestamp` and `X-Admin-Signature` headers.
+
+### admin_signature_invalid
+
+`401`. The admin request signature, timestamp or key is invalid, or the timestamp is stale.
+
+### indexer_not_initialized
+
+`409`. The indexer cursor row does not exist yet; start the indexer once before pausing or
+resuming it.
+
 ## Try again later
 
 ### rate_limited

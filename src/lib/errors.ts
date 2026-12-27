@@ -80,6 +80,8 @@ export const PROBLEM_TITLES: Readonly<Record<string, string>> = {
   voucher_not_found: 'Voucher not found',
   receipt_not_found: 'Receipt not found',
   dispute_not_found: 'Dispute not found',
+  failure_not_found: 'Failure not found',
+  unauthorized: 'Unauthorized',
   attester_not_found: 'Attester not found',
   sponsor_not_found: 'Sponsor not found',
   route_not_found: 'Route not found',
@@ -89,6 +91,10 @@ export const PROBLEM_TITLES: Readonly<Record<string, string>> = {
   database_unavailable: 'Database unavailable',
   maintenance_mode: 'Service under maintenance',
   stream_full: 'Too many open streams',
+  admin_disabled: 'Admin API disabled',
+  admin_signature_required: 'Admin signature required',
+  admin_signature_invalid: 'Admin signature invalid',
+  indexer_not_initialized: 'Indexer not initialized',
 };
 
 /** Each code has a section in this page, so a problem's `type` can be opened. */

@@ -55,6 +55,8 @@ export type Provider = {
   /** Funded and Claimed vouchers right now; with `capacity`, the headroom. */
   openVouchers: number;
   services: Service[];
+  /** When the indexer last wrote the clinic: the next `updatedSince` (#234). */
+  updatedAt: string | Date;
   /**
    * Never served by the API: the provider routes emit the coordinates inside
    * `metadata`, and this top-level field exists so a hand-built or
@@ -192,6 +194,8 @@ export type Voucher = {
   disputeOutcome: string | null;
   settledNet: string | null;
   settledFee: string | null;
+  /** When the indexer last wrote the voucher: the next `updatedSince` (#234). */
+  updatedAt: string | Date;
   refundableAt?: string | Date | null;
   isSettleable: boolean;
   isRefundable: boolean;
@@ -503,6 +507,8 @@ export const API_ERROR_CODES = [
   'service_not_found',
   'voucher_not_found',
   'dispute_not_found',
+  'failure_not_found',
+  'unauthorized',
   'receipt_not_found',
   'attester_not_found',
   'sponsor_not_found',
@@ -514,6 +520,11 @@ export const API_ERROR_CODES = [
   'maintenance_mode',
   'internal_error',
   'stream_full',
+  // Signed admin endpoint refusals (#475).
+  'admin_disabled',
+  'admin_signature_required',
+  'admin_signature_invalid',
+  'indexer_not_initialized',
 ] as const;
 
 /** One of the documented `error` codes; see `API_ERROR_CODES`. */
@@ -576,6 +587,11 @@ export type ListProvidersParams = {
   status?: 'Pending' | 'Active' | 'Suspended' | 'Retired';
   country?: string;
   q?: string;
+  /** Clinics written at or after this ISO 8601 instant, inclusive (#234). */
+  updatedSince?: string;
+  /** `updated` pages by last write, oldest first by default (#234). */
+  sort?: 'name' | 'registered' | 'country' | 'updated';
+  order?: 'asc' | 'desc';
   cursor?: string;
   limit?: number;
   offset?: number;
@@ -603,12 +619,22 @@ export type ListVouchersParams = {
   funder?: string;
   provider?: string;
   beneficiaryRef?: string;
+  serviceCode?: number;
   status?: VoucherStatus[] | string;
   createdFrom?: string;
   createdTo?: string;
   minAmount?: string;
   maxAmount?: string;
-  sort?: 'createdAt' | 'expiresAt' | 'amount';
+  /** Vouchers this attester signed off (#232). */
+  attester?: string;
+  /** How a resolved dispute ended (#233). */
+  disputeOutcome?: 'Funder' | 'Provider';
+  /** The reason code a dispute was raised with (#233). */
+  disputeReason?: number;
+  /** Rows written at or after this ISO 8601 instant, inclusive (#234). */
+  updatedSince?: string;
+  /** `updated` pages by last write, oldest first by default (#234). */
+  sort?: 'createdAt' | 'expiresAt' | 'amount' | 'updated';
   order?: 'asc' | 'desc';
   cursor?: string;
   limit?: number;
@@ -640,6 +666,7 @@ export type CsvVouchersParams = {
   funder?: string;
   provider?: string;
   beneficiaryRef?: string;
+  serviceCode?: number;
   status?: VoucherStatus[] | string;
 };
 
