@@ -189,6 +189,11 @@ function deliveryRow(url: string, event: WebhookEvent): Prisma.WebhookDeliveryCr
   return { ...common, provider: event.provider, status: event.status };
 }
 
+/** Hex HMAC-SHA256 of `body` under `secret`. */
+export function signWebhook(body: string, secret: string): string {
+  return createHmac('sha256', secret).update(body).digest('hex');
+}
+
 /**
  * The `x-sci-signature` value for `body`: one digest per key, in order.
  *
@@ -256,8 +261,6 @@ export async function enqueueWebhook(
   // one clinic's `voucher_settled` does not get a row it will never be sent.
   const targets = endpoints.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
-  // One row per endpoint. The columns mirror the payload for triage, so the
-  // voucher, clinic and service variants each fill the ones they have.
   await tx.webhookDelivery.createMany({
     data: targets.map((endpoint) => deliveryRow(endpoint.url, event)),
   });
@@ -709,10 +712,7 @@ export class WebhookDispatcher {
   private async post(row: OutboxRow, attempts: number): Promise<Response> {
     const headers: Record<string, string> = {
       'content-type': 'application/json',
-      // One digest per configured key, so a receiver can verify with the key
-      // it holds while keys rotate (#262).
       [WEBHOOK_SIGNATURE_HEADER]: webhookSignatureHeader(row.payload, this.secretsFor(row.url)),
-      // Stable across retries, so a receiver can drop a duplicate (#261).
       [WEBHOOK_DELIVERY_ID_HEADER]: row.id,
       [WEBHOOK_ATTEMPT_HEADER]: String(attempts),
     };
@@ -756,10 +756,12 @@ export class WebhookDispatcher {
       if (blocked !== null) {
         error = blocked.message;
         retryable = !blocked.permanent;
+        this.circuit.recordFailure(row.url);
         throw new Error(error);
       }
 
       const res = await this.post(row, attempts);
+      outcome = res.ok ? 'success' : 'http_error';
 
       if (res.ok) {
         outcome = 'success';
@@ -802,22 +804,13 @@ export class WebhookDispatcher {
         retryable = true;
         this.circuit.recordFailure(row.url);
       }
+      this.circuit.recordFailure(row.url);
     } finally {
       webhookDeliveryDuration.observe(
         { endpoint, outcome },
         Math.max(0, (performance.now() - startedAt) / 1000),
       );
       webhookDeliveriesTotal.inc({ endpoint, outcome });
-    }
-
-    // Counted for every attempt that reached the endpoint, successful or not.
-    // The label is the hashed endpoint, never its URL or credentials.
-    if (outcome !== 'success') {
-      webhookDeliveriesTotal.inc({ endpoint, outcome });
-      webhookDeliveryDuration.observe(
-        { endpoint, outcome },
-        (performance.now() - startedAt) / 1000,
-      );
     }
 
     const abandoned = !retryable || attempts >= this.maxAttempts;

@@ -66,7 +66,8 @@ import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { openapiDocsTransform } from './lib/openapi.js';
 import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
-import { parseAdminSecrets } from './lib/admin-signature.js';
+import { openapiDocsTransform } from './lib/openapi.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
 import { adminRoutes } from './routes/admin.js';
 import { attesterRoutes } from './routes/attesters.js';
@@ -256,6 +257,7 @@ async function registerRoutes(
   adminSecrets: readonly string[],
 ): Promise<void> {
   await scope.register(healthRoutes);
+  await scope.register(adminRoutes);
   await scope.register(providerRoutes);
   await scope.register(serviceRoutes);
   await scope.register(voucherRoutes);

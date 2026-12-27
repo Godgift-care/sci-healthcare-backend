@@ -84,6 +84,7 @@ shared cache never hands one client's French error to another who asked in Swahi
 | `GET /providers/:address` | One clinic and its service catalogue, plus its cached off-chain `metadata` |
 | `GET /providers/:address/onboarding` | Verification status, missing required documents and ordered next steps for completing onboarding |
 | `GET /providers/:address/stats` | A clinic's vouchers by status, total settled value, and median claim/attestation times |
+| `GET /providers/:address/analytics` | Daily, weekly or monthly aggregates of vouchers served, settled amounts and ratings |
 | `GET /providers/:address/history` | Every status transition for a clinic, oldest first |
 | `GET /providers/:address/services` | A clinic's price list on its own, cheapest first; `active`, `sort` and `order` filters |
 | `GET /providers/:address/services/:code/history` | Every observed price for a service, oldest first |
@@ -91,6 +92,8 @@ shared cache never hands one client's French error to another who asked in Swahi
 | `GET /attesters/:address` | One attester with its attestation count |
 | `GET /sponsors` | Sponsors of the matching-funding desk, most recently seen first, with what each has matched; empty while `SPONSOR_CONTRACT_ID` is unset |
 | `GET /sponsors/:address` | One sponsor: its terms, its last reported balance and its match totals |
+| `GET /sponsors/:address/impact` | A sponsor's total matched amount, beneficiaries reached and geographic distribution |
+| `GET /admin/audit-log` | Paginated audit trail of admin actions: parameter changes, dispute resolutions and pauses |
 | `GET /vouchers` | Vouchers by `funder`, `provider`, `beneficiaryRef` or `status`; `?include=receipt,provider` embeds related records |
 | `GET /vouchers/:id` | One voucher, with its care receipt if settled, attester and dispute outcome; `?include=receipt,provider` embeds the canonical forms |
 | `GET /vouchers/:id/events` | Every contract event for a voucher, oldest first, with transaction hashes |

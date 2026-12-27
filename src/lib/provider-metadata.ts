@@ -58,13 +58,7 @@ export const METADATA_MAX_REDIRECTS = 5;
 export const METADATA_STATUSES = ['pending', 'ok', 'failed'] as const;
 export type MetadataStatus = (typeof METADATA_STATUSES)[number];
 
-/**
- * Short, stable codes for why a fetch was rejected (#271, #272).
- *
- * These are what the API exposes; the remote body, a status line or a raw
- * `Error.message` never is. A clinic reads the code to fix its link, and an
- * operator alerts on it without parsing prose.
- */
+/** Short, stable codes for why a fetch was rejected (#271, #272). */
 export const METADATA_ERROR_CODES = [
   'invalid_url',
   'unsupported_scheme',
@@ -387,11 +381,7 @@ export async function fetchProviderMetadata(
   const timeoutMs = opts.timeoutMs ?? METADATA_FETCH_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? METADATA_MAX_BYTES;
   const allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
-
-  // http(s) is used as published; an `ipfs://` pointer goes through the
-  // configured gateway (#269). An unusable URI or scheme is a permanent
-  // rejection, so it carries the code to store.
-  const url = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
+  const target = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
 
   let res: Response;
   let current = target;
@@ -406,10 +396,9 @@ export async function fetchProviderMetadata(
       });
     } catch (err) {
       if (err instanceof UnsafeDestinationError) {
-        // A destination inside a private range is a misconfigured pointer,
-        // not a transient failure: it carries the permanent `invalid_url`.
         throw new MetadataFetchError('invalid_url', `metadata fetch refused: ${err.message}`);
       }
+      if (err instanceof MetadataFetchError) throw err;
       throw err;
     }
 
@@ -426,9 +415,13 @@ export async function fetchProviderMetadata(
     } catch (err) {
       if (err instanceof MetadataFetchError) throw err;
       const cause = err as Error & { name?: string };
-      throw cause.name === 'TimeoutError' || cause.name === 'AbortError'
-        ? new MetadataFetchError('timeout', `metadata fetch timed out after ${timeoutMs}ms`)
-        : new MetadataFetchError('fetch_failed', `metadata fetch failed: ${cause.message}`);
+      const timedOut = cause.name === 'TimeoutError' || cause.name === 'AbortError';
+      throw new MetadataFetchError(
+        timedOut ? 'timeout' : 'fetch_failed',
+        timedOut
+          ? `metadata fetch timed out after ${timeoutMs}ms`
+          : `metadata fetch failed: ${cause.message}`,
+      );
     }
 
     if (!isRedirect(res.status)) break;
@@ -436,12 +429,12 @@ export async function fetchProviderMetadata(
     const location = res.headers.get('location');
     if (!location)
       throw new MetadataFetchError(
-        'http_error',
+        'fetch_failed',
         `metadata redirect returned HTTP ${res.status} without a Location`,
       );
     if (redirects >= METADATA_MAX_REDIRECTS) {
       throw new MetadataFetchError(
-        'http_error',
+        'fetch_failed',
         `metadata fetch followed more than ${METADATA_MAX_REDIRECTS} redirects`,
       );
     }
@@ -449,7 +442,7 @@ export async function fetchProviderMetadata(
     try {
       next = new URL(location, target);
     } catch {
-      throw new MetadataFetchError('http_error', 'metadata redirect Location is not a valid URL');
+      throw new MetadataFetchError('fetch_failed', 'metadata redirect Location is not a valid URL');
     }
     target = next;
   }
@@ -553,7 +546,7 @@ export type RefreshOptions = {
   ipfsGatewayUrl?: string;
   /** How old a document may get before it is re-requested (#270). */
   refreshMs?: number;
-  /** Overrides `IPFS_GATEWAY_URL` for one pass (tests, scripts). */
+  /** Overrides `IPFS_GATEWAY_URL` for one refresh (tests, scripts). */
   ipfsGatewayUrl?: string;
   /** Allow loopback/private destinations; defaults to WEBHOOK_ALLOW_PRIVATE. */
   allowPrivate?: boolean;

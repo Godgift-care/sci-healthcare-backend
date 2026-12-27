@@ -128,13 +128,6 @@ The image runs as the unprivileged `node` user. Override any environment value
 | You want to know what data this holds | [Privacy policy](docs/privacy.md) · [API versioning policy](docs/api-policy.md) |
 | You are contributing | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
-Optional integrator API keys only identify a caller to the rate limiter; they do
-not authenticate or authorize anything, because the API is public and
-read-only. `npm run apikey:new -- <name>` prints the hash to put in
-`API_KEY_HASHES`; clients send the secret as `x-api-key` and then get
-`RATE_LIMIT_KEYED_MAX` requests a minute instead of the public budget. Both
-variables are documented in [Environment](docs/environment.md).
-
 ## Running the indexer and the API separately
 
 One process runs the API and the indexer by default (`npm start`). That is the

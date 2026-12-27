@@ -19,14 +19,11 @@ describe('database query duration metrics (#218)', () => {
     );
     expect(result[0]?.beneficiaryRef).toBe(sensitive);
     expect(warning).not.toHaveBeenCalled();
+    expect((databaseQueryDuration as unknown as { labelNames: string[] }).labelNames).toEqual([
+      'model',
+      'operation',
+    ]);
     const metric = await databaseQueryDuration.get();
-    // The label set is fixed: a model and an operation, never a query value.
-    // Histogram buckets add `le`; the count and sum series carry only ours.
-    const observed = metric.values.filter((v) => !('le' in v.labels));
-    expect(observed.length).toBeGreaterThan(0);
-    for (const value of observed) {
-      expect(Object.keys(value.labels).sort()).toEqual(['model', 'operation']);
-    }
     expect(JSON.stringify(metric.values)).not.toContain(sensitive);
     expect(
       metric.values.some((v) => v.labels.model === 'Voucher' && v.labels.operation === 'findMany'),
