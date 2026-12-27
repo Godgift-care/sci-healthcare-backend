@@ -15,6 +15,14 @@ on:
     types: [opened, synchronize, reopened, labeled, ready_for_review]
   # Maintainers: scan a pull request on demand (e.g. one opened before the
   # scan existed, or after changing the settings).
+  #
+  # Read the input as `github.event.inputs.pr`, never `inputs.pr`: the
+  # `inputs` context does not exist on a `pull_request_target` run, and
+  # `concurrency` is evaluated before any job starts, so referencing it
+  # there fails the whole run at startup — no job, no logs, and no
+  # `security-scan` status, which leaves every pull request waiting on a
+  # required check that can never arrive. `github.event.inputs` is valid on
+  # every event and is simply null when the run was not dispatched.
   workflow_dispatch:
     inputs:
       pr:
@@ -28,7 +36,7 @@ permissions:
   statuses: write
 
 concurrency:
-  group: security-scan-${{ github.event.pull_request.number || inputs.pr }}
+  group: security-scan-${{ github.event.pull_request.number || github.event.inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -45,7 +53,7 @@ jobs:
         id: pr
         uses: actions/github-script@v8
         env:
-          PR_INPUT: ${{ inputs.pr }}
+          PR_INPUT: ${{ github.event.inputs.pr }}
         with:
           script: |
             const pr = context.payload.pull_request
