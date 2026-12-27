@@ -104,6 +104,8 @@ function genReqId(req: IncomingMessage): string {
 const QUIET_PROBE_PATHS = new Set([
   '/health',
   '/v1/health',
+  '/health/details',
+  '/v1/health/details',
   '/ready',
   '/v1/ready',
   '/metrics',
