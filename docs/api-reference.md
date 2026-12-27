@@ -73,6 +73,7 @@ shared cache never hands one client's French error to another who asked in Swahi
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /health` | Liveness |
+| `GET /health/details` | Structured per-dependency status and timing (database, RPC, webhook queue, indexer lag) for dashboards and on-call; excluded from request logs and never exposes secrets |
 | `GET /ready` | Readiness; 503 once the indexer trails by more than `READY_MAX_LAG_LEDGERS`, a failed event is dead-lettered, or a webhook delivery is stuck in the outbox |
 | `GET /version` | Build version and commit, network, RPC endpoints, contract ids, indexer start ledger and process start time |
 | `GET /stats` | Protocol counters for the dashboard |
@@ -226,6 +227,15 @@ on-chain registry and are XML-escaped on the way out.
 
 ## Response behaviour
 
+Optional fields follow one policy, documented in
+[the API policy](api-policy.md#optional-fields-and-absent-values): a field in
+the response shape is always present and is `null` when it has no value; it is
+omitted only when the request or response variant does not include it (for
+example `?fields=`, `?include=`, `total` without `?count=true`, or
+`beneficiaryRef` on a clinic receipt view). On `/vouchers`, `/providers`,
+`/receipts` and `/sponsors`, `nextCursor` is always present and is `null` on
+the last page, including the last offset page.
+
 List routes (`/vouchers`, `/vouchers/due`, `/providers`, `/receipts`) and
 `/feed.xml` — which scans the same read model — are limited to 30 requests
 per minute per client; other routes default to 120, while `/health` and `/ready`
@@ -240,7 +250,7 @@ reader that polls every minute costs one read per five seconds. They send
 derived from the indexer's last ledger and the exact request URL, so a reload
 with a matching `If-None-Match` gets `304 Not Modified` without the API touching
 the read model. A newly indexed ledger changes every tag, and a different filter
-is a different tag. `/health`, `/ready`, `/metrics` and `/openapi.json` are
+is a different tag. `/health`, `/health/details`, `/ready`, `/metrics` and `/openapi.json` are
 `Cache-Control: no-store`, as is every error response. Nothing is cached
 server-side, so any instance can validate a tag produced by another.
 
@@ -282,6 +292,23 @@ composed or sent, and refuse a payload that carries a beneficiary reference.
   ```
   ```json
   { "status": "ok", "version": "0.2.0", "commit": "a1b2c3d", "uptimeSeconds": 3600 }
+  ```
+- **`GET /health/details`**: Structured per-dependency health report (database, RPC, webhook queue, indexer lag) with status and timing (`durationMs`) for dashboards and on-call. Returns `200` when all dependencies are healthy and `503` when any dependency is degraded or unreachable; excluded from 2xx request logs and never leaks secrets or raw driver errors.
+  ```bash
+  curl http://localhost:8080/v1/health/details
+  ```
+  ```json
+  {
+    "status": "ok",
+    "checkedAt": "2026-11-18T16:34:28.834Z",
+    "durationMs": 4.12,
+    "dependencies": {
+      "database": { "status": "ok", "durationMs": 1.05, "failedEvents": 0, "reconcileMismatches": 0, "reconcile": "ok", "error": null },
+      "rpc": { "status": "ok", "durationMs": 3.84, "activeEndpoint": "http://localhost:8000/soroban/rpc", "endpointsConfigured": 1, "latestLedger": 5000000, "error": null },
+      "webhooks": { "status": "ok", "durationMs": 1.18, "enabled": true, "pending": 0, "stale": 0, "abandoned": 0, "oldestPendingAgeSeconds": null, "maxPendingAgeSeconds": 900, "breakers": [], "error": null },
+      "indexer": { "status": "ok", "durationMs": 0.42, "state": "ok", "indexedLedger": 5000000, "latestLedger": 5000000, "lagLedgers": 0, "maxLagLedgers": 120, "paused": false, "gap": null, "updatedAt": "2026-11-18T16:34:25.000Z", "error": null }
+    }
+  }
   ```
 - **`GET /ready`**: Readiness probe checking database connectivity and indexer sync lag.
   ```bash
