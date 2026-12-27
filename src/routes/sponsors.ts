@@ -1,14 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import {
-  cursorParam,
-  decodeCursor,
-  deprecateOffset,
-  encodeCursor,
-  limitParam,
-  nextPageLink,
-} from '../lib/cursor.js';
+import { listPrisma as prisma } from '../db.js';
+import { cursorParam, decodeCursor, encodeCursor, limitParam } from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
 import { applyFields, parseFields } from '../lib/fields.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../lib/rate-limits.js';

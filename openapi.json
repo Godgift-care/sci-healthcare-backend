@@ -5459,6 +5459,129 @@
         }
       }
     },
+    "/v1/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contract events emitted by one transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is rejected.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "`error: invalid_query` when the hash is not exactly 64 hexadecimal characters."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/receipts": {
       "get": {
         "responses": {
@@ -7187,359 +7310,39 @@
         }
       }
     },
-    "/v1/admin/indexer/pause": {
-      "post": {
-        "summary": "Pause the indexer",
+    "/v1/webhooks/deliveries": {
+      "get": {
+        "summary": "List recent webhook deliveries for the calling integrator",
         "tags": [
-          "admin"
+          "webhooks"
         ],
-        "description": "Pauses the durable indexer cursor without a redeploy. Requires `X-Admin-Timestamp` and `X-Admin-Signature` headers; the signature is the hex HMAC-SHA256 of `<timestamp>.<raw request body>`. The optional JSON body may carry a short `reason` (1-500 characters) for the audit log.",
+        "description": "Requires a valid `x-api-key` header whose integrator name owns at least one `WEBHOOK_ENDPOINTS` entry. Returns only that integrator’s deliveries, newest first, with delivery status, attempts and timestamps. Paginated with `limit` and a keyset `cursor`; a `Link` header carries `rel=\"next\"` when more rows exist.",
         "responses": {
           "200": {
-            "description": "The indexer is now paused at its current ledger. Admin calls must carry `X-Admin-Timestamp` (Unix seconds) and `X-Admin-Signature` (hex HMAC-SHA256 of `<timestamp>.<raw request body>`). The optional body may include a short `reason`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "paused": {
-                      "type": "boolean"
-                    },
-                    "lastLedger": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    }
-                  },
-                  "required": [
-                    "paused",
-                    "lastLedger"
-                  ],
-                  "additionalProperties": false
-                },
-                "example": {
-                  "paused": true,
-                  "lastLedger": 4465530
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
-                  "title": "Bad request",
-                  "status": 400,
-                  "detail": "Request body must be valid JSON",
-                  "instance": "/v1/admin/indexer/pause",
-                  "error": "bad_request",
-                  "message": "Request body must be valid JSON"
-                }
-              }
-            },
-            "description": "`error: bad_request` when the signed body is not valid JSON or contains a field outside the optional `reason` string (1-500 characters)."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#admin_signature_invalid",
-                  "title": "Admin signature invalid",
-                  "status": 401,
-                  "detail": "Admin request signature is invalid or was signed with an unknown key",
-                  "instance": "/v1/admin/indexer/pause",
-                  "error": "admin_signature_invalid",
-                  "message": "Admin request signature is invalid or was signed with an unknown key"
-                }
-              }
-            },
-            "description": "`admin_signature_required` when either signature header is missing, or `admin_signature_invalid` when the body, timestamp or signing key does not verify (including timestamps more than five minutes from server time)."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#indexer_not_initialized",
-                  "title": "Indexer not initialized",
-                  "status": 409,
-                  "detail": "IndexerState does not exist; start the indexer once before changing its pause state",
-                  "instance": "/v1/admin/indexer/pause",
-                  "error": "indexer_not_initialized",
-                  "message": "IndexerState does not exist; start the indexer once before changing its pause state"
-                }
-              }
-            },
-            "description": "`error: indexer_not_initialized` when no IndexerState row exists yet; start the indexer once before changing its pause state."
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
-                  "title": "Too many requests",
-                  "status": 429,
-                  "detail": "Too many requests",
-                  "instance": "/v1/admin/indexer/pause",
-                  "error": "rate_limited",
-                  "message": "Too many requests"
-                }
-              }
-            },
-            "description": "This IP has spent the route’s request budget. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds until the budget refills.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              },
-              "x-ratelimit-remaining": {
-                "description": "Requests left in the current window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 0
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
-                  "title": "Database unavailable",
-                  "status": 503,
-                  "detail": "Database is unavailable, retry in 5 seconds",
-                  "instance": "/v1/admin/indexer/pause",
-                  "error": "database_unavailable",
-                  "message": "Database is unavailable, retry in 5 seconds"
-                }
-              }
-            },
-            "description": "`error: admin_disabled` when `ADMIN_SIGNING_SECRET` is not configured, or `database_unavailable` when the read model cannot be reached (with `Retry-After`).",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 5
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/admin/indexer/resume": {
-      "post": {
-        "summary": "Resume the indexer",
-        "tags": [
-          "admin"
-        ],
-        "description": "Resumes a paused indexer from its saved cursor. Requires the same signed headers as `POST /admin/indexer/pause`.",
-        "responses": {
-          "200": {
-            "description": "The indexer is running again from its saved cursor. Requires the same `X-Admin-Timestamp` and `X-Admin-Signature` headers as `POST /admin/indexer/pause`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "paused": {
-                      "type": "boolean"
-                    },
-                    "lastLedger": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    }
-                  },
-                  "required": [
-                    "paused",
-                    "lastLedger"
-                  ],
-                  "additionalProperties": false
-                },
-                "example": {
-                  "paused": false,
-                  "lastLedger": 4465530
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
-                  "title": "Bad request",
-                  "status": 400,
-                  "detail": "Request body must be valid JSON",
-                  "instance": "/v1/admin/indexer/resume",
-                  "error": "bad_request",
-                  "message": "Request body must be valid JSON"
-                }
-              }
-            },
-            "description": "`error: bad_request` when the signed body is not valid JSON or contains a field outside the optional `reason` string (1-500 characters)."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#admin_signature_invalid",
-                  "title": "Admin signature invalid",
-                  "status": 401,
-                  "detail": "Admin request signature is invalid or was signed with an unknown key",
-                  "instance": "/v1/admin/indexer/resume",
-                  "error": "admin_signature_invalid",
-                  "message": "Admin request signature is invalid or was signed with an unknown key"
-                }
-              }
-            },
-            "description": "`admin_signature_required` when either signature header is missing, or `admin_signature_invalid` when the body, timestamp or signing key does not verify."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#indexer_not_initialized",
-                  "title": "Indexer not initialized",
-                  "status": 409,
-                  "detail": "IndexerState does not exist; start the indexer once before changing its pause state",
-                  "instance": "/v1/admin/indexer/resume",
-                  "error": "indexer_not_initialized",
-                  "message": "IndexerState does not exist; start the indexer once before changing its pause state"
-                }
-              }
-            },
-            "description": "`error: indexer_not_initialized` when no IndexerState row exists yet; start the indexer once before changing its pause state."
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
-                  "title": "Too many requests",
-                  "status": 429,
-                  "detail": "Too many requests",
-                  "instance": "/v1/admin/indexer/resume",
-                  "error": "rate_limited",
-                  "message": "Too many requests"
-                }
-              }
-            },
-            "description": "This IP has spent the route’s request budget. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds until the budget refills.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              },
-              "x-ratelimit-remaining": {
-                "description": "Requests left in the current window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 0
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
-                  "title": "Database unavailable",
-                  "status": 503,
-                  "detail": "Database is unavailable, retry in 5 seconds",
-                  "instance": "/v1/admin/indexer/resume",
-                  "error": "database_unavailable",
-                  "message": "Database is unavailable, retry in 5 seconds"
-                }
-              }
-            },
-            "description": "`error: admin_disabled` when `ADMIN_SIGNING_SECRET` is not configured, or `database_unavailable` when the read model cannot be reached (with `Retry-After`).",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 5
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/batch": {
-      "post": {
-        "summary": "Run several independent read requests in one call",
-        "tags": [
-          "batch"
-        ],
-        "description": "Runs up to 20 independent GET read requests server-side and returns their responses together in request order as `{ results: [{ status, body }] }`. Each sub-request is validated and rate-limited independently against its own route: a missing resource or validation error appears in that entry with its own status and error envelope, and a rate-limited entry answers `429` without failing the rest. Allowed sub-requests are JSON read routes (`/vouchers`, `/providers`, `/receipts`, `/services`, `/countries`, `/attesters`, `/sponsors`, `/governance`, `/deployments`, `/transactions`, `/stats`, `/version`, `/indexer`, `/health`, `/ready`), with or without the `/v1` prefix. Streaming and operational routes (`/stream`, CSVs, `/feed.xml`, `/metrics`, `/openapi.json`, `/docs`, `/schemas/...`) are rejected per item. Request body: `{ \"requests\": [{ \"path\": \"/v1/vouchers/1\" }, ...] }`; `url` is accepted as an alias for `path`.",
-        "responses": {
-          "200": {
-            "description": "Runs up to 20 independent GET read requests server-side and returns their responses in request order. The batch route itself answers 200 whenever the batch envelope is valid; each entry carries the sub-request’s own HTTP status and body, including 400 for an invalid or disallowed sub-request, 404 for a missing resource and 429 when that sub-request’s own rate limit is spent. Each sub-request is validated and rate-limited independently against its own route, exactly as a direct GET would be.",
+            "description": "Recent webhook deliveries for the calling integrator’s own endpoints, newest first. Requires a valid `x-api-key`; only rows whose URL belongs to an endpoint owned by that integrator are returned.",
             "content": {
               "application/json": {
                 "example": {
-                  "results": [
+                  "limit": 20,
+                  "nextCursor": null,
+                  "deliveries": [
                     {
-                      "status": 200,
-                      "body": {
-                        "id": "1",
-                        "status": "Funded",
-                        "amount": "30000000"
-                      }
-                    },
-                    {
-                      "status": 404,
-                      "body": {
-                        "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#voucher_not_found",
-                        "title": "Voucher not found",
-                        "status": 404,
-                        "detail": "Voucher not found",
-                        "instance": "/v1/vouchers/999999",
-                        "error": "voucher_not_found",
-                        "message": "Voucher not found"
-                      }
+                      "id": "0b6f1e0a-6a11-4ca3-9f8e-3b1d2a7c9e10",
+                      "event": "voucher_settled",
+                      "endpoint": "https://clinic.example/hooks",
+                      "status": "delivered",
+                      "eventStatus": "Settled",
+                      "attempts": 1,
+                      "voucherId": "42",
+                      "provider": null,
+                      "serviceCode": null,
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "lastError": null,
+                      "createdAt": "2026-11-18T16:23:09.725Z",
+                      "nextAttemptAt": "2026-11-18T16:23:09.725Z",
+                      "deliveredAt": "2026-11-18T16:23:10.125Z",
+                      "abandonedAt": null
                     }
                   ]
                 }
@@ -7548,47 +7351,39 @@
           },
           "400": {
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
-                  "title": "Invalid query parameters",
-                  "status": 400,
-                  "detail": "Invalid request body",
-                  "instance": "/v1/batch",
                   "error": "invalid_query",
-                  "message": "Invalid request body",
-                  "details": [
-                    {
-                      "code": "too_big",
-                      "maximum": 20,
-                      "inclusive": true,
-                      "origin": "array",
-                      "path": [
-                        "requests"
-                      ],
-                      "message": "Too big: expected array to have <=20 items"
-                    }
-                  ]
+                  "message": "Invalid query parameters"
                 }
               }
             },
-            "description": "`error: invalid_query` when the body is not `{ \"requests\": [...] }`, the array is empty or has more than 20 entries. A bad entry inside a valid batch does not reject the batch: it appears as its own `400` result with this same code."
+            "description": "`error: invalid_query` or `error: invalid_cursor` when the page size or cursor is malformed."
           },
-          "429": {
+          "401": {
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
-                  "title": "Too many requests",
-                  "status": 429,
-                  "detail": "Too many requests",
-                  "instance": "/v1/batch",
+                  "error": "unauthorized",
+                  "message": "A valid x-api-key header is required to read webhook delivery history"
+                }
+              }
+            },
+            "description": "`error: unauthorized` when the `x-api-key` header is missing or does not match a configured API key hash."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -7623,6 +7418,29 @@
                   "type": "integer"
                 },
                 "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
               }
             }
           }
@@ -13033,6 +12851,129 @@
         }
       }
     },
+    "/transactions/{hash}/events": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "hash",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contract events emitted by one transaction hash, in ledger order. An unknown hash returns an empty list; a malformed hash is rejected.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                  "total": 1,
+                  "events": [
+                    {
+                      "id": "demo-settled-9100000000002",
+                      "contract": "receipt",
+                      "name": "voucher_settled",
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "closedAt": "2026-11-18T16:23:09.725Z",
+                      "data": {
+                        "voucher_id": "9100000000002",
+                        "amount": "25000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "invalid_query",
+                  "message": "Invalid transaction hash"
+                }
+              }
+            },
+            "description": "`error: invalid_query` when the hash is not exactly 64 hexadecimal characters."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
+              }
+            }
+          }
+        }
+      }
+    },
     "/receipts": {
       "get": {
         "responses": {
@@ -14761,359 +14702,39 @@
         }
       }
     },
-    "/admin/indexer/pause": {
-      "post": {
-        "summary": "Pause the indexer",
+    "/webhooks/deliveries": {
+      "get": {
+        "summary": "List recent webhook deliveries for the calling integrator",
         "tags": [
-          "admin"
+          "webhooks"
         ],
-        "description": "Pauses the durable indexer cursor without a redeploy. Requires `X-Admin-Timestamp` and `X-Admin-Signature` headers; the signature is the hex HMAC-SHA256 of `<timestamp>.<raw request body>`. The optional JSON body may carry a short `reason` (1-500 characters) for the audit log.",
+        "description": "Requires a valid `x-api-key` header whose integrator name owns at least one `WEBHOOK_ENDPOINTS` entry. Returns only that integrator’s deliveries, newest first, with delivery status, attempts and timestamps. Paginated with `limit` and a keyset `cursor`; a `Link` header carries `rel=\"next\"` when more rows exist.",
         "responses": {
           "200": {
-            "description": "The indexer is now paused at its current ledger. Admin calls must carry `X-Admin-Timestamp` (Unix seconds) and `X-Admin-Signature` (hex HMAC-SHA256 of `<timestamp>.<raw request body>`). The optional body may include a short `reason`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "paused": {
-                      "type": "boolean"
-                    },
-                    "lastLedger": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    }
-                  },
-                  "required": [
-                    "paused",
-                    "lastLedger"
-                  ],
-                  "additionalProperties": false
-                },
-                "example": {
-                  "paused": true,
-                  "lastLedger": 4465530
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
-                  "title": "Bad request",
-                  "status": 400,
-                  "detail": "Request body must be valid JSON",
-                  "instance": "/v1/admin/indexer/pause",
-                  "error": "bad_request",
-                  "message": "Request body must be valid JSON"
-                }
-              }
-            },
-            "description": "`error: bad_request` when the signed body is not valid JSON or contains a field outside the optional `reason` string (1-500 characters)."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#admin_signature_invalid",
-                  "title": "Admin signature invalid",
-                  "status": 401,
-                  "detail": "Admin request signature is invalid or was signed with an unknown key",
-                  "instance": "/v1/admin/indexer/pause",
-                  "error": "admin_signature_invalid",
-                  "message": "Admin request signature is invalid or was signed with an unknown key"
-                }
-              }
-            },
-            "description": "`admin_signature_required` when either signature header is missing, or `admin_signature_invalid` when the body, timestamp or signing key does not verify (including timestamps more than five minutes from server time)."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#indexer_not_initialized",
-                  "title": "Indexer not initialized",
-                  "status": 409,
-                  "detail": "IndexerState does not exist; start the indexer once before changing its pause state",
-                  "instance": "/v1/admin/indexer/pause",
-                  "error": "indexer_not_initialized",
-                  "message": "IndexerState does not exist; start the indexer once before changing its pause state"
-                }
-              }
-            },
-            "description": "`error: indexer_not_initialized` when no IndexerState row exists yet; start the indexer once before changing its pause state."
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
-                  "title": "Too many requests",
-                  "status": 429,
-                  "detail": "Too many requests",
-                  "instance": "/v1/admin/indexer/pause",
-                  "error": "rate_limited",
-                  "message": "Too many requests"
-                }
-              }
-            },
-            "description": "This IP has spent the route’s request budget. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds until the budget refills.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              },
-              "x-ratelimit-remaining": {
-                "description": "Requests left in the current window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 0
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
-                  "title": "Database unavailable",
-                  "status": 503,
-                  "detail": "Database is unavailable, retry in 5 seconds",
-                  "instance": "/v1/admin/indexer/pause",
-                  "error": "database_unavailable",
-                  "message": "Database is unavailable, retry in 5 seconds"
-                }
-              }
-            },
-            "description": "`error: admin_disabled` when `ADMIN_SIGNING_SECRET` is not configured, or `database_unavailable` when the read model cannot be reached (with `Retry-After`).",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 5
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/indexer/resume": {
-      "post": {
-        "summary": "Resume the indexer",
-        "tags": [
-          "admin"
-        ],
-        "description": "Resumes a paused indexer from its saved cursor. Requires the same signed headers as `POST /admin/indexer/pause`.",
-        "responses": {
-          "200": {
-            "description": "The indexer is running again from its saved cursor. Requires the same `X-Admin-Timestamp` and `X-Admin-Signature` headers as `POST /admin/indexer/pause`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "paused": {
-                      "type": "boolean"
-                    },
-                    "lastLedger": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    }
-                  },
-                  "required": [
-                    "paused",
-                    "lastLedger"
-                  ],
-                  "additionalProperties": false
-                },
-                "example": {
-                  "paused": false,
-                  "lastLedger": 4465530
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#bad_request",
-                  "title": "Bad request",
-                  "status": 400,
-                  "detail": "Request body must be valid JSON",
-                  "instance": "/v1/admin/indexer/resume",
-                  "error": "bad_request",
-                  "message": "Request body must be valid JSON"
-                }
-              }
-            },
-            "description": "`error: bad_request` when the signed body is not valid JSON or contains a field outside the optional `reason` string (1-500 characters)."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#admin_signature_invalid",
-                  "title": "Admin signature invalid",
-                  "status": 401,
-                  "detail": "Admin request signature is invalid or was signed with an unknown key",
-                  "instance": "/v1/admin/indexer/resume",
-                  "error": "admin_signature_invalid",
-                  "message": "Admin request signature is invalid or was signed with an unknown key"
-                }
-              }
-            },
-            "description": "`admin_signature_required` when either signature header is missing, or `admin_signature_invalid` when the body, timestamp or signing key does not verify."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#indexer_not_initialized",
-                  "title": "Indexer not initialized",
-                  "status": 409,
-                  "detail": "IndexerState does not exist; start the indexer once before changing its pause state",
-                  "instance": "/v1/admin/indexer/resume",
-                  "error": "indexer_not_initialized",
-                  "message": "IndexerState does not exist; start the indexer once before changing its pause state"
-                }
-              }
-            },
-            "description": "`error: indexer_not_initialized` when no IndexerState row exists yet; start the indexer once before changing its pause state."
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
-                  "title": "Too many requests",
-                  "status": 429,
-                  "detail": "Too many requests",
-                  "instance": "/v1/admin/indexer/resume",
-                  "error": "rate_limited",
-                  "message": "Too many requests"
-                }
-              }
-            },
-            "description": "This IP has spent the route’s request budget. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds until the budget refills.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 29
-              },
-              "x-ratelimit-remaining": {
-                "description": "Requests left in the current window.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 0
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                },
-                "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#database_unavailable",
-                  "title": "Database unavailable",
-                  "status": 503,
-                  "detail": "Database is unavailable, retry in 5 seconds",
-                  "instance": "/v1/admin/indexer/resume",
-                  "error": "database_unavailable",
-                  "message": "Database is unavailable, retry in 5 seconds"
-                }
-              }
-            },
-            "description": "`error: admin_disabled` when `ADMIN_SIGNING_SECRET` is not configured, or `database_unavailable` when the read model cannot be reached (with `Retry-After`).",
-            "headers": {
-              "retry-after": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 5
-              }
-            }
-          }
-        }
-      }
-    },
-    "/batch": {
-      "post": {
-        "summary": "Run several independent read requests in one call",
-        "tags": [
-          "batch"
-        ],
-        "description": "Runs up to 20 independent GET read requests server-side and returns their responses together in request order as `{ results: [{ status, body }] }`. Each sub-request is validated and rate-limited independently against its own route: a missing resource or validation error appears in that entry with its own status and error envelope, and a rate-limited entry answers `429` without failing the rest. Allowed sub-requests are JSON read routes (`/vouchers`, `/providers`, `/receipts`, `/services`, `/countries`, `/attesters`, `/sponsors`, `/governance`, `/deployments`, `/transactions`, `/stats`, `/version`, `/indexer`, `/health`, `/ready`), with or without the `/v1` prefix. Streaming and operational routes (`/stream`, CSVs, `/feed.xml`, `/metrics`, `/openapi.json`, `/docs`, `/schemas/...`) are rejected per item. Request body: `{ \"requests\": [{ \"path\": \"/v1/vouchers/1\" }, ...] }`; `url` is accepted as an alias for `path`.",
-        "responses": {
-          "200": {
-            "description": "Runs up to 20 independent GET read requests server-side and returns their responses in request order. The batch route itself answers 200 whenever the batch envelope is valid; each entry carries the sub-request’s own HTTP status and body, including 400 for an invalid or disallowed sub-request, 404 for a missing resource and 429 when that sub-request’s own rate limit is spent. Each sub-request is validated and rate-limited independently against its own route, exactly as a direct GET would be.",
+            "description": "Recent webhook deliveries for the calling integrator’s own endpoints, newest first. Requires a valid `x-api-key`; only rows whose URL belongs to an endpoint owned by that integrator are returned.",
             "content": {
               "application/json": {
                 "example": {
-                  "results": [
+                  "limit": 20,
+                  "nextCursor": null,
+                  "deliveries": [
                     {
-                      "status": 200,
-                      "body": {
-                        "id": "1",
-                        "status": "Funded",
-                        "amount": "30000000"
-                      }
-                    },
-                    {
-                      "status": 404,
-                      "body": {
-                        "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#voucher_not_found",
-                        "title": "Voucher not found",
-                        "status": 404,
-                        "detail": "Voucher not found",
-                        "instance": "/v1/vouchers/999999",
-                        "error": "voucher_not_found",
-                        "message": "Voucher not found"
-                      }
+                      "id": "0b6f1e0a-6a11-4ca3-9f8e-3b1d2a7c9e10",
+                      "event": "voucher_settled",
+                      "endpoint": "https://clinic.example/hooks",
+                      "status": "delivered",
+                      "eventStatus": "Settled",
+                      "attempts": 1,
+                      "voucherId": "42",
+                      "provider": null,
+                      "serviceCode": null,
+                      "ledger": 2140512,
+                      "txHash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                      "lastError": null,
+                      "createdAt": "2026-11-18T16:23:09.725Z",
+                      "nextAttemptAt": "2026-11-18T16:23:09.725Z",
+                      "deliveredAt": "2026-11-18T16:23:10.125Z",
+                      "abandonedAt": null
                     }
                   ]
                 }
@@ -15122,47 +14743,39 @@
           },
           "400": {
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
-                  "title": "Invalid query parameters",
-                  "status": 400,
-                  "detail": "Invalid request body",
-                  "instance": "/v1/batch",
                   "error": "invalid_query",
-                  "message": "Invalid request body",
-                  "details": [
-                    {
-                      "code": "too_big",
-                      "maximum": 20,
-                      "inclusive": true,
-                      "origin": "array",
-                      "path": [
-                        "requests"
-                      ],
-                      "message": "Too big: expected array to have <=20 items"
-                    }
-                  ]
+                  "message": "Invalid query parameters"
                 }
               }
             },
-            "description": "`error: invalid_query` when the body is not `{ \"requests\": [...] }`, the array is empty or has more than 20 entries. A bad entry inside a valid batch does not reject the batch: it appears as its own `400` result with this same code."
+            "description": "`error: invalid_query` or `error: invalid_cursor` when the page size or cursor is malformed."
           },
-          "429": {
+          "401": {
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
                 },
                 "example": {
-                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
-                  "title": "Too many requests",
-                  "status": 429,
-                  "detail": "Too many requests",
-                  "instance": "/v1/batch",
+                  "error": "unauthorized",
+                  "message": "A valid x-api-key header is required to read webhook delivery history"
+                }
+              }
+            },
+            "description": "`error: unauthorized` when the `x-api-key` header is missing or does not match a configured API key hash."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
                   "error": "rate_limited",
                   "message": "Too many requests"
                 }
@@ -15197,6 +14810,29 @@
                   "type": "integer"
                 },
                 "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "error": "database_unavailable",
+                  "message": "Database is unavailable, retry in 5 seconds"
+                }
+              }
+            },
+            "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 5
               }
             }
           }

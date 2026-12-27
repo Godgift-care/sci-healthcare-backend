@@ -14,6 +14,8 @@ import { LIST_ROUTE_PUBLIC_MAX } from '../lib/rate-limits.js';
 import { APP_VERSION } from '../lib/version.js';
 import { webhookCircuit } from '../lib/webhooks.js';
 import { resetStatsCache } from '../routes/health.js';
+import { webhookCircuit } from '../lib/webhooks.js';
+import { APP_VERSION } from '../lib/version.js';
 import { server } from '../stellar/client.js';
 
 import { expectHealthBody } from './health-body.js';

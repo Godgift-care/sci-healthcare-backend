@@ -20,11 +20,11 @@ import {
   webhookDeliveriesTotal,
   webhookDeliveryDuration,
 } from './metrics.js';
-import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
-import { isTracingEnabled, traceContextHeaders, withSpan } from '../tracing.js';
+import { signWebhook } from './webhook-signature.js';
+import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
 
-export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
+export { signWebhook } from './webhook-signature.js';
 
 /**
  * Signed webhook notifications for voucher, clinic and service events.
@@ -209,7 +209,7 @@ export function webhookSignatureHeader(body: string, secrets: readonly string[])
  */
 export function endpointWantsEvent(
   endpoint: Pick<WebhookEndpoint, 'events' | 'provider'>,
-  event: { event: string; provider?: string | null },
+  event: { event: string; provider?: string | null | undefined },
 ): boolean {
   if (endpoint.events !== null && !endpoint.events.includes(event.event)) return false;
   if (endpoint.provider !== null && endpoint.provider !== (event.provider ?? null)) return false;
@@ -253,16 +253,9 @@ export async function enqueueWebhook(
   // one clinic's `voucher_settled` does not get a row it will never be sent.
   const targets = endpoints.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
-  const payload = JSON.stringify(webhookPayload(event));
-  for (const endpoint of targets) {
-    const row = deliveryRow(endpoint.url, event);
-    const id = event.eventId !== undefined ? deliveryId(event.eventId, endpoint.url) : row.id;
-    await tx.webhookDelivery.upsert({
-      where: { id },
-      create: { ...row, id, payload },
-      update: {},
-    });
-  }
+  await tx.webhookDelivery.createMany({
+    data: targets.map((endpoint) => deliveryRow(endpoint.url, event)),
+  });
 }
 
 /** Exponential backoff in milliseconds for the given attempt count. */
@@ -739,7 +732,7 @@ export class WebhookDispatcher {
     let retryable = true;
     const startedAt = performance.now();
     // Hash the configured endpoint's numeric index, never its URL or credentials.
-    const endpointIndex = this.endpoints.findIndex((candidate) => candidate.url === row.url);
+    const endpointIndex = this.endpoints.findIndex((endpoint) => endpoint.url === row.url);
     const endpoint =
       endpointIndex < 0
         ? 'unknown'

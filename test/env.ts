@@ -24,8 +24,8 @@ Object.assign(process.env, {
   // The URL is never dialled: tests inject their own fetch.
   WEBHOOK_URLS: 'https://clinic.example.test/webhooks',
   WEBHOOK_SECRET: 'test-webhook-secret-0123456789',
-  // Local fixture servers and the fake webhook host are private addresses.
-  // The guard is exercised explicitly in the tests that care about it.
+  // Fixture hosts in tests are local; the destination guard is exercised
+  // explicitly by the tests that want it.
   WEBHOOK_ALLOW_PRIVATE: 'true',
   API_KEY_HASHES: `test:${createHash('sha256').update('test-api-key-for-rate-limit-tests').digest('hex')}`,
   RATE_LIMIT_KEYED_MAX: '150',

@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { prisma } from '../db.js';
+import { bulkLoadRows } from './bulk-copy.js';
 
 type Db = Prisma.TransactionClient | PrismaClient;
 
@@ -261,19 +262,34 @@ export async function backfillDailyStats(db: Db = prisma): Promise<number> {
 
   await db.dailyStat.deleteMany();
 
-  for (const [date, acc] of byDate) {
-    await db.dailyStat.create({
-      data: {
-        date,
-        fundedCount: acc.fundedCount,
-        fundedAmount: acc.fundedAmount.toString(),
-        settledCount: acc.settledCount,
-        settledAmount: acc.settledAmount.toString(),
-        refundedCount: acc.refundedCount,
-        refundedAmount: acc.refundedAmount.toString(),
-      },
-    });
-  }
+  const rows = [...byDate].map(([date, acc]) => ({
+    date,
+    fundedCount: acc.fundedCount,
+    fundedAmount: acc.fundedAmount.toString(),
+    settledCount: acc.settledCount,
+    settledAmount: acc.settledAmount.toString(),
+    refundedCount: acc.refundedCount,
+    refundedAmount: acc.refundedAmount.toString(),
+  }));
+
+  // Large backfills use PostgreSQL COPY (#412); SQLite and small batches keep
+  // the multi-row insert path with identical resulting rows.
+  await bulkLoadRows({
+    table: 'DailyStat',
+    columns: [
+      'date',
+      'fundedCount',
+      'fundedAmount',
+      'settledCount',
+      'settledAmount',
+      'refundedCount',
+      'refundedAmount',
+    ],
+    rows,
+    fallback: async (batch) => {
+      if (batch.length > 0) await db.dailyStat.createMany({ data: [...batch] });
+    },
+  });
 
   return byDate.size;
 }

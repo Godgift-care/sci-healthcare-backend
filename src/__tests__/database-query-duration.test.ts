@@ -20,7 +20,7 @@ describe('database query duration metrics (#218)', () => {
     expect(result[0]?.beneficiaryRef).toBe(sensitive);
     expect(warning).not.toHaveBeenCalled();
     const metric = await databaseQueryDuration.get();
-    expect(Object.keys(metric.values[0]?.labels ?? {}).filter((label) => label !== 'le')).toEqual([
+    expect((databaseQueryDuration as unknown as { labelNames: string[] }).labelNames).toEqual([
       'model',
       'operation',
     ]);

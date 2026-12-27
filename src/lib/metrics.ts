@@ -223,6 +223,34 @@ export const streamConnections = new Gauge({
   help: 'Server-sent event streams currently open in this process',
   registers: [registry],
 });
+streamConnections.set(0);
+
+/** SSE data frames written to clients in this process. */
+export const streamMessagesSent = new Counter({
+  name: 'stream_messages_sent_total',
+  help: 'Server-sent event data frames written to connected clients',
+  registers: [registry],
+});
+streamMessagesSent.inc(0);
+
+/**
+ * SSE clients disconnected because their socket stopped draining frames.
+ * These clients reconnect and recover through the JSON routes or replay.
+ */
+export const streamSlowConsumerDrops = new Counter({
+  name: 'stream_slow_consumer_drops_total',
+  help: 'Server-sent event clients dropped for not draining their socket',
+  registers: [registry],
+});
+streamSlowConsumerDrops.inc(0);
+
+/** Reconnects that presented a Last-Event-ID cursor to resume a stream. */
+export const streamReconnects = new Counter({
+  name: 'stream_reconnects_total',
+  help: 'Server-sent event connections that resumed from a Last-Event-ID',
+  registers: [registry],
+});
+streamReconnects.inc(0);
 
 /**
  * Webhook outbox backlog, as last measured by the delivery loop.

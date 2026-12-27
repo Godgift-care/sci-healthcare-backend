@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 
 import type { FastifyInstance } from 'fastify';
 
+import { exportPrisma as prisma } from '../../db.js';
 import { fromBaseUnits } from '../../lib/amounts.js';
 import { csvRow } from '../../lib/csv.js';
 import { ApiError } from '../../lib/errors.js';

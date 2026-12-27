@@ -47,18 +47,11 @@ import {
 } from './lib/errors.js';
 import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
-import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
-import {
-  JSON_API_TYPE,
-  JsonApiIdMissingError,
-  jsonApiCollection,
-  negotiateJsonApi,
-  toJsonApiDocument,
-  toJsonApiErrors,
-} from './lib/json-api.js';
+import { apiKeyIdentityForHeader, parseApiKeyHashes } from './lib/api-keys.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { openapiDocsTransform } from './lib/openapi.js';
 import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
+import { routeClassForPath, runWithRouteClass } from './db.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
 import { parseAdminSecrets } from './lib/admin-signature.js';
 import { APP_VERSION } from './lib/version.js';
@@ -77,6 +70,7 @@ import { sponsorRoutes } from './routes/sponsors.js';
 import { streamRoutes } from './routes/stream.js';
 import { transactionRoutes } from './routes/transactions.js';
 import { voucherRoutes } from './routes/vouchers/index.js';
+import { webhookRoutes } from './routes/webhooks.js';
 import { DEFAULT_RATE_LIMIT } from './lib/rate-limits.js';
 import { extractTraceContext, runWithTraceContext, startSpan } from './tracing.js';
 
@@ -173,8 +167,7 @@ export type BuildAppOptions = {
 declare module 'fastify' {
   interface FastifyRequest {
     apiKeyId: string | null;
-    degradedStatus?: DegradedStatus;
-    traceSpan: Span | null;
+    apiKeyIntegrator: string | null;
   }
 }
 
@@ -254,9 +247,7 @@ async function registerRoutes(
   await scope.register(attesterRoutes);
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
-  await scope.register(failureRoutes);
-  await scope.register(adminRoutes, { secrets: adminSecrets });
-  await scope.register(batchRoutes);
+  await scope.register(webhookRoutes);
 }
 
 /**
@@ -423,10 +414,19 @@ export async function buildApp(
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
+  // Every request runs under its statement-timeout class (#409), so shared
+  // helpers that read through the exported `prisma` use the class's client.
+  app.addHook('onRequest', (req, _reply, done) => {
+    runWithRouteClass(routeClassForPath(req.url), () => done());
+  });
+
   const configuredApiKeys = parseApiKeyHashes(env.API_KEY_HASHES);
   app.decorateRequest('apiKeyId', null);
+  app.decorateRequest('apiKeyIntegrator', null);
   app.addHook('onRequest', (req, _reply, done) => {
-    req.apiKeyId = apiKeyIdForHeader(req.headers['x-api-key'], configuredApiKeys);
+    const identity = apiKeyIdentityForHeader(req.headers['x-api-key'], configuredApiKeys);
+    req.apiKeyId = identity?.hash ?? null;
+    req.apiKeyIntegrator = identity?.name ?? null;
     done();
   });
   // Context attaches onRequest after the API-key hook; the gate itself runs in
@@ -491,7 +491,6 @@ export async function buildApp(
   });
   await app.register(rateLimit, {
     ...DEFAULT_RATE_LIMIT,
-    // #249: emit the IETF draft `RateLimit-*` response headers on every route.
     enableDraftSpec: true,
     keyGenerator: (req) => (req.apiKeyId ? `api-key:${req.apiKeyId}` : req.ip),
   });

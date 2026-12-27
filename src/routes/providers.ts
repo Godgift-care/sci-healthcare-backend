@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
+import type { Prisma } from '@prisma/client';
+
+import { listPrisma as prisma } from '../db.js';
 import { compareBaseUnits, fromBaseUnits } from '../lib/amounts.js';
 import { nextAvailableSlots, parseServiceHours } from '../lib/availability.js';
 import { env } from '../env.js';

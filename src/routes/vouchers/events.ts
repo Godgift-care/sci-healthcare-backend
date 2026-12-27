@@ -1,8 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { ApiError } from '../../lib/errors.js';
-import * as contractEventRepository from '../../repositories/contract-events.js';
-import * as voucherRepository from '../../repositories/vouchers.js';
+import { listPrisma as prisma } from '../../db.js';
 
 export function registerVoucherEvents(app: FastifyInstance): void {
   /**
