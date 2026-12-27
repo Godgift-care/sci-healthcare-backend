@@ -44,7 +44,8 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `SOROBAN_RPC_URL` | No | — | `https://soroban-testnet.stellar.org` | Soroban RPC endpoint (used when `SOROBAN_RPC_URLS` is unset) |
 | `SOROBAN_RPC_URLS` | No | — | `https://rpc-a.example,https://rpc-b.example` | Comma-separated endpoints, tried in order on repeated failure |
 | `SOROBAN_RPC_MAX_FAILURES` | No | `3` | `3` | Consecutive failures against one endpoint before switching |
-| `INDEXER_ARCHIVE_RPC_URL` | No | — | `https://archive-rpc.example` | Optional full-history RPC used only by the backfill command; the live indexer never uses it |
+| `INDEXER_ARCHIVE_RPC_URL` | No | — | `https://archive-rpc.example` | Optional full-history RPC used by the backfill command and by automatic backfill of detected ledger gaps |
+| `INDEXER_NETWORKS` | No |  | `[{"name":"testnet","network":"testnet","schema":"testnet","rpcUrls":["https://soroban-testnet.stellar.org"],"registryContractId":"C...","voucherContractId":"C...","receiptContractId":"C..."}]` | Optional JSON array of networks to index in parallel into isolated schemas; blank uses the single `STELLAR_NETWORK` configuration |
 | `NETWORK_PASSPHRASE` | Yes | — | `Test SDF Network ; September 2015` | Network passphrase used when building contract-read simulations |
 | `REGISTRY_CONTRACT_ID` | Yes | — | `CAMU635NRFEHATJ6MTY5SI43IAZ43KHPFXAQDQAST2AHKCHLSGWHVE4V` | Clinic registry contract id; indexed for providers and admin history |
 | `VOUCHER_CONTRACT_ID` | Yes | — | `CBPUQN6CNJCNGPKNEXB7UM4T7RINKQB7HQI5CXEOSQ5EFRHE4G4VKPSQ` | Voucher escrow contract id; indexed for vouchers |
@@ -64,7 +65,7 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `SSE_MAX_CONNECTIONS` | No | `64` | `64` | Concurrent `GET /stream` connections one process will hold; past that the route answers `503 stream_full` |
 | `STATS_MIN_CELL` | No | `5` | `5` | Minimum voucher count per reporting cell for public aggregate stats routes; smaller cells are suppressed to prevent re-identification; `0` disables suppression |
 | `WEBHOOK_URLS` | No |  | `https://clinic.example/hooks` | Comma-separated endpoints sent a signed notification for each voucher event; blank (the default) disables webhooks. Ignored when `WEBHOOK_ENDPOINTS` is set |
-| `WEBHOOK_ENDPOINTS` | No |  | `[{"url":"https://clinic.example/hooks","secret":"a-long-random-string","events":["voucher_settled"],"provider":"G..."}]` | JSON array of per-endpoint objects (`url`, optional `secret`, `events`, `provider`); replaces `WEBHOOK_URLS` when set, and invalid JSON fails at startup |
+| `WEBHOOK_ENDPOINTS` | No |  | `[{"url":"https://clinic.example/hooks","secret":"a-long-random-string","events":["voucher_settled"],"provider":"G...","maxAttempts":3,"backoff":{"strategy":"linear","baseMs":10000,"maxMs":60000}}]` | JSON array of per-endpoint objects (`url`, optional `secret`, `events`, `provider`, `maxAttempts`, `backoff`/`backoffStrategy`/`baseMs`/`maxMs`); replaces `WEBHOOK_URLS` when set, and invalid JSON fails at startup |
 | `WEBHOOK_SECRET` | No |  | `a-long-random-string` | HMAC-SHA256 key for the `X-SCI-Signature` header; blank by default, required (min 16 characters) when an endpoint is set. Single-key form of `WEBHOOK_SECRETS` |
 | `WEBHOOK_SECRETS` | No |  | `new-key,old-key` | Comma-separated HMAC-SHA256 keys, newest first; every key signs each delivery so receivers can rotate without a synchronised cutover |
 | `WEBHOOK_ALLOW_PRIVATE` | No | `false` | `true` | Allow webhook and provider-metadata destinations in loopback/private/link-local/unique-local ranges; local development only |

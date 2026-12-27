@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
+import type { PrismaClient } from '@prisma/client';
+
 import { prisma } from '../db.js';
+
+/** The subset of the Prisma client the lease needs. */
+export type LeaseDb = Pick<PrismaClient, 'indexerState'>;
 
 /**
  * How long a lease survives without a refresh.
@@ -27,12 +32,15 @@ export const DEFAULT_LEASE_TTL_MS = 60_000;
 export class IndexerLease {
   readonly owner = randomUUID();
 
-  constructor(readonly ttlMs: number = DEFAULT_LEASE_TTL_MS) {}
+  constructor(
+    readonly ttlMs: number = DEFAULT_LEASE_TTL_MS,
+    private readonly db: LeaseDb = prisma,
+  ) {}
 
   /** Takes the lease if it is free, expired, or already ours. */
   async acquire(): Promise<boolean> {
     const now = new Date();
-    const { count } = await prisma.indexerState.updateMany({
+    const { count } = await this.db.indexerState.updateMany({
       where: {
         id: 1,
         OR: [
@@ -57,7 +65,7 @@ export class IndexerLease {
 
   /** Frees the lease on graceful shutdown so a peer takes over immediately. */
   async release(): Promise<void> {
-    await prisma.indexerState.updateMany({
+    await this.db.indexerState.updateMany({
       where: { id: 1, leaseOwner: this.owner },
       data: { leaseOwner: null, leaseExpiresAt: null },
     });

@@ -5,6 +5,8 @@ import { beginDraining, waitForDrain } from './lib/draining.js';
 import { startDatabaseMaintenanceScheduler } from './lib/db-maintenance.js';
 import { WebhookDispatcher } from './lib/webhooks.js';
 import { Indexer } from './stellar/indexer.js';
+import { buildMultiNetworkIndexer } from './stellar/multi-network.js';
+import { parseIndexerNetworks } from './stellar/networks.js';
 import { startTracingIfConfigured } from './tracing.js';
 
 /**
@@ -23,7 +25,13 @@ async function main(): Promise<void> {
   const app = await buildApp();
   await auditStartupStateSafely(app.log);
 
-  const indexer = new Indexer(app.log);
+  const networks = parseIndexerNetworks(env.INDEXER_NETWORKS, {
+    databaseUrl: env.DATABASE_URL,
+    pollMs: env.INDEXER_POLL_MS,
+    startLedger: env.INDEXER_START_LEDGER,
+  });
+  const indexer =
+    networks.length > 0 ? buildMultiNetworkIndexer(app.log, networks) : new Indexer(app.log);
   await indexer.start();
 
   // Webhook delivery runs on its own loop so a slow endpoint can never

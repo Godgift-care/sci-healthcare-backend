@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 import { parseAdminSecrets } from './lib/admin-signature.js';
 import { parseApiKeyHashes } from './lib/api-keys.js';
+import { parseIndexerNetworks } from './stellar/networks.js';
+import {
+  DEFAULT_WEBHOOK_RETRY,
+  type WebhookBackoffStrategy,
+  type WebhookRetryPolicy,
+} from './lib/webhook-retry.js';
 
 /**
  * Environment is validated once, at boot, and the process refuses to start
@@ -143,6 +149,11 @@ const envShape = z.object({
     blankToUndefined,
     z.string().refine(isValidHttpUrl).optional(),
   ),
+  /**
+   * Optional JSON array of networks to index in parallel into isolated
+   * schemas (#441). Blank keeps the single STELLAR_NETWORK configuration.
+   */
+  INDEXER_NETWORKS: z.string().default(''),
   NETWORK_PASSPHRASE: z.string().min(1),
 
   REGISTRY_CONTRACT_ID: z.string().length(56),
@@ -338,12 +349,19 @@ export type WebhookEndpoint = {
   events: readonly string[] | null;
   /** Clinic address this endpoint wants, or null for every clinic. */
   provider: string | null;
-  /**
-   * Integrator that owns this endpoint (#411). Must match an API-key name in
-   * `API_KEY_HASHES` for the history route to expose its deliveries.
-   */
-  integrator?: string | null;
+  /** Per-subscription retry policy; omitted means the dispatcher default (#443). */
+  retry?: WebhookRetryPolicy;
 };
+
+const backoffStrategySchema = z.enum(['exponential', 'linear', 'fixed']);
+
+const backoffConfigSchema = z
+  .object({
+    strategy: backoffStrategySchema.optional(),
+    baseMs: z.number().int().nonnegative().optional(),
+    maxMs: z.number().int().positive().optional(),
+  })
+  .strict();
 
 const webhookEndpointSchema = z
   .object({
@@ -351,28 +369,16 @@ const webhookEndpointSchema = z
     secret: z.string().optional(),
     events: z.array(z.string().min(1)).min(1).optional(),
     provider: z.string().optional(),
-    /** Owner of this endpoint for the delivery history route (#411). */
-    integrator: z
-      .string()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
-      .optional(),
-    /** Aliases accepted for integrator ownership. */
-    name: z
-      .string()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
-      .optional(),
-    tenant: z
-      .string()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
-      .optional(),
-    owner: z
-      .string()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
-      .optional(),
-    apiKey: z
-      .string()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
-      .optional(),
+    // Retry settings are accepted both as one object and as flat fields so a
+    // subscription can say {"maxAttempts":3,"backoff":{"strategy":"linear"}}
+    // or the shorter {"retryCount":3,"backoffStrategy":"linear"} form.
+    maxAttempts: z.number().int().min(1).max(100).optional(),
+    retryCount: z.number().int().min(1).max(100).optional(),
+    backoffStrategy: backoffStrategySchema.optional(),
+    strategy: backoffStrategySchema.optional(),
+    backoff: z.union([backoffStrategySchema, backoffConfigSchema]).optional(),
+    baseMs: z.number().int().nonnegative().optional(),
+    maxMs: z.number().int().positive().optional(),
   })
   // Strict: a misspelt `event` would otherwise silently mean "all events".
   .strict();
@@ -467,14 +473,34 @@ export function parseWebhookEndpoints(
         `WEBHOOK_ENDPOINTS entry ${i} has no secret and neither WEBHOOK_SECRETS nor WEBHOOK_SECRET is set`,
       );
     }
-    const integrator =
-      entry.integrator ?? entry.name ?? entry.tenant ?? entry.owner ?? entry.apiKey ?? null;
+    const backoff = typeof entry.backoff === 'object' ? entry.backoff : undefined;
+    const strategy: WebhookBackoffStrategy =
+      entry.backoffStrategy ??
+      (typeof entry.backoff === 'string' ? entry.backoff : backoff?.strategy) ??
+      entry.strategy ??
+      DEFAULT_WEBHOOK_RETRY.strategy;
+    const maxAttempts = entry.maxAttempts ?? entry.retryCount ?? DEFAULT_WEBHOOK_RETRY.maxAttempts;
+    const baseMs = entry.baseMs ?? backoff?.baseMs ?? DEFAULT_WEBHOOK_RETRY.baseMs;
+    const maxMs = entry.maxMs ?? backoff?.maxMs ?? DEFAULT_WEBHOOK_RETRY.maxMs;
+    if (maxMs < baseMs) {
+      throw new Error(
+        `WEBHOOK_ENDPOINTS entry ${i}: maxMs (${maxMs}) must be >= baseMs (${baseMs})`,
+      );
+    }
+    const hasRetryConfig =
+      entry.maxAttempts !== undefined ||
+      entry.retryCount !== undefined ||
+      entry.backoffStrategy !== undefined ||
+      entry.strategy !== undefined ||
+      entry.backoff !== undefined ||
+      entry.baseMs !== undefined ||
+      entry.maxMs !== undefined;
     return {
       url: entry.url,
       secrets,
       events: entry.events ?? null,
       provider: entry.provider ?? null,
-      ...(integrator !== null ? { integrator } : {}),
+      ...(hasRetryConfig ? { retry: { maxAttempts, strategy, baseMs, maxMs } } : {}),
     };
   });
 }
@@ -565,6 +591,13 @@ function load(): Env {
         '  Set SOROBAN_RPC_URLS to a comma-separated list, or SOROBAN_RPC_URL to one endpoint.',
     );
   }
+
+  // Validate the multi-network list at boot alongside the other variables.
+  parseIndexerNetworks(config.INDEXER_NETWORKS, {
+    databaseUrl: config.DATABASE_URL,
+    pollMs: config.INDEXER_POLL_MS,
+    startLedger: config.INDEXER_START_LEDGER,
+  });
 
   return {
     ...config,

@@ -156,9 +156,18 @@ const testQueryEvents: { emit: 'event'; level: 'query' }[] = testInstrumentation
  */
 const queryListeners = new Set<(sql: string) => void>();
 
-function baseClient(url: string): PrismaClient {
-  const base = new PrismaClient({
-    datasources: { db: { url } },
+/**
+ * Creates a client with the same extensions as the default one, pointed at
+ * `databaseUrl`. Multi-network indexing uses one of these per isolated schema
+ * (#441) so handlers still get `amountKey` and Decimal normalisation.
+ */
+export function createPrismaClient(databaseUrl: string = configuredDatabaseUrl): PrismaClient {
+  const client = new PrismaClient({
+    datasources: {
+      db: {
+        url: databaseUrl,
+      },
+    },
     log: [
       ...(env.LOG_LEVEL === 'debug'
         ? (['query', 'warn', 'error'] as const)
@@ -166,16 +175,14 @@ function baseClient(url: string): PrismaClient {
       ...testQueryEvents,
     ],
   });
+
   if (testInstrumentation) {
-    base.$on('query', (event) => {
+    client.$on('query', (event) => {
       for (const listener of queryListeners) listener(event.query);
     });
   }
-  return base;
-}
 
-function extendedClient(base: PrismaClient): PrismaClient {
-  return base.$extends({
+  return client.$extends({
     query: {
       $allModels: {
         $allOperations: async ({ model, operation, query, args }) => {
@@ -207,70 +214,7 @@ function extendedClient(base: PrismaClient): PrismaClient {
   }) as unknown as PrismaClient;
 }
 
-const defaultBase = baseClient(configuredDatabaseUrl);
-const defaultPrisma = extendedClient(defaultBase);
-const allBases = new Set<PrismaClient>([defaultBase]);
-
-const classClients = new Map<RouteClass, PrismaClient>([['default', defaultPrisma]]);
-
-/**
- * Returns the Prisma client configured for one route class (#409).
- *
- * SQLite ignores URL timeout parameters, so it keeps the single default
- * client and the insert path unchanged. On Postgres each class gets a lazy
- * client with its own `statement_timeout` and connection pool.
- */
-export function getPrismaForRouteClass(routeClass: RouteClass): PrismaClient {
-  const existing = classClients.get(routeClass);
-  if (existing) return existing;
-  if (!decimalColumns) {
-    classClients.set(routeClass, defaultPrisma);
-    return defaultPrisma;
-  }
-  const base = baseClient(databaseUrlForRouteClass(routeClass));
-  allBases.add(base);
-  const client = extendedClient(base);
-  classClients.set(routeClass, client);
-  return client;
-}
-
-/** Purpose-built clients used by the route modules. */
-export const listPrisma = getPrismaForRouteClass('list');
-export const statsPrisma = getPrismaForRouteClass('stats');
-export const exportPrisma = getPrismaForRouteClass('export');
-
-/**
- * Per-request context so existing `prisma` call sites route by class without
- * threading a client through every helper. Outside a request (indexer scripts,
- * tests) the default client is used.
- */
-const routeClassStorage = new AsyncLocalStorage<RouteClass>();
-
-export function runWithRouteClass<T>(routeClass: RouteClass, fn: () => T): T {
-  return routeClassStorage.run(routeClass, fn);
-}
-
-export function currentRouteClass(): RouteClass {
-  return routeClassStorage.getStore() ?? 'default';
-}
-
-/**
- * The default Prisma client unless a route class context is active.
- *
- * Direct model access (`prisma.voucher.findMany`) resolves against the active
- * client, so code shared by several routes automatically gets the right
- * statement timeout once it runs under `runWithRouteClass`.
- */
-export const prisma = new Proxy(defaultPrisma, {
-  get(_target, property): unknown {
-    const active =
-      currentRouteClass() === 'default'
-        ? defaultPrisma
-        : getPrismaForRouteClass(currentRouteClass());
-    const value: unknown = Reflect.get(active, property);
-    return typeof value === 'function' ? value.bind(active) : value;
-  },
-});
+export const prisma = createPrismaClient();
 
 export function onQuery(listener: (sql: string) => void): () => void {
   queryListeners.add(listener);
