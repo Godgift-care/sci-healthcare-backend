@@ -301,7 +301,9 @@ export function registerVoucherList(app: FastifyInstance): void {
       const hasNext = rows.length > limit;
       const page = hasNext ? rows.slice(0, limit) : rows;
       const last = page[page.length - 1];
-      const nextCursor = hasNext && last ? voucherCursor(last, sort, order) : undefined;
+      // Always present on the last offset page too: an absent value is null
+      // under the API field-presence policy, never an omitted key.
+      const nextCursor = hasNext && last ? voucherCursor(last, sort, order) : null;
       const link = nextPageLink(req.url, nextCursor);
       if (link) reply.header('link', link);
       return {

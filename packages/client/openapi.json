@@ -346,6 +346,176 @@
         }
       }
     },
+    "/v1/health/details": {
+      "get": {
+        "summary": "Detailed dependency health",
+        "tags": [
+          "health"
+        ],
+        "description": "Reports structured status and timing for each dependency — database, Soroban RPC, webhook queue and indexer lag — for dashboards and on-call triage, without exposing secrets or raw driver errors.",
+        "responses": {
+          "200": {
+            "description": "Every dependency — database, Soroban RPC, webhook queue and indexer lag — is healthy, with individual probe status and timing in milliseconds. Endpoints and error codes are sanitised so no credentials or secrets ever appear.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "ok",
+                  "checkedAt": "2026-11-18T16:34:28.834Z",
+                  "durationMs": 4.12,
+                  "dependencies": {
+                    "database": {
+                      "status": "ok",
+                      "durationMs": 1.05,
+                      "failedEvents": 0,
+                      "reconcileMismatches": 0,
+                      "reconcile": "ok",
+                      "error": null
+                    },
+                    "rpc": {
+                      "status": "ok",
+                      "durationMs": 3.84,
+                      "activeEndpoint": "http://localhost:8000/soroban/rpc",
+                      "endpointsConfigured": 1,
+                      "latestLedger": 5000000,
+                      "error": null
+                    },
+                    "webhooks": {
+                      "status": "ok",
+                      "durationMs": 1.18,
+                      "enabled": true,
+                      "pending": 0,
+                      "stale": 0,
+                      "abandoned": 0,
+                      "oldestPendingAgeSeconds": null,
+                      "maxPendingAgeSeconds": 900,
+                      "breakers": [],
+                      "error": null
+                    },
+                    "indexer": {
+                      "status": "ok",
+                      "durationMs": 0.42,
+                      "state": "ok",
+                      "indexedLedger": 5000000,
+                      "latestLedger": 5000000,
+                      "lagLedgers": 0,
+                      "maxLagLedgers": 120,
+                      "paused": false,
+                      "gap": null,
+                      "updatedAt": "2026-11-18T16:34:25.000Z",
+                      "error": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/health/details",
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "degraded",
+                  "checkedAt": "2026-11-18T16:34:28.834Z",
+                  "durationMs": 12.5,
+                  "dependencies": {
+                    "database": {
+                      "status": "ok",
+                      "durationMs": 1.12,
+                      "failedEvents": 0,
+                      "reconcileMismatches": 0,
+                      "reconcile": "ok",
+                      "error": null
+                    },
+                    "rpc": {
+                      "status": "error",
+                      "durationMs": 12.31,
+                      "activeEndpoint": "http://localhost:8000/soroban/rpc",
+                      "endpointsConfigured": 1,
+                      "latestLedger": null,
+                      "error": "rpc_unavailable"
+                    },
+                    "webhooks": {
+                      "status": "ok",
+                      "durationMs": 0.98,
+                      "enabled": true,
+                      "pending": 0,
+                      "stale": 0,
+                      "abandoned": 0,
+                      "oldestPendingAgeSeconds": null,
+                      "maxPendingAgeSeconds": 900,
+                      "breakers": [],
+                      "error": null
+                    },
+                    "indexer": {
+                      "status": "degraded",
+                      "durationMs": 0.45,
+                      "state": "unavailable",
+                      "indexedLedger": 5000000,
+                      "latestLedger": null,
+                      "lagLedgers": null,
+                      "maxLagLedgers": 120,
+                      "paused": false,
+                      "gap": null,
+                      "updatedAt": "2026-11-18T16:34:25.000Z",
+                      "error": "rpc_unavailable"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "One or more dependencies are degraded or unreachable. Each entry under `dependencies` reports its own status, probe timing and fixed machine-readable error code, never raw connection strings or secrets."
+          }
+        }
+      }
+    },
     "/v1/indexer": {
       "get": {
         "summary": "Public indexer status",
@@ -5300,6 +5470,7 @@
                   "total": 1,
                   "limit": 2,
                   "offset": 0,
+                  "nextCursor": null,
                   "totalSpend": "24375000",
                   "totalSpendDisplay": "2.4375000",
                   "receipts": [
@@ -6809,6 +6980,7 @@
                   "total": 1,
                   "limit": 50,
                   "offset": 0,
+                  "nextCursor": null,
                   "sponsors": [
                     {
                       "address": "GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
@@ -7622,6 +7794,176 @@
               }
             },
             "description": "Degraded, and `checks` says why: a database error string instead of `ok`, `failedEvents` above 0, `webhooks.state: backlog`, an `indexer` of `lagging`, `gap` or `paused`, or an `rpc` error. This is the route’s own diagnosis, not the shared error envelope, because a failed check is an answer rather than a rejected request."
+          }
+        }
+      }
+    },
+    "/health/details": {
+      "get": {
+        "summary": "Detailed dependency health",
+        "tags": [
+          "health"
+        ],
+        "description": "Reports structured status and timing for each dependency — database, Soroban RPC, webhook queue and indexer lag — for dashboards and on-call triage, without exposing secrets or raw driver errors.",
+        "responses": {
+          "200": {
+            "description": "Every dependency — database, Soroban RPC, webhook queue and indexer lag — is healthy, with individual probe status and timing in milliseconds. Endpoints and error codes are sanitised so no credentials or secrets ever appear.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "ok",
+                  "checkedAt": "2026-11-18T16:34:28.834Z",
+                  "durationMs": 4.12,
+                  "dependencies": {
+                    "database": {
+                      "status": "ok",
+                      "durationMs": 1.05,
+                      "failedEvents": 0,
+                      "reconcileMismatches": 0,
+                      "reconcile": "ok",
+                      "error": null
+                    },
+                    "rpc": {
+                      "status": "ok",
+                      "durationMs": 3.84,
+                      "activeEndpoint": "http://localhost:8000/soroban/rpc",
+                      "endpointsConfigured": 1,
+                      "latestLedger": 5000000,
+                      "error": null
+                    },
+                    "webhooks": {
+                      "status": "ok",
+                      "durationMs": 1.18,
+                      "enabled": true,
+                      "pending": 0,
+                      "stale": 0,
+                      "abandoned": 0,
+                      "oldestPendingAgeSeconds": null,
+                      "maxPendingAgeSeconds": 900,
+                      "breakers": [],
+                      "error": null
+                    },
+                    "indexer": {
+                      "status": "ok",
+                      "durationMs": 0.42,
+                      "state": "ok",
+                      "indexedLedger": 5000000,
+                      "latestLedger": 5000000,
+                      "lagLedgers": 0,
+                      "maxLagLedgers": 120,
+                      "paused": false,
+                      "gap": null,
+                      "updatedAt": "2026-11-18T16:34:25.000Z",
+                      "error": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#rate_limited",
+                  "title": "Too many requests",
+                  "status": 429,
+                  "detail": "Too many requests",
+                  "instance": "/v1/health/details",
+                  "error": "rate_limited",
+                  "message": "Too many requests"
+                }
+              }
+            },
+            "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+            "headers": {
+              "retry-after": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              },
+              "x-ratelimit-limit": {
+                "description": "Requests allowed for this route in the window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 120
+              },
+              "x-ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 0
+              },
+              "x-ratelimit-reset": {
+                "description": "Seconds until the window restarts.",
+                "schema": {
+                  "type": "integer"
+                },
+                "example": 29
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "degraded",
+                  "checkedAt": "2026-11-18T16:34:28.834Z",
+                  "durationMs": 12.5,
+                  "dependencies": {
+                    "database": {
+                      "status": "ok",
+                      "durationMs": 1.12,
+                      "failedEvents": 0,
+                      "reconcileMismatches": 0,
+                      "reconcile": "ok",
+                      "error": null
+                    },
+                    "rpc": {
+                      "status": "error",
+                      "durationMs": 12.31,
+                      "activeEndpoint": "http://localhost:8000/soroban/rpc",
+                      "endpointsConfigured": 1,
+                      "latestLedger": null,
+                      "error": "rpc_unavailable"
+                    },
+                    "webhooks": {
+                      "status": "ok",
+                      "durationMs": 0.98,
+                      "enabled": true,
+                      "pending": 0,
+                      "stale": 0,
+                      "abandoned": 0,
+                      "oldestPendingAgeSeconds": null,
+                      "maxPendingAgeSeconds": 900,
+                      "breakers": [],
+                      "error": null
+                    },
+                    "indexer": {
+                      "status": "degraded",
+                      "durationMs": 0.45,
+                      "state": "unavailable",
+                      "indexedLedger": 5000000,
+                      "latestLedger": null,
+                      "lagLedgers": null,
+                      "maxLagLedgers": 120,
+                      "paused": false,
+                      "gap": null,
+                      "updatedAt": "2026-11-18T16:34:25.000Z",
+                      "error": "rpc_unavailable"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "One or more dependencies are degraded or unreachable. Each entry under `dependencies` reports its own status, probe timing and fixed machine-readable error code, never raw connection strings or secrets."
           }
         }
       }
@@ -12580,6 +12922,7 @@
                   "total": 1,
                   "limit": 2,
                   "offset": 0,
+                  "nextCursor": null,
                   "totalSpend": "24375000",
                   "totalSpendDisplay": "2.4375000",
                   "receipts": [
@@ -14089,6 +14432,7 @@
                   "total": 1,
                   "limit": 50,
                   "offset": 0,
+                  "nextCursor": null,
                   "sponsors": [
                     {
                       "address": "GA64IEGSITBY4EVMROLT24OV4CT7X2LWARAXNRRILIQLQ2CEFTPJWS4P",
