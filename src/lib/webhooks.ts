@@ -209,7 +209,7 @@ export function webhookSignatureHeader(body: string, secrets: readonly string[])
  */
 export function endpointWantsEvent(
   endpoint: Pick<WebhookEndpoint, 'events' | 'provider'>,
-  event: Pick<VoucherWebhookEvent, 'event' | 'provider'>,
+  event: { event: string; provider?: string | null },
 ): boolean {
   if (endpoint.events !== null && !endpoint.events.includes(event.event)) return false;
   if (endpoint.provider !== null && endpoint.provider !== (event.provider ?? null)) return false;
@@ -541,6 +541,10 @@ export class WebhookDispatcher {
   private readonly now: () => Date;
   private readonly allowPrivate: boolean;
   private readonly resolveHost: ResolveHost | undefined;
+
+  private get urls(): readonly string[] {
+    return this.endpoints.map((endpoint) => endpoint.url);
+  }
 
   constructor(
     private readonly log: FastifyBaseLogger,

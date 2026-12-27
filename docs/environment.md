@@ -17,6 +17,7 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `RATE_LIMIT_KEYED_MAX` | No | `1200` | `1200` | Requests per minute allowed to each recognized API key |
 | `MAINTENANCE_MODE` | No | `false` | `true` | When `true`, every data route answers 503 with `Retry-After`; `/health` stays 200 (used during database restore) |
 | `READY_MAX_LAG_LEDGERS` | No | `120` | `120` | Indexer lag in ledgers at which `/ready` reports degraded (503) |
+| `DEGRADED_LAG_LEDGERS` | No | `300` | `300` | Indexer lag in ledgers above which reads carry staleness headers and expensive routes are shed with 503; `0` disables degraded mode |
 | `READY_WEBHOOK_MAX_AGE_MS` | No | `900000` | `900000` | Age at which a pending webhook delivery makes `/ready` report a backlog and answer 503 |
 | `API_KEY_HASHES` | No |  | `clinic-a:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08` | Comma-separated `name:sha256hex` pairs. A request whose `X-API-Key` hashes to one of them is recognised and billed against `RATE_LIMIT_KEYED_MAX` instead of the public caps. Empty (the default) means no API keys are configured |
 | `RATE_LIMIT_KEYED_MAX` | No | `1200` | `1200` | Requests per minute allowed for a recognised API key, replacing the per-route public caps for that caller |
@@ -25,6 +26,10 @@ Every variable the service reads. The Zod schema in `src/env.ts` is the source o
 | `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | A database query taking longer than this many milliseconds is logged and counted as slow, without recording its arguments or any beneficiary reference |
 | `DATABASE_POOL_SIZE` | No | — | `5` | Maximum Postgres connection pool size; applied via `connection_limit` parameter on Postgres URLs, ignored on SQLite |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | No | — | `10000` | Maximum Postgres query execution time in milliseconds; applied via `statement_timeout` parameter on Postgres URLs, ignored on SQLite |
+| `DATABASE_SLOW_QUERY_MS` | No | `500` | `500` | Queries slower than this many milliseconds are logged as warnings; `0` disables slow-query warnings |
+| `API_KEY_HASHES` | No |  | `clinic-a:<sha256>,clinic-a:<sha256>` | Comma-separated `integrator-name:sha256hex` pairs for optional rate-limit keys; at most two hashes per integrator |
+| `RATE_LIMIT_KEYED_MAX` | No | `1200` | `1200` | Requests per minute allowed to each recognized API key |
+| `STATS_MIN_CELL` | No | `5` | `5` | Minimum count per reporting cell on public aggregate routes before it is suppressed as null to prevent re-identification; `0` disables suppression |
 | `IPFS_GATEWAY_URL` | No | `https://ipfs.io/ipfs` | `https://gateway.pinata.cloud/ipfs` | Base URL of the gateway used to resolve `ipfs://<cid>` provider metadata pointers. The CID and path are appended to it; only http(s) gateways are accepted |
 | `PROVIDER_METADATA_TTL_MS` | No | `86400000` | `86400000` | How long a cached provider metadata document is trusted before the refresh pass re-requests it. The request is conditional on the stored ETag, so an unchanged document costs one `304` |
 | `EVENT_RETENTION_DAYS` | No | `0` | `365` | Archive `ContractEvent` rows older than this many days into `ContractEventArchive` and remove them from the hot log, in batches, for vouchers in a final status (`Settled`, `Refunded`) and for events that belong to no voucher. Each batch copies and deletes in one transaction, so no event is lost; repeat runs are idempotent. History of open vouchers is never archived. Integer `0`–`365`; `0` (default) keeps the full hot log forever |

@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
+import { auditStartupStateSafely } from './lib/ops-audit.js';
 import { startTracingIfConfigured } from './tracing.js';
 
 /**
@@ -25,6 +26,7 @@ export async function start(opts: ApiOptions = {}): Promise<FastifyInstance> {
   startTracingIfConfigured();
 
   const app = await buildApp();
+  await auditStartupStateSafely(app.log);
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'shutting down api');

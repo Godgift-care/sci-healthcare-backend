@@ -471,6 +471,23 @@ retries and backs off independently.
 | `lastError` | `String?` | Yes | dispatcher, per attempt | `HTTP <status>` or the network error message |
 | `createdAt` | `DateTime` | No | database default `now()` | When it was enqueued |
 
+## `AuditLog`
+
+Append-only record of administrative and operational actions (#385). Every
+operator action — pausing or resuming the indexer, changing maintenance mode,
+rotating secrets and running a local reset — adds one timestamped row.
+Entries are never updated or deleted: the application client rejects those
+operations and the Postgres migration installs a trigger that rejects them too.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `Int` | No | database autoincrement | Primary key; ordering tie-breaker within one timestamp |
+| `action` | `String` | No | `recordAudit()` in `src/lib/audit.ts` | Stable action name such as `indexer.pause` or `maintenance.enabled` |
+| `actor` | `String` | No | `AUDIT_ACTOR`, the OS user or `system` | Who performed the action |
+| `target` | `String?` | Yes | caller | Affected object such as `indexer`, `maintenance` or `webhook-secrets` |
+| `details` | `String?` | Yes | caller, JSON-serialised | Structured, non-secret context for the action |
+| `createdAt` | `DateTime` | No | database default `now()` | When the action was recorded |
+
 ## `DailyStat`
 
 One row per UTC day: how much care was funded, settled and refunded on it.

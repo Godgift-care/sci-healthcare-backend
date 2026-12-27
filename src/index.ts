@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
+import { auditStartupStateSafely } from './lib/ops-audit.js';
 import { Indexer } from './stellar/indexer.js';
 import { startTracingIfConfigured } from './tracing.js';
 
@@ -18,6 +19,7 @@ async function main(): Promise<void> {
   startTracingIfConfigured();
 
   const app = await buildApp();
+  await auditStartupStateSafely(app.log);
 
   const indexer = new Indexer(app.log);
   await indexer.start();
