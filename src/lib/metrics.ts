@@ -162,6 +162,21 @@ export const eventsSkipped = new Counter({
   registers: [registry],
 });
 
+/**
+ * New contract deployments the indexer has detected (#407).
+ *
+ * A redeployment is the moment every dashboard's contract id becomes stale,
+ * so it is a counter rather than a log line nobody watches: `increase(...)`
+ * over a deploy window is the alert, and the `contract` label is the bounded
+ * family, never the id (which would make one series per deployment).
+ */
+export const deploymentsDetected = new Counter({
+  name: 'deployments_detected_total',
+  help: 'New contract deployments detected while tracking deployments',
+  labelNames: ['contract'],
+  registers: [registry],
+});
+
 export const indexerEventLatency = new Histogram({
   name: 'indexer_event_latency_seconds',
   help: 'Seconds between ledger close and the event being projected in the read model',

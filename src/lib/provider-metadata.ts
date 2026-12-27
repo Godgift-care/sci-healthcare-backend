@@ -387,7 +387,11 @@ export async function fetchProviderMetadata(
   const timeoutMs = opts.timeoutMs ?? METADATA_FETCH_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? METADATA_MAX_BYTES;
   const allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
-  const target = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
+
+  // http(s) is used as published; an `ipfs://` pointer goes through the
+  // configured gateway (#269). An unusable URI or scheme is a permanent
+  // rejection, so it carries the code to store.
+  const url = metadataFetchUrl(uri, opts.ipfsGatewayUrl ?? env.IPFS_GATEWAY_URL);
 
   let res: Response;
   let current = target;
@@ -402,7 +406,9 @@ export async function fetchProviderMetadata(
       });
     } catch (err) {
       if (err instanceof UnsafeDestinationError) {
-        throw new MetadataFetchError('fetch_failed', `metadata fetch refused: ${err.message}`);
+        // A destination inside a private range is a misconfigured pointer,
+        // not a transient failure: it carries the permanent `invalid_url`.
+        throw new MetadataFetchError('invalid_url', `metadata fetch refused: ${err.message}`);
       }
       throw err;
     }
@@ -420,12 +426,9 @@ export async function fetchProviderMetadata(
     } catch (err) {
       if (err instanceof MetadataFetchError) throw err;
       const cause = err as Error & { name?: string };
-      throw new MetadataFetchError(
-        cause.name === 'TimeoutError' || cause.name === 'AbortError' ? 'timeout' : 'fetch_failed',
-        cause.name === 'TimeoutError' || cause.name === 'AbortError'
-          ? `metadata fetch timed out after ${timeoutMs}ms`
-          : `metadata fetch failed: ${cause.message}`,
-      );
+      throw cause.name === 'TimeoutError' || cause.name === 'AbortError'
+        ? new MetadataFetchError('timeout', `metadata fetch timed out after ${timeoutMs}ms`)
+        : new MetadataFetchError('fetch_failed', `metadata fetch failed: ${cause.message}`);
     }
 
     if (!isRedirect(res.status)) break;
@@ -550,6 +553,7 @@ export type RefreshOptions = {
   ipfsGatewayUrl?: string;
   /** How old a document may get before it is re-requested (#270). */
   refreshMs?: number;
+  /** Overrides `IPFS_GATEWAY_URL` for one pass (tests, scripts). */
   ipfsGatewayUrl?: string;
   /** Allow loopback/private destinations; defaults to WEBHOOK_ALLOW_PRIVATE. */
   allowPrivate?: boolean;

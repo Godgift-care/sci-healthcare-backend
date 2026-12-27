@@ -4,8 +4,9 @@ import { z } from 'zod';
 import { env, WEBHOOKS_ENABLED } from '../env.js';
 import { clearLedgerMemos, lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { aggregateDailySeries, utcDateString } from '../lib/daily-stats.js';
-import { ApiError } from '../lib/errors.js';
-import { endpointLabel, webhookBacklog, webhookCircuitSnapshot } from '../lib/webhooks.js';
+import { isPostgres } from '../lib/database.js';
+import { isDraining } from '../lib/http-drain.js';
+import { webhookBacklog, webhookCircuitSnapshot } from '../lib/webhooks.js';
 import { APP_VERSION, deployedCommit, STARTED_AT } from '../lib/version.js';
 import * as operationsRepository from '../repositories/operations.js';
 import * as providerRepository from '../repositories/providers.js';
@@ -651,6 +652,14 @@ export function healthRoutes(app: FastifyInstance): void {
       },
     },
     async (_req, reply) => {
+      // A process that has started draining is about to go away. Reporting
+      // ready would keep the load balancer sending it requests it will not
+      // answer (#413), so this is checked before anything else and without a
+      // database read that might itself be slow on the way out.
+      if (isDraining()) {
+        return reply.code(503).send({ status: 'draining', checks: { draining: true } });
+      }
+
       const checks: Record<string, unknown> = {};
       let healthy = true;
 

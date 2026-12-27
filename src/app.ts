@@ -36,16 +36,10 @@ import {
   matchesEtag,
   NO_STORE,
 } from './lib/cache.js';
-import { AUDIT_ACTIONS, recordStateChange } from './lib/audit.js';
-import { degradedStatus, isShedPath, type DegradedStatus } from './lib/degraded.js';
-import {
-  clientErrorResponse,
-  MAINTENANCE_RETRY_AFTER_SECONDS,
-  sendError,
-  sendProblem,
-  sendRouteNotFound,
-} from './lib/errors.js';
-import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
+import { errorEnvelope, MAINTENANCE_RETRY_AFTER_SECONDS } from './lib/errors.js';
+import { errorMessage, negotiateLanguage } from './lib/i18n.js';
+import { openapiDocsTransform } from './lib/openapi.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import { apiKeyIdentityForHeader, parseApiKeyHashes } from './lib/api-keys.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
@@ -61,6 +55,7 @@ import { batchRoutes } from './routes/batch.js';
 import { failureRoutes } from './routes/failures.js';
 import { disputeRoutes } from './routes/disputes.js';
 import { feedRoutes } from './routes/feed.js';
+import { graphqlRoutes } from './routes/graphql.js';
 import { governanceRoutes } from './routes/governance.js';
 import { healthRoutes } from './routes/health.js';
 import { providerRoutes } from './routes/providers.js';
@@ -247,7 +242,8 @@ async function registerRoutes(
   await scope.register(attesterRoutes);
   await scope.register(sponsorRoutes);
   await scope.register(streamRoutes);
-  await scope.register(webhookRoutes);
+  // Hidden from the OpenAPI document; the schema is served by introspection (#430).
+  await scope.register(graphqlRoutes);
 }
 
 /**
@@ -464,8 +460,8 @@ export async function buildApp(
 
   await app.register(cors, {
     origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
-    // `POST /batch` is a read operation that takes a JSON body, so browser
-    // clients need the preflight to allow POST as well as GET.
+    // POST is needed by the bulk voucher lookup (#432) and the GraphQL
+    // endpoint (#430); every other route is a read.
     methods: ['GET', 'POST'],
     // `Link` carries the RFC 8288 `rel="next"` page on list routes (#248), so
     // browser clients must be able to read it.

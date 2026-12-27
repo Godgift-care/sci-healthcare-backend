@@ -103,6 +103,7 @@ shared cache never hands one client's French error to another who asked in Swahi
 | `GET /services/:code` | Active clinics offering a service code with their prices, cheapest first |
 | `GET /vouchers` | Vouchers by `funder`, `provider`, `beneficiaryRef` or `status`, sorted by `sort`/`order` |
 | `GET /vouchers/due` | Vouchers needing action soon (expiring, refundable or settleable) within `within`, e.g. `72h` |
+| `POST /vouchers/bulk` | 1–100 voucher ids in one request: the vouchers found, in request order, plus the ids the read model does not have |
 | `GET /vouchers.csv` | Streamed CSV export matching the same filters as `GET /vouchers` |
 | `GET /vouchers/:id` | One voucher, with its care receipt if settled |
 | `GET /receipts?beneficiaryRef=` / `?provider=` | A patient's settled care history, or a clinic's receipts; `from`/`to` on `settledAt` and `order=asc|desc` |
@@ -112,7 +113,7 @@ shared cache never hands one client's French error to another who asked in Swahi
 | `GET /deployments` | Current and historical contract ids with their ledger ranges, ordered by type then starting ledger |
 | `GET /stream` | Live voucher state transitions as the indexer commits them (server-sent events) |
 | `GET /feed.xml` | The latest settled vouchers and newly verified clinics as an Atom 1.0 feed, for feed readers; 20 entries at most, and no patient references |
-| `GET /webhooks/deliveries` | An integrator's own recent webhook deliveries, newest first: delivery status, attempts and timestamps. Requires a configured `x-api-key`; only endpoints owned by that integrator are returned. `limit` (1–100, default 20) and keyset `cursor` pagination, with a `Link: rel="next"` header |
+| `POST /graphql` | Read-only GraphQL schema over the voucher, provider, receipt and deployment reads: `{ "query", "variables"?, "operationName"? }` answers `{ data, errors }`. Introspection is enabled; there is no mutation type |
 
 `POST /batch` runs several independent read requests server-side and returns their responses together, in request order. The body is `{ "requests": [{ "path": "/v1/vouchers/1" }, { "path": "/v1/providers/G..." }] }` (`url` is accepted as an alias for `path`, and a bare path string is also accepted). The batch is capped at 20 sub-requests: an empty, malformed or oversized batch is a top-level `400 invalid_query`. Each sub-request enters the same route pipeline as a direct `GET` — its own validation, error envelope, caching and rate limit — so the response is `{ "results": [{ "status": 200, "body": { ... } }, { "status": 404, "body": { "error": "voucher_not_found", "message": "Voucher not found", ... } }] }`: one missing resource, validation error or `429 rate_limited` stays in its own entry and never fails the other requests. Only JSON read routes are allowed (with or without the `/v1` prefix); streaming and operational paths (`/stream`, CSV exports, `/feed.xml`, `/metrics`, `/openapi.json`, `/docs`, `/schemas/...`) are rejected per item with `400 invalid_query`. The caller's IP, `x-api-key` and `Accept-Language` are forwarded so each sub-request is rate-limited against its own route budget and answers errors in the same language.
 
@@ -144,6 +145,27 @@ cursor records the sort and direction it was issued for; using it with another
 is `400 invalid_cursor`. `updatedSince` is inclusive so a row written later in
 the same millisecond as the watermark is not missed; the rows at exactly the
 watermark come back once more and are safe to upsert again.
+
+`POST /vouchers/bulk` answers a list of ids in one round trip, which is what a
+page of voucher cards needs: send `{ "ids": ["9", "3"] }` with 1 to 100 ids
+and get `{ requested, found, missing, vouchers }` back. `vouchers` follows the
+order the ids were sent in, so the client's ordering is preserved; an id the
+read model does not have is listed in `missing` instead of failing the whole
+request, and duplicate ids are answered once. Each item is the same object
+`GET /vouchers` returns. The route is bounded because a larger list belongs on
+the paged route, where it is counted and cached.
+
+`POST /graphql` serves the same reads through one schema, so a client can ask
+for a voucher with its clinic and receipt in a single request. The fields mirror
+the REST fields: `voucher`, `vouchers` (the same filters as `GET /vouchers`,
+including the requirement for at least one), `vouchersByIds`, `provider`,
+`providers`, `receipt`, `receipts` and `deployments`. Amounts stay base-unit
+decimal strings, timestamps stay ISO 8601 strings, and `beneficiaryRef` appears
+only where REST already serves it. There is no mutation type: this service holds
+no keys and every state change is a signed transaction built in the user's
+wallet. A query that does not parse or does not validate answers
+`400 invalid_query`; a resolver failure answers `200` with the standard GraphQL
+`errors` array and the message redacted.
 
 `GET /vouchers` and `GET /vouchers/:id` also accept `?include=receipt,provider`,
 so a mobile page renders a voucher's receipt and clinic without one request per
