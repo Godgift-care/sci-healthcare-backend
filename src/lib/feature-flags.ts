@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { prisma } from '../db.js';
-import { errorMessage, negotiateLanguage } from './i18n.js';
+import { sendRouteNotFound } from './errors.js';
 
 /**
  * Feature flags for gradual API rollouts (#479).
@@ -140,14 +140,7 @@ export async function enforceFeatureFlag(req: FastifyRequest, reply: FastifyRepl
   const context = req.featureFlags;
   if (context && (await context.isEnabled(gate))) return;
 
-  const language = negotiateLanguage(req.headers['accept-language']);
-  await reply.code(404).send({
-    error: 'route_not_found',
-    message: errorMessage('route_not_found', language, `Route ${req.method} ${req.url} not found`, {
-      method: req.method,
-      url: req.url,
-    }),
-  });
+  await sendRouteNotFound(req, reply);
 }
 
 export function registerFeatureFlagMiddleware(app: FastifyInstance): void {

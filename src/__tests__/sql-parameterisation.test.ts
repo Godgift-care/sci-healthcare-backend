@@ -77,7 +77,9 @@ describe('SQL parameterisation lint', () => {
     expect(violations[0]).toMatchObject({ file: 'fixture.ts', line: 2, column: 3 });
   });
 
-  it('passes on the repository source tree', () => {
+  // Parses every source file, which under coverage takes about as long as the
+  // default 5 s limit allows on a slow machine.
+  it('passes on the repository source tree', { timeout: 30_000 }, () => {
     const root = fileURLToPath(new URL('../../', import.meta.url));
     const result = scanSqlParameterisation(
       ['src', 'scripts', 'packages', 'examples', 'test'],

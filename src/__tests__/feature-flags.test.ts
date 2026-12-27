@@ -163,7 +163,7 @@ describe('feature flag middleware', () => {
   it('404s a gated route while no flag row exists', async () => {
     const res = await flag('/__test__/gated', { ip: ip(2) });
     expect(res.statusCode).toBe(404);
-    expect(res.json()).toEqual({
+    expect(res.json()).toMatchObject({
       error: 'route_not_found',
       message: 'Route GET /__test__/gated not found',
     });
@@ -238,7 +238,7 @@ describe('feature flag middleware', () => {
   it('localises the hidden route message like an unknown route', async () => {
     const res = await flag('/__test__/gated', { ip: ip(701), acceptLanguage: 'fr' });
     expect(res.statusCode).toBe(404);
-    expect(res.json()).toEqual({
+    expect(res.json()).toMatchObject({
       error: 'route_not_found',
       message: 'Route GET /__test__/gated introuvable',
     });

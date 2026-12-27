@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 
-import { prisma } from '../../db.js';
 import { ApiError } from '../../lib/errors.js';
 import { providerDetails } from '../../lib/providers.js';
 import { receiptsByVoucherId } from '../../lib/receipts.js';
 import { serviceLabels } from '../../lib/services.js';
 import { matchesByOriginalVoucherId } from '../../lib/sponsors.js';
+import * as receiptRepository from '../../repositories/receipts.js';
+import * as voucherRepository from '../../repositories/vouchers.js';
 import { serialise } from './serialiser.js';
 import type { Include } from './schema.js';
 import { detailQuery } from './schema.js';
@@ -31,10 +32,7 @@ export function registerVoucherDetail(app: FastifyInstance): void {
       }
       const includes = new Set<Include>(parsed.data.include ?? []);
 
-      const v = await prisma.voucher.findUnique({
-        where: { id },
-        include: { provider: true },
-      });
+      const v = await voucherRepository.findVoucherWithProvider(id);
       if (!v) throw new ApiError(404, 'voucher_not_found', 'Voucher not found');
 
       const [labels, providers, receipt, matchById] = await Promise.all([
@@ -42,7 +40,7 @@ export function registerVoucherDetail(app: FastifyInstance): void {
         includes.has('provider') ? providerDetails([v]) : null,
         includes.has('receipt')
           ? receiptsByVoucherId([id]).then((receipts) => receipts.get(id) ?? null)
-          : prisma.receipt.findUnique({ where: { voucherId: id } }),
+          : receiptRepository.findReceipt(id),
         matchesByOriginalVoucherId([id]),
       ]);
 

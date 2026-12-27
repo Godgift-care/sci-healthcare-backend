@@ -1,13 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import type { Prisma } from '@prisma/client';
-
-import { prisma } from '../db.js';
 import { compareBaseUnits, fromBaseUnits } from '../lib/amounts.js';
+import { nextAvailableSlots, parseServiceHours } from '../lib/availability.js';
 import { env } from '../env.js';
 import { negotiateLanguage } from '../lib/i18n.js';
-import { isPostgres } from '../lib/database.js';
 import {
   countParam,
   cursorParam,
@@ -35,20 +32,49 @@ import {
 } from '../lib/provider-onboarding.js';
 import { serialiseProviderDetail, openVoucherCounts } from '../lib/providers.js';
 import { accountAddress } from '../lib/stellar-address.js';
-import { formatServicePrice, type ScheduledPriceRow } from '../lib/services.js';
-
-/** The orderings `GET /providers` can page through (#237). */
-const PROVIDER_SORTS = ['name', 'registered', 'country'] as const;
-type ProviderSort = (typeof PROVIDER_SORTS)[number];
-type SortDirection = 'asc' | 'desc';
+import { formatServicePrice } from '../lib/services.js';
+import * as providerRepository from '../repositories/providers.js';
+import {
+  dateColumnOf,
+  PROVIDER_SORTS,
+  type DirectoryRow,
+  type ProviderSort,
+} from '../repositories/providers.js';
+import * as serviceRepository from '../repositories/services.js';
+import type { SortDirection } from '../repositories/types.js';
+import * as voucherRepository from '../repositories/vouchers.js';
 
 const listQuery = z.object({
   status: z.enum(['Pending', 'Active', 'Suspended', 'Retired']).optional(),
   country: z.string().length(2).optional(),
   q: z.string().min(1).max(64).optional(),
+  addresses: z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) return undefined;
+      const addresses = value.split(',').map((address) => address.trim());
+      if (addresses.length > 50) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'addresses must contain at most 50 entries',
+        });
+        return z.NEVER;
+      }
+      if (addresses.some((address) => !accountAddress.safeParse(address).success)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'addresses must contain valid Stellar account addresses',
+        });
+        return z.NEVER;
+      }
+      return addresses;
+    }),
   // A clinic is listed only when it has this service active: a code the
   // clinic paused or removed is not an offering (#238).
   serviceCode: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
+  // Incremental sync (#234): only clinics written at or after this instant.
+  updatedSince: z.string().max(64).datetime({ offset: true }).optional(),
   sort: z.enum(PROVIDER_SORTS).default('registered'),
   order: z.enum(['asc', 'desc']).optional(),
   cursor: cursorParam,
@@ -85,6 +111,8 @@ const PROVIDER_FIELDS = [
   'capacity',
   'openVouchers',
   'services',
+  // When the indexer last wrote this clinic: the watermark for `updatedSince` (#234).
+  'updatedAt',
 ] as const;
 
 /** Every voucher status, in the order the contract moves through them. */
@@ -100,7 +128,8 @@ const VOUCHER_STATUSES = [
 /**
  * The directory columns every page needs, whatever was asked for (#321):
  * `registeredAt` and `address` are the keyset cursor, and the row cannot be
- * paged or keyed without them.
+ * paged or keyed without them. `sort=updated` adds `updatedAt`, its keyset
+ * (#234), in `providerSelect()`.
  */
 const PROVIDER_ALWAYS = ['address', 'registeredAt'] as const;
 
@@ -125,13 +154,19 @@ const PROVIDER_DERIVED: Record<string, readonly string[]> = {
  * column this cuts out of a request that does not want it, which is the whole
  * reason a clinic list asking for hours and a phone number asked for them.
  */
-function providerSelect(fieldSet: readonly string[] | null) {
+function providerSelect(fieldSet: readonly string[] | null, sort?: ProviderSort) {
   return {
     ...columnSelect(fieldSet, PROVIDER_FIELDS, PROVIDER_ALWAYS, PROVIDER_DERIVED),
+    // The keyset of `sort=updated` (#234), whatever the fieldset carries.
+    ...(sort === 'updated' ? { updatedAt: true } : {}),
     ...(includesField(fieldSet, 'services')
       ? {
           services: {
             where: { active: true },
+            // Without an explicit order Postgres returns the catalogue in
+            // physical row order, which an update to one service changes.
+            // Service codes are unique per clinic, so they order it stably.
+            orderBy: { code: 'asc' as const },
             select: {
               code: true,
               label: true,
@@ -144,34 +179,6 @@ function providerSelect(fieldSet: readonly string[] | null) {
       : {}),
   };
 }
-
-/**
- * The columns a directory row is built from (#321): everything the response
- * can carry, so a narrower read is the same shape minus what was not asked
- * for.
- *
- * Prisma derives the result type from the literal `true`s in a `select`, and
- * this select is computed from the request, so the rows come through here
- * instead. That is the contract, not a convenience: a column the response
- * promises and the select forgot shows up as a missing value, and
- * `sparse-fields.test.ts` compares every fieldable field against a full read.
- */
-type DirectoryRow = {
-  address: string;
-  name: string;
-  country: string;
-  status: string;
-  statusReason?: number | null;
-  registeredAt: Date;
-  metadata: string | null;
-  /** Absent on a page whose fieldset left the metadata status out (#271). */
-  metadataStatus?: string | null;
-  metadataError?: string | null;
-  /** Absent on a page whose fieldset left `capacity` out (#321). */
-  capacity?: number | null;
-  /** Absent on a page whose fieldset left `services` out (#321). */
-  services?: (ScheduledPriceRow & { code: number; label: string })[];
-};
 
 /** One clinic as the directory lists it. */
 function formatProvider(p: DirectoryRow, openVouchers: number, now: Date) {
@@ -199,8 +206,63 @@ function formatProvider(p: DirectoryRow, openVouchers: number, now: Date) {
       label: s.label,
       ...formatServicePrice(s, now),
     })),
+    // #234: the last write to the clinic row, so a mirror knows which
+    // `updatedSince` to ask with next.
+    updatedAt: p.updatedAt,
   };
 }
+
+const availabilityQuery = z.object({
+  from: z
+    .string()
+    .refine((value) => !Number.isNaN(Date.parse(value)), 'must be an ISO 8601 instant')
+    .optional(),
+  days: z.coerce.number().int().min(1).max(30).default(7),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
+  slotMinutes: z.coerce.number().int().min(5).max(240).default(30),
+});
+
+const availabilityTimeRange = z.object({
+  open: z.string(),
+  close: z.string(),
+});
+
+const availabilitySchedule = z.object({
+  sun: z.array(availabilityTimeRange),
+  mon: z.array(availabilityTimeRange),
+  tue: z.array(availabilityTimeRange),
+  wed: z.array(availabilityTimeRange),
+  thu: z.array(availabilityTimeRange),
+  fri: z.array(availabilityTimeRange),
+  sat: z.array(availabilityTimeRange),
+});
+
+const providerAvailabilityResponse = z.object({
+  providerAddress: z.string(),
+  name: z.string(),
+  status: z.string(),
+  timezone: z.literal('UTC'),
+  acceptingVouchers: z
+    .boolean()
+    .describe(
+      'True when the clinic is Active, has at least one active and available service, and is below its voucher capacity (capacity 0 or null means unlimited).',
+    ),
+  serviceHours: availabilitySchedule
+    .nullable()
+    .describe('Normalised weekly hours in UTC; null when no parseable hours were published.'),
+  nextAvailableSlots: z.array(
+    z.object({
+      start: z.string(),
+      end: z.string(),
+    }),
+  ),
+  services: z.array(
+    z.object({
+      code: z.number().int(),
+      label: z.string(),
+    }),
+  ),
+});
 
 const providerStatsResponse = z.object({
   address: z.string(),
@@ -233,7 +295,6 @@ const providerStatsResponse = z.object({
 
 const providerStatsResponses = {
   200: providerStatsResponse,
-  404: z.object({ error: z.literal('provider_not_found') }),
 };
 
 const onboardingParams = z.object({ address: accountAddress });
@@ -308,47 +369,20 @@ const clinicServicesQuery = z.object({
   order: z.enum(CLINIC_SERVICE_FILTERS.order).default('asc'),
 });
 
-/** The default direction matches the route's historical newest-first order. */
+/**
+ * The default direction matches the route's historical newest-first order;
+ * `updated` is a sync walk and reads oldest change first (#234).
+ */
 function directionOf(sort: ProviderSort, order: SortDirection | undefined): SortDirection {
   return order ?? (sort === 'registered' ? 'desc' : 'asc');
 }
 
-/** The keyset order for a provider page, always unique on `address`. */
-function providerOrderBy(
-  sort: ProviderSort,
-  order: SortDirection,
-): Prisma.ProviderOrderByWithRelationInput[] {
-  const direction = order;
-  if (sort === 'name') return [{ name: direction }, { address: direction }];
-  if (sort === 'country') return [{ country: direction }, { address: direction }];
-  return [{ registeredAt: direction }, { address: direction }];
-}
-
 /** The column value a cursor stores for this ordering. */
 function sortKeyOf(row: DirectoryRow, sort: ProviderSort): string | Date {
-  return sort === 'registered' ? row.registeredAt : row[sort];
-}
-
-/**
- * The rows after a cursor for the chosen ordering. `address` is the unique
- * tie-break, so equal names, countries or registration instants page without
- * gaps or repeats.
- */
-function providerKeyset(
-  sort: ProviderSort,
-  order: SortDirection,
-  value: string,
-  address: string,
-): Prisma.ProviderWhereInput {
-  const comparison = order === 'asc' ? 'gt' : 'lt';
-  const equality = sort === 'registered' ? new Date(value) : value;
-  const column = sort === 'registered' ? 'registeredAt' : sort;
-  return {
-    OR: [
-      { [column]: { [comparison]: equality } },
-      { [column]: equality, address: { [comparison]: address } },
-    ],
-  };
+  if (sort === 'registered') return row.registeredAt;
+  // `providerSelect(fieldSet, 'updated')` always reads the keyset column.
+  if (sort === 'updated') return row.updatedAt!;
+  return sort === 'name' ? row.name : row.country;
 }
 
 /** Numeric median; keep fractional seconds when averaging an even sample. */
@@ -359,13 +393,6 @@ function median(values: number[]): number | null {
   return values.length % 2 === 1 ? values[middle]! : (values[middle - 1]! + values[middle]!) / 2;
 }
 
-/** Case-insensitive on Postgres; SQLite's LIKE is already case-insensitive for ASCII. */
-function nameContains(q: string): { contains: string; mode?: string } {
-  const filter: { contains: string; mode?: string } = { contains: q };
-  if (isPostgres) filter.mode = 'insensitive';
-  return filter;
-}
-
 export function providerRoutes(app: FastifyInstance): void {
   app.get(
     '/providers',
@@ -373,9 +400,12 @@ export function providerRoutes(app: FastifyInstance): void {
       schema: {
         summary: 'List clinics, optionally filtered by service and sortable',
         description:
-          'Filters: `status`, `country`, `q` (name contains, case-insensitive) and ' +
-          '`serviceCode` (clinics with that service active). Sorts by `sort=name`, ' +
-          '`registered` (default) or `country`, with `order=asc` or `desc` ' +
+          'Filters: `status`, `country`, `q` (name contains, case-insensitive), ' +
+          '`addresses` (comma-separated Stellar account addresses, at most 50), ' +
+          '`serviceCode` (clinics with that service active) and `updatedSince` ' +
+          '(ISO 8601, inclusive: clinics written at or after it). Sorts by `sort=name`, ' +
+          '`registered` (default), `country` or `updated` (last write, for ' +
+          'incremental sync), with `order=asc` or `desc` ' +
           '(default: `desc` for `registered`, `asc` otherwise). The sort and ' +
           'order are encoded in `nextCursor`; a cursor from another ordering is ' +
           '`400 invalid_cursor`.',
@@ -391,7 +421,9 @@ export function providerRoutes(app: FastifyInstance): void {
         status,
         country,
         q,
+        addresses,
         serviceCode,
+        updatedSince,
         sort,
         cursor,
         limit,
@@ -403,13 +435,13 @@ export function providerRoutes(app: FastifyInstance): void {
       } = parsed.data;
       const order = directionOf(sort, parsed.data.order);
       const filter = {
-        ...(status ? { status } : {}),
-        ...(country ? { country } : {}),
-        ...(q ? { name: nameContains(q) } : {}),
-        ...(serviceCode === undefined
-          ? {}
-          : { services: { some: { code: serviceCode, active: true } } }),
-      } satisfies Prisma.ProviderWhereInput;
+        status,
+        country,
+        q,
+        addresses,
+        serviceCode,
+        updatedSince: updatedSince ? new Date(updatedSince) : undefined,
+      };
 
       const fieldSet = parseFields(fields, PROVIDER_FIELDS, 'GET /providers');
       const project = <T extends Record<string, unknown>>(rows: T[]): Partial<T>[] =>
@@ -446,10 +478,10 @@ export function providerRoutes(app: FastifyInstance): void {
         // so the radius is applied here over the rows the filters select. The
         // whole match set is read for that; it is paged by offset because a
         // distance order has no keyset cursor.
-        const candidates = (await prisma.provider.findMany({
-          where: filter,
-          select: { ...providerSelect(fieldSet), metadata: true },
-        })) as unknown as DirectoryRow[];
+        const candidates = await providerRepository.listProvidersWithMetadata(
+          filter,
+          providerSelect(fieldSet),
+        );
         const ranked = rankByDistance(
           candidates,
           origin,
@@ -487,17 +519,18 @@ export function providerRoutes(app: FastifyInstance): void {
         }
         const value = sortCursor?.value ?? legacyCursor!.createdAt;
         const address = sortCursor?.id ?? legacyCursor!.id;
-        if (sort === 'registered' && Number.isNaN(new Date(value).getTime())) {
+        if (dateColumnOf(sort) && Number.isNaN(new Date(value).getTime())) {
           throw new ApiError(400, 'invalid_cursor', 'Invalid cursor');
         }
 
-        const where = { ...filter, ...providerKeyset(sort, order, value, address) };
-        const rows = (await prisma.provider.findMany({
-          where,
-          select: providerSelect(fieldSet),
-          orderBy: providerOrderBy(sort, order),
+        const rows = await providerRepository.listProviders({
+          filter,
+          select: providerSelect(fieldSet, sort),
+          sort,
+          order,
           take: limit + 1,
-        })) as unknown as DirectoryRow[];
+          after: { value, address },
+        });
         const hasNext = rows.length > limit;
         const page = hasNext ? rows.slice(0, limit) : rows;
         const last = page[page.length - 1];
@@ -508,7 +541,7 @@ export function providerRoutes(app: FastifyInstance): void {
         const link = nextPageLink(req.url, nextCursor);
         if (link) reply.header('link', link);
         // #247: the count is over the same filters, without the cursor.
-        const total = count ? await prisma.provider.count({ where: filter }) : undefined;
+        const total = count ? await providerRepository.countProviders(filter) : undefined;
         return {
           ...(total === undefined ? {} : { total }),
           limit,
@@ -519,24 +552,25 @@ export function providerRoutes(app: FastifyInstance): void {
 
       deprecateOffset(req.query, reply);
       const [rows, total] = await Promise.all([
-        prisma.provider.findMany({
-          where: filter,
-          select: providerSelect(fieldSet),
-          orderBy: providerOrderBy(sort, order),
+        providerRepository.listProviders({
+          filter,
+          select: providerSelect(fieldSet, sort),
+          sort,
+          order,
           take: limit + 1,
           skip: offset,
-        }) as unknown as Promise<DirectoryRow[]>,
+        }),
         // #247: skipped entirely unless `?count=true` asked for it.
-        count ? prisma.provider.count({ where: filter }) : Promise.resolve(undefined),
+        count ? providerRepository.countProviders(filter) : Promise.resolve(undefined),
       ]);
 
       const hasNext = rows.length > limit;
       const page = hasNext ? rows.slice(0, limit) : rows;
       const last = page[page.length - 1];
+      // Always present on the last offset page too: an absent value is null
+      // under the API field-presence policy, never an omitted key.
       const nextCursor =
-        hasNext && last
-          ? encodeSortCursor(sortKeyOf(last, sort), last.address, sort, order)
-          : undefined;
+        hasNext && last ? encodeSortCursor(sortKeyOf(last, sort), last.address, sort, order) : null;
       const link = nextPageLink(req.url, nextCursor);
       if (link) reply.header('link', link);
 
@@ -552,10 +586,7 @@ export function providerRoutes(app: FastifyInstance): void {
 
   app.get('/providers/:address', async (req) => {
     const { address } = req.params as { address: string };
-    const p = await prisma.provider.findUnique({
-      where: { address },
-      include: { services: true },
-    });
+    const p = await providerRepository.findProviderWithServices(address);
     if (!p) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
     // The same record `?include=provider` embeds on the voucher routes
@@ -595,19 +626,7 @@ export function providerRoutes(app: FastifyInstance): void {
         throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
       }
       const { address } = parsed.data;
-      const provider = await prisma.provider.findUnique({
-        where: { address },
-        select: {
-          address: true,
-          name: true,
-          status: true,
-          metadataUri: true,
-          metadata: true,
-          metadataStatus: true,
-          metadataError: true,
-          services: { select: { active: true } },
-        },
-      });
+      const provider = await providerRepository.findProviderOnboarding(address);
       if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
       return providerOnboarding(provider);
     },
@@ -626,6 +645,81 @@ export function providerRoutes(app: FastifyInstance): void {
    * the comparison is BigInt; a database or string sort would put `900000000`
    * before `30000000000`.
    */
+  /**
+   * A clinic's service hours and next bookable slots (#487).
+   *
+   * Hours come from the cached off-chain metadata (`metadata.hours`, either a
+   * summary string or a per-day object) and are interpreted in UTC because the
+   * metadata schema carries no timezone. Slots are derived from those hours in
+   * fixed `slotMinutes` windows, starting at or after `from` (default now) and
+   * searching up to `days` calendar days ahead. A clinic that is not Active,
+   * is at capacity, or has no active and available service reports
+   * `acceptingVouchers: false` and an empty slot list.
+   */
+  app.get(
+    '/providers/:address/availability',
+    {
+      schema: {
+        tags: ['providers'],
+        summary: "A clinic's service hours and next available slots",
+        description:
+          "Returns the clinic's normalised weekly service hours in UTC and its " +
+          'next available appointment slots. Query: `from` (ISO 8601 instant, ' +
+          'default now), `days` (1-30, default 7), `limit` (1-100, default 10) ' +
+          'and `slotMinutes` (5-240, default 30). Slots are emitted only while ' +
+          'the clinic is accepting vouchers.',
+        response: { 200: providerAvailabilityResponse },
+      },
+      config: {
+        swaggerTransform: ({ schema, url }) => ({
+          schema: {
+            ...schema,
+            response: {
+              200: z.toJSONSchema(providerAvailabilityResponse, { target: 'draft-7' }),
+            },
+          },
+          url,
+        }),
+      },
+    },
+    async (req) => {
+      const { address } = req.params as { address: string };
+      const parsed = availabilityQuery.safeParse(req.query);
+      if (!parsed.success) {
+        throw new ApiError(400, 'invalid_query', 'Invalid query parameters', parsed.error.issues);
+      }
+      const { from, days, limit, slotMinutes } = parsed.data;
+
+      const provider = await providerRepository.findProviderAvailability(address);
+      if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
+
+      const openVouchers = (await openVoucherCounts([address])).get(address) ?? 0;
+      const belowCapacity =
+        provider.capacity === null || provider.capacity === 0 || openVouchers < provider.capacity;
+      const acceptingVouchers =
+        provider.status === 'Active' && provider.services.length > 0 && belowCapacity;
+
+      const metadata = providerMetadataOf({ metadata: provider.metadata });
+      const serviceHours = parseServiceHours(metadata?.hours);
+      const start = from === undefined ? new Date() : new Date(from);
+      const nextSlots =
+        acceptingVouchers && serviceHours !== null
+          ? nextAvailableSlots(serviceHours, { from: start, days, limit, slotMinutes })
+          : [];
+
+      return {
+        providerAddress: provider.address,
+        name: provider.name,
+        status: provider.status,
+        timezone: 'UTC' as const,
+        acceptingVouchers,
+        serviceHours,
+        nextAvailableSlots: nextSlots,
+        services: provider.services,
+      };
+    },
+  );
+
   app.get(
     '/providers/:address/services',
     {
@@ -644,7 +738,6 @@ export function providerRoutes(app: FastifyInstance): void {
           '`desc`. Equal prices always order by code ascending.',
         response: {
           200: clinicServicesResponse,
-          404: z.object({ error: z.literal('provider_not_found') }),
         },
       },
     },
@@ -656,26 +749,13 @@ export function providerRoutes(app: FastifyInstance): void {
       }
       const { active, sort, order } = parsed.data;
 
-      const provider = await prisma.provider.findUnique({
-        where: { address },
-        select: { address: true, name: true },
-      });
+      const provider = await providerRepository.findProviderSummary(address);
       if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
-      const rows = await prisma.service.findMany({
-        where: {
-          providerAddress: address,
-          ...(active === undefined ? {} : { active: active === 'true' }),
-        },
-        select: {
-          code: true,
-          label: true,
-          price: true,
-          active: true,
-          upcomingPrice: true,
-          upcomingFrom: true,
-        },
-      });
+      const rows = await serviceRepository.listProviderServices(
+        address,
+        active === undefined ? undefined : active === 'true',
+      );
 
       // One moment for the whole page, so two entries cannot disagree about
       // whether a schedule has taken effect.
@@ -745,26 +825,13 @@ export function providerRoutes(app: FastifyInstance): void {
     },
     async (req) => {
       const { address } = req.params as { address: string };
-      const provider = await prisma.provider.findUnique({
-        where: { address },
-        select: { address: true, name: true, status: true },
-      });
+      const provider = await providerRepository.findProviderSummary(address);
       if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
       const [grouped, settled, timings] = await Promise.all([
-        prisma.voucher.groupBy({
-          by: ['status'],
-          where: { providerAddress: address },
-          _count: { _all: true },
-        }),
-        prisma.voucher.findMany({
-          where: { providerAddress: address, status: 'Settled' },
-          select: { amount: true },
-        }),
-        prisma.voucher.findMany({
-          where: { providerAddress: address, claimedAt: { not: null } },
-          select: { createdAt: true, claimedAt: true, attestedAt: true },
-        }),
+        voucherRepository.countProviderVouchersByStatus(address),
+        voucherRepository.listProviderSettledAmounts(address),
+        voucherRepository.listProviderClaimTimes(address),
       ]);
 
       // Every status is present, zero included, so a client can render the
@@ -774,8 +841,8 @@ export function providerRoutes(app: FastifyInstance): void {
       );
       let vouchers = 0;
       for (const row of grouped) {
-        byStatus[row.status] = (byStatus[row.status] ?? 0) + row._count._all;
-        vouchers += row._count._all;
+        byStatus[row.status] = (byStatus[row.status] ?? 0) + row.count;
+        vouchers += row.count;
       }
 
       const settledValue = settled.reduce((acc, v) => acc + BigInt(v.amount), 0n).toString();
@@ -818,16 +885,10 @@ export function providerRoutes(app: FastifyInstance): void {
    */
   app.get('/providers/:address/history', async (req) => {
     const { address } = req.params as { address: string };
-    const provider = await prisma.provider.findUnique({
-      where: { address },
-      select: { address: true },
-    });
+    const provider = await providerRepository.findProviderSummary(address);
     if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
-    const changes = await prisma.providerStatusChange.findMany({
-      where: { providerAddress: address },
-      orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
-    });
+    const changes = await providerRepository.listStatusChanges(address);
 
     return {
       address,
@@ -848,16 +909,10 @@ export function providerRoutes(app: FastifyInstance): void {
       throw new ApiError(400, 'invalid_code', 'code must be a non-negative integer');
     }
 
-    const provider = await prisma.provider.findUnique({
-      where: { address },
-      select: { address: true },
-    });
+    const provider = await providerRepository.findProviderSummary(address);
     if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
-    const changes = await prisma.servicePriceChange.findMany({
-      where: { providerAddress: address, code: serviceCode },
-      orderBy: [{ ledger: 'asc' }, { id: 'asc' }],
-    });
+    const changes = await serviceRepository.listPriceChanges(address, serviceCode);
 
     return {
       providerAddress: address,
@@ -877,11 +932,7 @@ export function providerRoutes(app: FastifyInstance): void {
       ? negotiateLanguage(query.lang)
       : negotiateLanguage(req.headers['accept-language']);
 
-    const grouped = await prisma.provider.groupBy({
-      by: ['country'],
-      where: { status: 'Active' },
-      _count: { _all: true },
-    });
+    const grouped = await providerRepository.countActiveProvidersByCountry();
 
     const displayNames = new Intl.DisplayNames([language], { type: 'region' });
     const minCell = env.STATS_MIN_CELL;
@@ -893,7 +944,7 @@ export function providerRoutes(app: FastifyInstance): void {
       suppressed: boolean;
     };
     const rows: CountryRow[] = grouped.map((g) => {
-      const count = g._count._all;
+      const { count } = g;
       const isSuppressed = minCell > 0 && count > 0 && count < minCell;
       return {
         code: g.country,

@@ -536,12 +536,12 @@ told about voucher events. `/ready` is what makes that visible.
 
 ### What to do
 
-1. **Is the delivery loop running?** It runs in the process that starts the
-   dispatcher (combined mode, or the API process in a split deployment);
-   look for `webhook delivery started` at boot and a recent
-   `webhook delivery cycle failed` if it is erroring. A process with no such
-   line at all has webhooks disabled — check `WEBHOOK_URLS` and
-   `WEBHOOK_SECRET`.
+1. **Is the delivery loop running?** It runs in the dedicated webhook worker
+   (`npm run start:webhooks`, `npm run dev:webhooks` in development); look for
+   `sci-healthcare webhook worker running` and `webhook delivery started` at
+   boot, and a recent `webhook delivery cycle failed` if it is erroring. A
+   worker with no `webhook delivery started` line has webhooks disabled — check
+   `WEBHOOK_URLS`, `WEBHOOK_ENDPOINTS` and `WEBHOOK_SECRET`.
 2. **Is it the endpoint?** The log line `webhook delivery failed` carries
    `url`, `attempts`, `error` and `abandoned`. `HTTP 5xx`, `408` and `429`
    are retried; any other 4xx is permanent and abandons the delivery
@@ -560,6 +560,20 @@ Disabling webhooks (`WEBHOOK_URLS` empty) makes `/ready` report
 `checks.webhooks.state = "disabled"` and stop degrading, which is what you
 want only if you have decided those notifications are not being delivered at
 all. Pending rows from before are then never drained.
+
+## Rolling back a migration
+
+Every migration directory has a matching `down.sql` beside `migration.sql`.
+`./scripts/check-migration-rollbacks.sh` applies every migration to a
+throwaway Postgres database, rolls them back one at a time, and checks that
+both the schema and fixture data return to their previous state. CI runs it in
+the migrations job on every pull request.
+
+To roll back the latest migration by hand on Postgres, run its `down.sql` in a
+transaction with the app stopped, then delete its row from
+`"_prisma_migrations"`. Do not edit migration history in place while a
+deployment is still running. The amount-column rollback below is the detailed
+procedure for one specific migration.
 
 ## Rolling back the NUMERIC amount columns (#273)
 
@@ -689,3 +703,107 @@ account. Once an UptimeRobot monitor exists, shields.io can render its
 status instead — see the monitor's **Settings** for its monitor-specific
 API key and the shields.io `uptimerobot` badge URL — and the workflow
 badge block in `README.md` can be replaced with it.
+
+## Reproducing a bug from a checkpoint
+
+```bash
+npm run indexer:pause
+npm run indexer:checkpoint -- --name before-bug     # writes checkpoints/before-bug.json.gz
+npm run indexer:resume
+# ... later
+npm run indexer:pause
+npm run indexer:rewind -- --name before-bug --yes   # replaces the read model
+npm run indexer:resume                              # re-indexes from that ledger
+```
+
+Both commands refuse to run unless the indexer is paused and no lease is live
+(a running indexer releases it on shutdown, or it expires within a minute).
+Use the `:dev` variants in a checkout that has not been built.
+
+- Do this on a copy of the database, not production: rewinding discards
+  everything indexed since, and re-indexing queues webhooks again, so receivers
+  get repeats. Leave the webhook variables unset on the copy.
+- Re-indexing needs the RPC to still hold the ledgers after the checkpoint
+  (or an archive endpoint).
+- A checkpoint holds the whole read model, patient references included. Protect
+  and delete it like a database backup.
+## Common operational incidents
+
+### Indexer lag
+
+The indexer cursor trails the chain tip beyond `READY_MAX_LAG_LEDGERS`.
+
+**What to check first**
+- `GET /ready` → `checks.indexer` and `checks.lag`.
+- `checks.rpcUrl` on `/ready` and `rpcUrls` on `/version`.
+- Logs for `indexer poll failed` and `soroban rpc endpoint failing; switching to the next one`.
+- `indexer_seconds_since_success` and `indexer_lag_ledgers` on `/metrics`.
+
+**Steps**
+1. Confirm the RPC is reachable and which endpoint is active.
+2. If one endpoint is down, add a standby to `SOROBAN_RPC_URLS` and restart.
+3. Wait for backoff to reset on the next successful cycle; no events are skipped.
+4. If lag persists past the retention window, follow "Indexer falls outside the RPC retention window".
+
+**When to escalate**
+- Lag exceeds the RPC retention window (~7 days).
+- No successful poll for more than 5 minutes (`SciIndexerStalled`).
+
+### Database connection exhaustion
+
+The API or indexer cannot acquire a database connection.
+
+**What to check first**
+- `GET /ready` → `checks.database`.
+- Process logs for connection errors and slow queries (`DATABASE_SLOW_QUERY_MS`).
+- Database provider metrics: active connections vs. pool limit.
+- `DATABASE_POOL_SIZE` and `DATABASE_CONNECT_TIMEOUT_MS` settings.
+
+**Steps**
+1. Reduce `DATABASE_POOL_SIZE` if it exceeds the provider's limit.
+2. Check for long-running queries or leaked connections; restart the process to clear a stuck pool.
+3. Scale the database or split API and indexer to separate pools.
+4. If migrations are pending, run `npm run db:migrate` before restarting.
+
+**When to escalate**
+- Exhaustion persists after restart.
+- Connection count exceeds the provider's hard limit.
+
+### Webhook backlog
+
+Pending deliveries do not drain.
+
+**What to check first**
+- `GET /ready` → `checks.webhooks.state` and `oldestPendingAgeSeconds`.
+- `webhook_deliveries_pending` and `webhook_deliveries_abandoned` on `/metrics`.
+- Logs for `webhook delivery failed`, `webhook delivery cycle failed`.
+
+**Steps**
+1. Confirm the delivery loop is running (`webhook delivery started` at boot).
+2. Check the receiver endpoint returns 2xx; fix 4xx/5xx on the receiver side.
+3. For abandoned rows, replay the affected vouchers from the log after fixing the receiver.
+4. Disable webhooks (`WEBHOOK_URLS` empty) only if notifications are intentionally dropped.
+
+**When to escalate**
+- Backlog older than `READY_WEBHOOK_MAX_AGE_MS` (15 minutes by default).
+- Abandoned count above zero.
+
+### Failed migrations
+
+A migration fails to apply on boot.
+
+**What to check first**
+- Boot logs for `prisma migrate deploy` errors.
+- `_prisma_migrations` table for failed entries.
+- Schema diff: `npx prisma migrate diff`.
+
+**Steps**
+1. Do not edit applied migrations; create a new migration fixing the issue.
+2. For a database created with `db push`, mark the initial migration applied:
+   `npx prisma migrate resolve --applied 20260101000000_init`.
+3. Restore from a backup if data is corrupted, then re-run migrations.
+4. Verify with `npm run db:migrate` on a scratch database first.
+
+**When to escalate**
+- Migration fails on production data and cannot be reproduced locally.
+- Schema drift between migrations and `schema.prisma`.

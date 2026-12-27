@@ -78,7 +78,9 @@ or raise it for faster catch-up where the provider supports larger pages.
 
 On `SIGTERM` (every Render deploy) or `SIGINT`, the indexer stops scheduling new cycles, waits for the cycle in flight to commit its transaction and save the cursor (bounded by `SHUTDOWN_TIMEOUT_MS`), then releases the lease so the replacement instance can take over immediately. The process then closes the HTTP server and the database connection, with a hard exit as a backstop. If the cycle overruns the timeout the lease is deliberately left to expire rather than freed, so a peer cannot race a cycle that may still be committing.
 
-See [docs/architecture.md](docs/architecture.md) for the full walkthrough: the paging and decode stages, the cursor and lease model, idempotency rules, and each failure mode with what to do about it.
+See [docs/architecture.md](docs/architecture.md) for the full walkthrough: the paging and decode stages, the cursor and lease model, idempotency rules, and each failure mode with what to do about it. [docs/database-schema.md](docs/database-schema.md) has entity-relationship diagrams of every table, generated from the Prisma schema with `npm run docs:er`.
+
+**Dispute outcomes** (`GET /vouchers?disputeOutcome=`): `Funder` when the dispute was resolved by refunding the funder, `Provider` when the clinic was paid; any other value is `400 invalid_query`, and an open dispute has no outcome yet. `disputeReason=<n>` filters by the integer reason code. See [docs/api-reference.md](docs/api-reference.md) for every voucher filter.
 
 ## Quick start
 
@@ -128,9 +130,11 @@ The image runs as the unprivileged `node` user. Override any environment value
 
 ## Running the indexer and the API separately
 
-One process runs both by default (`npm start`). That is the right shape for a
-single small deployment: fewer moving parts, and the one-click Render blueprint
-assumes it.
+One process runs the API and the indexer by default (`npm start`). That is the
+right shape for a single small deployment: fewer moving parts, and the
+one-click Render blueprint assumes it. Webhook delivery is a separate service
+(`npm run start:webhooks`); start it alongside the API and indexer whenever
+`WEBHOOK_URLS` or `WEBHOOK_ENDPOINTS` is configured.
 
 Split them when the API and the indexer have different scaling or failure needs
 — bursty API traffic alongside steady indexing, or more than one API replica.
@@ -139,13 +143,15 @@ The entry points are:
 ```bash
 npm run start:api        # HTTP API only, no indexer
 npm run start:indexer    # indexer only, no HTTP server
+npm run start:webhooks   # webhook outbox delivery only
 ```
 
-In development, `npm run dev:api` and `npm run dev:indexer` are the same split
-with a watch loop. The indexer holds the cursor lease, so extra replicas are
-safe: one indexes, the others log standby and retry. That also means combined
-mode can be scaled to several replicas without racing — but it wastes the
-standby replicas, which is the case for splitting.
+In development, `npm run dev:api`, `npm run dev:indexer` and
+`npm run dev:webhooks` are the same split with a watch loop. The indexer holds
+the cursor lease, so extra replicas are safe: one indexes, the others log
+standby and retry. That also means combined mode can be scaled to several
+replicas without racing — but it wastes the standby replicas, which is the case
+for splitting.
 
 `render.yaml` carries a commented two-service example. A background worker
 needs a paid instance type, so the free-tier blueprint stays combined.
@@ -156,9 +162,11 @@ Suited to a platform that runs long-lived processes with a database attached, su
 
 - Runtime: Node 22
 - Build: `npm ci && npx prisma generate && npm run build`
-- Start: `npm run db:migrate && npm start` (or `npm run start:api` / `npm run start:indexer` when split)
+- Start: `npm run db:migrate && npm start` (or `npm run start:api` / `npm run start:indexer` / `npm run start:webhooks` when split)
 - Run `./scripts/use-postgres.sh` before `prisma generate` to switch the schema from `sqlite` to `postgresql`
 - Provision the database in the **same region** and use its internal connection string
+- To size the pool, caches and indexes, follow [docs/performance-tuning.md](docs/performance-tuning.md).
+- To rotate the database password, follow [docs/credential-rotation.md](docs/credential-rotation.md).
 - Before the first mainnet request, work through [docs/mainnet-checklist.md](docs/mainnet-checklist.md): configuration, database and migrations, backups, capacity, monitoring and rollback, each item paired with the command or setting that verifies it. `src/__tests__/mainnet-checklist.test.ts` fails if the checklist names a variable, script, route or file that no longer exists
 
 ### Schema changes and migrations
@@ -192,13 +200,14 @@ tier spins the process down after ~15 minutes idle.
 
 ## Operations
 
-- **Metrics**: `GET /metrics` is Prometheus text (not rate limited). `api_key_requests_total` tracks requests by an anonymous label or the first eight hex characters of a configured key hash. `ops/grafana-dashboard.json` is a ready-made Grafana dashboard (import it, pick your Prometheus datasource) with panels for request rate, latency, error rate, indexer lag, seconds since the last successful poll, events applied/skipped and the webhook backlog; a test keeps it in sync with `src/lib/metrics.ts`. Alert on `indexer_lag_ledgers` and `indexer_seconds_since_success`; both are set by the process running the indexer. `stream_connections` is the number of `GET /stream` clients this process is holding, so `rate-limited`-looking `503 stream_full` responses can be seen before they happen; it only moves in the process that serves the streams (combined mode, or the API in a split deployment). `webhook_deliveries_pending` and `webhook_deliveries_abandoned` are the outbox backlog, refreshed by the process running the delivery loop, and are the series `/ready` reports as `checks.webhooks`.
+- **Metrics**: `GET /metrics` is Prometheus text (not rate limited). `api_key_requests_total` tracks requests by an anonymous label or the first eight hex characters of a configured key hash. `ops/grafana-dashboard.json` is a ready-made Grafana dashboard (import it, pick your Prometheus datasource) with panels for request rate, latency, error rate, indexer lag, seconds since the last successful poll, events applied/skipped and the webhook backlog; a test keeps it in sync with `src/lib/metrics.ts`. Alert on `indexer_lag_ledgers` and `indexer_seconds_since_success`; both are set by the process running the indexer. `stream_connections` is the number of `GET /stream` clients this process is holding, so `rate-limited`-looking `503 stream_full` responses can be seen before they happen; it only moves in the process that serves the streams (combined mode, or the API in a split deployment). `webhook_deliveries_pending` and `webhook_deliveries_abandoned` are the outbox backlog, refreshed by the webhook worker and the API's readiness check, and are the series `/ready` reports as `checks.webhooks`.
 - **Alerts**: `ops/alerts.yml` holds the Prometheus rules that should page someone — indexer lag past `READY_MAX_LAG_LEDGERS`, an indexer that has not completed a poll in five minutes, failed projections, a 5xx rate above 5%, and a webhook backlog that never drains. Load it with `rule_files:` in Prometheus (or as a `PrometheusRule`); CI validates it with `promtool check rules` in the `alerts` job, and `src/__tests__/alerts.test.ts` fails if a rule references a metric the service does not serve. Thresholds and what each alert means are commented in the file.
 - **Logs**: Render's log explorer keeps a short window, so incident forensics need a stream to somewhere searchable. See [docs/logging.md](docs/logging.md) for the fields worth indexing, the Better Stack and Axiom recipes, and an end-to-end check that one request is one line.
-- **Tracing**: with `OTEL_EXPORTER_OTLP_ENDPOINT` set, the OpenTelemetry SDK starts and emits spans for HTTP routes, Prisma queries, Soroban RPC calls and indexer cycles; unset means no tracing at all. See [docs/tracing.md](docs/tracing.md).
+- **Tracing**: with `OTEL_EXPORTER_OTLP_ENDPOINT` set, the OpenTelemetry SDK starts and emits spans for HTTP routes, Prisma queries, Soroban RPC calls and indexer cycles, and propagates W3C trace context (`traceparent`/`tracestate`) from incoming API requests through outgoing RPC and webhook calls; unset means no tracing at all. See [docs/tracing.md](docs/tracing.md).
 - **Dependency review**: `.github/workflows/dependency-review.yml` reviews the dependencies a pull request adds or bumps and fails it on a high or critical advisory. It complements the `audit` job, which runs `npm audit --omit=dev` over the whole lockfile; this one only looks at the diff, so a bad package is caught in the pull request that introduces it. It needs the repository's dependency graph, which a maintainer enables under **Settings → Code security and analysis → Dependency graph**; until then the job reports a warning naming that setting instead of failing every pull request, and starts reviewing as soon as it is on.
 - **Docs links**: `.github/workflows/links.yml` runs [lychee](https://github.com/lycheeverse/lychee) over every tracked Markdown file on a pull request that touches one, and weekly on `main`. It checks the links in two halves with two severities: a link to a file or a heading inside this repository that no longer resolves fails the pull request, because only the author could have broken it and only the author can fix it. A link to somewhere else on the internet is retried and posted to the run summary without failing the job, because a third-party page moving on — or the free-tier API in this README still being asleep — is not a reason to block a merge. The settings are in `lychee.toml`, which a local run reads the same way (`lychee --config lychee.toml --scheme file $(git ls-files '*.md')`), so the fatal half is reproducible before pushing.
 - **Failed events**: an event the indexer cannot project is stored in the `FailedEvent` table and `/ready` reports degraded until it is cleared. After fixing the cause, run `npm run indexer:retry-failed`; it exits non-zero while any event still fails.
+- **Replay**: to debug a projection, replay a ledger range through the same pipeline without moving the cursor: `npm run indexer:replay -- --from <ledger> [--to <ledger>] [--dry-run]`. It prints a JSON summary of processed, applied, skipped and failed events, and exits `2` if any event failed. Use `npm run indexer:replay:dev` from source.
 - **Reconciliation**: the read model is a cache of the chain, so run `npm run indexer:reconcile` on a schedule. It reads `get_voucher` for every non-terminal voucher (plus a rolling sample of settled ones, `--sample`, default 25) and records each disagreement in `ReconcileMismatch`. `/ready` reports `checks.reconcileMismatches` and `checks.reconcile: "drift"`, but stays 200: unlike a failed event, drift says nothing about whether this instance can serve traffic. `--fix` rewrites the differing rows from chain state, which is the only safe direction. The command exits non-zero while any mismatch is open. It reads `get_voucher_options` for the same vouchers too: the terms a funder chose at funding time reach no event, so a `--fix` pass is what fills `Voucher.disputeWindowSecs` and `Voucher.presenceCommitment` (#319), and a report-only pass only compares them.
 
   These maintenance commands run the compiled entry points (`node dist/scripts/…`), so run `npm run build` first in a production image — `tsx` is a dev dependency and is not installed there. To run one from source without building, use the `:dev` twin (`npm run indexer:reconcile:dev`, same flags after `--`).

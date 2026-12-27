@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { parseAdminSecrets } from './lib/admin-signature.js';
 import { parseApiKeyHashes } from './lib/api-keys.js';
 
 /**
@@ -16,6 +17,9 @@ function isValidHttpUrl(val: string): boolean {
     return false;
   }
 }
+
+/** Upper bound on `EVENT_RETENTION_DAYS` (#457): one year of hot event history. */
+export const MAX_EVENT_RETENTION_DAYS = 365;
 
 /** The two parsed fields the CORS rule reads. */
 type CorsConfig = { NODE_ENV: string; CORS_ORIGIN: string };
@@ -52,6 +56,12 @@ const envShape = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   /**
+   * Public frontend base URL for the voucher page, where a voucher is claimed.
+   * `GET /vouchers/:id/qr` encodes `<CLAIM_URL_BASE>/<url-encoded voucher id>`;
+   * it is the page that signs the claim, not this read-only API.
+   */
+  CLAIM_URL_BASE: z.string().url().default('http://localhost:3000/vouchers'),
+  /**
    * When 'true', every data route answers 503 Service Unavailable with
    * a Retry-After header while /health stays 200 OK (#322).
    */
@@ -65,16 +75,31 @@ const envShape = z.object({
    */
   READY_WEBHOOK_MAX_AGE_MS: z.coerce.number().int().positive().default(900_000),
   API_KEY_HASHES: z.string().default(''),
+  /**
+   * HMAC-SHA256 key(s) for signed admin endpoints (#475), comma-separated for
+   * rotation. Blank disables the admin surface. Every key must be at least 16
+   * characters when set.
+   */
+  ADMIN_SIGNING_SECRET: z.string().default(''),
   RATE_LIMIT_KEYED_MAX: z.coerce.number().int().positive().default(1200),
+  /** `name:sha256hex` pairs that may read `/failures` (#417). Blank refuses everyone. */
+  OPERATOR_API_KEY_HASHES: z.string().default(''),
+  /** Webhook posts in flight at once (#421). Above 1, delivery order is not kept. */
+  WEBHOOK_DELIVERY_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(1),
+  /** Due webhook deliveries taken per pass (#421). */
+  WEBHOOK_DELIVERY_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+  /** Rows examined and deleted per round trip when pruning events (#421). */
+  EVENT_PRUNE_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(500),
 
   DATABASE_URL: z.string().min(1),
   DATABASE_POOL_SIZE: z.coerce.number().int().positive().optional(),
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
   DATABASE_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   DATABASE_SLOW_QUERY_MS: z.coerce.number().int().nonnegative().default(500),
-  // Prune ContractEvent rows older than this many days, for settled/refunded
-  // vouchers only (#275). 0 or unset keeps the full log forever.
-  EVENT_RETENTION_DAYS: z.coerce.number().int().nonnegative().default(0),
+  // Archive ContractEvent rows older than this many days, for settled/refunded
+  // vouchers only (#275, #457). 0 or unset keeps the full hot log forever;
+  // the upper bound keeps a misconfigured window from emptying the log at once.
+  EVENT_RETENTION_DAYS: z.coerce.number().int().min(0).max(MAX_EVENT_RETENTION_DAYS).default(0),
 
   STELLAR_NETWORK: z.enum(['testnet', 'public', 'futurenet']).default('testnet'),
   // One of these two is required. `SOROBAN_RPC_URLS` is the comma-separated
@@ -125,6 +150,12 @@ const envShape = z.object({
 
   INDEXER_START_LEDGER: z.coerce.number().int().nonnegative().default(0),
   INDEXER_POLL_MS: z.coerce.number().int().positive().default(5000),
+  /**
+   * How often the indexer emits a structured health log entry (#492) with
+   * its processed rate, queue depth and error count for monitoring. The first
+   * completed cycle always emits one.
+   */
+  INDEXER_HEALTH_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
   INDEXER_PAGE_SIZE: z.coerce.number().int().min(1).max(1000).default(200),
   /** Periodic chain reconciliation; unset disables automatic passes. */
   RECONCILE_INTERVAL_MS: z.preprocess(
@@ -183,11 +214,12 @@ const envShape = z.object({
 });
 
 /**
- * The CORS rule, applied after the shape parses. Kept off the object literal
- * so `env-docs.test.ts`, which reads the shape as text, stops at its closing
- * brace.
+ * The shape plus the CORS and API-key-hash rules, applied after the object
+ * parses. Kept off the object literal so `env-docs.test.ts`, which reads the
+ * shape as text, stops at its closing brace. The webhook rule is layered on
+ * top of this in `schema` below.
  */
-export const schema = envShape
+const corsSchema = envShape
   .refine((cfg) => corsViolation(cfg) === null, {
     error: (issue) => ({
       message:
@@ -197,32 +229,21 @@ export const schema = envShape
   })
   .superRefine((cfg, ctx) => {
     try {
+      parseApiKeyHashes(cfg.OPERATOR_API_KEY_HASHES);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['OPERATOR_API_KEY_HASHES'],
+        message: error instanceof Error ? error.message : 'must contain valid API key hashes',
+      });
+    }
+    try {
       parseApiKeyHashes(cfg.API_KEY_HASHES);
     } catch (error) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['API_KEY_HASHES'],
         message: error instanceof Error ? error.message : 'must contain valid API key hashes',
-      });
-    }
-  })
-  // Parse the webhook configuration once here so a malformed list fails as an
-  // ordinary environment error with the variable named, before any endpoint
-  // is used.
-  .superRefine((cfg, ctx) => {
-    try {
-      const secrets = parseWebhookSecrets(cfg.WEBHOOK_SECRETS, cfg.WEBHOOK_SECRET);
-      const endpoints = parseWebhookEndpoints(cfg.WEBHOOK_ENDPOINTS, secrets);
-      const urls = parseWebhookUrls(cfg.WEBHOOK_URLS);
-      if (endpoints.length === 0 && urls.length > 0 && secrets.length === 0) {
-        throw new Error('WEBHOOK_SECRETS (or WEBHOOK_SECRET) must be set when WEBHOOK_URLS is set');
-      }
-      for (const secret of secrets) validSecret(secret, 'WEBHOOK_SECRETS');
-    } catch (err) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['WEBHOOK_ENDPOINTS'],
-        message: (err as Error).message,
       });
     }
   });
@@ -413,6 +434,39 @@ function parseWebhookUrls(raw: string): string[] {
   }
   return urls;
 }
+
+/**
+ * The complete environment rule: shape, CORS, and webhook configuration.
+ * Exported so tests can drive it directly without touching `process.env`.
+ */
+export const schema = corsSchema.superRefine((value, ctx) => {
+  // Parse once here so a malformed list fails as an ordinary environment
+  // error with the variable named, before any endpoint is used.
+  try {
+    const secrets = parseWebhookSecrets(value.WEBHOOK_SECRETS, value.WEBHOOK_SECRET);
+    const endpoints = parseWebhookEndpoints(value.WEBHOOK_ENDPOINTS, secrets);
+    const urls = parseWebhookUrls(value.WEBHOOK_URLS);
+    if (endpoints.length === 0 && urls.length > 0 && secrets.length === 0) {
+      throw new Error('WEBHOOK_SECRETS (or WEBHOOK_SECRET) must be set when WEBHOOK_URLS is set');
+    }
+    for (const secret of secrets) validSecret(secret, 'WEBHOOK_SECRETS');
+  } catch (err) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['WEBHOOK_ENDPOINTS'],
+      message: (err as Error).message,
+    });
+  }
+  try {
+    parseAdminSecrets(value.ADMIN_SIGNING_SECRET);
+  } catch (err) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['ADMIN_SIGNING_SECRET'],
+      message: (err as Error).message,
+    });
+  }
+});
 
 function load(): Env {
   const parsed = schema.safeParse(process.env);

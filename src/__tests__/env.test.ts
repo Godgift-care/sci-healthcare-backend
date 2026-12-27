@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import {
+  MAX_EVENT_RETENTION_DAYS,
   MIN_WEBHOOK_SECRET_LENGTH,
   parseWebhookEndpoints,
   parseWebhookSecrets,
@@ -20,6 +21,28 @@ const validBaseEnv = {
   VOUCHER_CONTRACT_ID: 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M',
   RECEIPT_CONTRACT_ID: 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M',
 };
+
+describe('EVENT_RETENTION_DAYS validation (#457)', () => {
+  it('defaults to 0 (archival disabled) and accepts 1 through the maximum', () => {
+    expect(schema.parse(validBaseEnv).EVENT_RETENTION_DAYS).toBe(0);
+    expect(schema.parse({ ...validBaseEnv, EVENT_RETENTION_DAYS: '1' }).EVENT_RETENTION_DAYS).toBe(
+      1,
+    );
+    expect(
+      schema.parse({ ...validBaseEnv, EVENT_RETENTION_DAYS: String(MAX_EVENT_RETENTION_DAYS) })
+        .EVENT_RETENTION_DAYS,
+    ).toBe(MAX_EVENT_RETENTION_DAYS);
+  });
+
+  it.each(['-1', '1.5', '366', 'abc', 'NaN', 'Infinity'])(
+    'rejects invalid or out-of-range value %s',
+    (value) => {
+      expect(schema.safeParse({ ...validBaseEnv, EVENT_RETENTION_DAYS: value }).success).toBe(
+        false,
+      );
+    },
+  );
+});
 
 describe('INDEXER_PAGE_SIZE validation', () => {
   it('defaults to 200', () => {
@@ -255,6 +278,15 @@ describe('WEBHOOK_ENDPOINTS parsing (#263)', () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues.some((i) => i.path.includes('WEBHOOK_ENDPOINTS'))).toBe(true);
+    }
+    const badUrl = schema.safeParse({
+      ...validBaseEnv,
+      WEBHOOK_URLS: 'ftp://clinic.example/hooks',
+      WEBHOOK_SECRETS: SECRET,
+    });
+    expect(badUrl.success).toBe(false);
+    if (!badUrl.success) {
+      expect(badUrl.error.issues.map((i) => i.message).join('\n')).toContain('invalid http(s) URL');
     }
   });
 

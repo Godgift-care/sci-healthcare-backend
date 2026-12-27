@@ -9,6 +9,13 @@ const PROPERTY_FUNDER = 'GBBWALOPPNFWQUPJR3PQU6VL5JHXOJXJAN7KAAKYOSLT5RUTFXJ3BB6
 const PROPERTY_PROVIDER = 'GBLQ2O5YHO55OU7NI47B6AV3QJDDZHCJX3XXQ2QAUVSZ4OKDC2ZSRP7K';
 const PROPERTY_REF = 'a'.repeat(64);
 const BASE_TIME = Date.UTC(2026, 0, 1, 12, 0, 0);
+// The suite shares one SQLite database, so small voucher ids collide with the
+// rows other files create (`amount-numeric.test.ts` uses id `1`). Mint this
+// file's ids in a private high band — above every small id, below the 9e12
+// seed space the schema reserves — so `createMany` never hits another file's
+// row. The funder-scoped cleanup above still removes only this file's rows.
+const PROPERTY_ID_BASE = 8_800_000_000_001;
+const propertyVoucherId = (index: number): string => String(PROPERTY_ID_BASE + index);
 
 let app: FastifyInstance;
 
@@ -22,7 +29,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
+  // The properties create vouchers 1 to 16, so a row another file left behind
+  // under one of those ids would collide, depending on the order files run in.
+  await prisma.receipt.deleteMany();
+  await prisma.voucher.deleteMany();
   await prisma.provider.upsert({
     where: { address: PROPERTY_PROVIDER },
     create: {
@@ -54,10 +64,15 @@ describe('cursor pagination properties (#146)', () => {
         fc.array(fc.integer({ min: 0, max: 4 }), { minLength: 1, maxLength: 16 }),
         fc.integer({ min: 1, max: 7 }),
         async (timestampBuckets, limit) => {
-          await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
+          // The ids are small integers, so a voucher another file left behind
+          // can hold one of them: clear those as well as this file's own rows.
+          const ids = timestampBuckets.map((_, index) => String(index + 1));
+          await prisma.voucher.deleteMany({
+            where: { OR: [{ funder: PROPERTY_FUNDER }, { id: { in: ids } }] },
+          });
           await prisma.voucher.createMany({
             data: timestampBuckets.map((bucket, index) => {
-              const id = String(index + 1);
+              const id = propertyVoucherId(index);
               return {
                 id,
                 seq: BigInt(id),
@@ -75,7 +90,7 @@ describe('cursor pagination properties (#146)', () => {
 
           const expected = timestampBuckets
             .map((bucket, index) => ({
-              id: String(index + 1),
+              id: propertyVoucherId(index),
               createdAt: BASE_TIME - bucket * 1000,
             }))
             .sort((a, b) => b.createdAt - a.createdAt || Number(BigInt(b.id) - BigInt(a.id)))
@@ -108,6 +123,217 @@ describe('cursor pagination properties (#146)', () => {
         },
       ),
       { numRuns: 30 },
+    );
+  }, 30_000);
+});
+
+describe('incremental sync cursor properties (#234)', () => {
+  const SYNC_PREFIX = 'GSYNCPROP';
+
+  afterEach(async () => {
+    await prisma.provider.deleteMany({ where: { address: { startsWith: SYNC_PREFIX } } });
+  });
+
+  it('pages every voucher exactly once by updatedAt when many rows share one', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        // Few buckets for many rows: most pages straddle a tie.
+        fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 1, maxLength: 16 }),
+        fc.integer({ min: 1, max: 5 }),
+        fc.constantFrom('asc' as const, 'desc' as const),
+        fc.integer({ min: 0, max: 3 }),
+        async (buckets, limit, order, sinceBucket) => {
+          await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
+          await prisma.voucher.createMany({
+            data: buckets.map((bucket, index) => ({
+              id: `sync-${String(index).padStart(2, '0')}`,
+              funder: PROPERTY_FUNDER,
+              beneficiaryRef: PROPERTY_REF,
+              providerAddress: PROPERTY_PROVIDER,
+              serviceCode: 1,
+              amount: '1',
+              status: 'Funded',
+              createdAt: new Date(BASE_TIME),
+              expiresAt: new Date(BASE_TIME + 86_400_000),
+              updatedAt: new Date(BASE_TIME + bucket * 1000),
+            })),
+          });
+
+          const expected = buckets
+            .map((bucket, index) => ({ id: `sync-${String(index).padStart(2, '0')}`, bucket }))
+            .filter((row) => row.bucket >= sinceBucket)
+            .sort((a, b) => a.bucket - b.bucket || a.id.localeCompare(b.id))
+            .map((row) => row.id);
+          if (order === 'desc') expected.reverse();
+
+          const seen: string[] = [];
+          let cursor: string | null | undefined;
+          let page = 0;
+          do {
+            const params = new URLSearchParams({
+              funder: PROPERTY_FUNDER,
+              sort: 'updated',
+              order,
+              limit: String(limit),
+              updatedSince: new Date(BASE_TIME + sinceBucket * 1000).toISOString(),
+            });
+            if (cursor) params.set('cursor', cursor);
+            const response = await app.inject({
+              method: 'GET',
+              url: `/vouchers?${params}`,
+              headers: { 'x-forwarded-for': `10.4.${page}.1` },
+            });
+            expect(response.statusCode).toBe(200);
+            const body = response.json() as {
+              nextCursor?: string | null;
+              vouchers: { id: string }[];
+            };
+            seen.push(...body.vouchers.map((voucher) => voucher.id));
+            cursor = body.nextCursor;
+            page += 1;
+            expect(page).toBeLessThanOrEqual(buckets.length + 1);
+          } while (cursor);
+
+          expect(seen).toEqual(expected);
+          expect(new Set(seen).size).toBe(seen.length);
+        },
+      ),
+      { numRuns: 30 },
+    );
+  }, 30_000);
+
+  it('pages every clinic exactly once by updatedAt when many rows share one', async () => {
+    let request = 0;
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.integer({ min: 0, max: 2 }), { minLength: 1, maxLength: 8 }),
+        fc.integer({ min: 1, max: 3 }),
+        fc.constantFrom('asc' as const, 'desc' as const),
+        async (buckets, limit, order) => {
+          await prisma.provider.deleteMany({ where: { address: { startsWith: SYNC_PREFIX } } });
+          const rows = buckets.map((bucket, index) => ({
+            address: `${SYNC_PREFIX}${String(index).padStart(4, '0')}`,
+            bucket,
+          }));
+          await prisma.provider.createMany({
+            data: rows.map((row) => ({
+              address: row.address,
+              name: `Syncprop ${row.address}`,
+              country: 'NG',
+              status: 'Active',
+              registeredAt: new Date(BASE_TIME),
+              updatedAt: new Date(BASE_TIME + row.bucket * 1000),
+            })),
+          });
+          const expected = [...rows]
+            .sort((a, b) => a.bucket - b.bucket || a.address.localeCompare(b.address))
+            .map((row) => row.address);
+          if (order === 'desc') expected.reverse();
+
+          const seen: string[] = [];
+          let cursor: string | null | undefined;
+          let page = 0;
+          do {
+            const params = new URLSearchParams({
+              q: 'Syncprop',
+              sort: 'updated',
+              order,
+              limit: String(limit),
+            });
+            if (cursor) params.set('cursor', cursor);
+            request += 1;
+            const response = await app.inject({
+              method: 'GET',
+              url: `/providers?${params}`,
+              headers: { 'x-forwarded-for': `10.3.${(request >>> 8) & 255}.${request & 255}` },
+            });
+            expect(response.statusCode).toBe(200);
+            const body = response.json() as {
+              nextCursor?: string | null;
+              providers: { address: string }[];
+            };
+            seen.push(...body.providers.map((provider) => provider.address));
+            cursor = body.nextCursor;
+            page += 1;
+            expect(page).toBeLessThanOrEqual(rows.length + 1);
+          } while (cursor);
+
+          expect(seen).toEqual(expected);
+        },
+      ),
+      { numRuns: 12 },
+    );
+  }, 30_000);
+});
+
+describe('voucher serviceCode filter properties (#231)', () => {
+  it('returns only matching codes exactly once across cursor pages', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.constantFrom(101, 202, 303), { minLength: 1, maxLength: 12 }),
+        fc.integer({ min: 1, max: 4 }),
+        async (codes, limit) => {
+          await prisma.voucher.deleteMany({ where: { funder: PROPERTY_FUNDER } });
+          await prisma.voucher.createMany({
+            data: codes.map((code, index) => {
+              const id = propertyVoucherId(index);
+              return {
+                id,
+                seq: BigInt(id),
+                funder: PROPERTY_FUNDER,
+                beneficiaryRef: PROPERTY_REF,
+                providerAddress: PROPERTY_PROVIDER,
+                serviceCode: code,
+                amount: '1',
+                status: 'Funded',
+                createdAt: new Date(BASE_TIME - (index % 3) * 1000),
+                expiresAt: new Date(BASE_TIME + 86_400_000),
+              };
+            }),
+          });
+
+          const expected = codes
+            .map((code, index) => ({
+              code,
+              id: propertyVoucherId(index),
+              createdAt: BASE_TIME - (index % 3) * 1000,
+            }))
+            .filter((row) => row.code === 101)
+            .sort((a, b) => b.createdAt - a.createdAt || Number(BigInt(b.id) - BigInt(a.id)))
+            .map(({ id }) => id);
+
+          const seen: string[] = [];
+          let cursor: string | null | undefined;
+          let page = 0;
+          do {
+            const params = new URLSearchParams({
+              funder: PROPERTY_FUNDER,
+              serviceCode: '101',
+              limit: String(limit),
+            });
+            if (cursor) params.set('cursor', cursor);
+            const response = await app.inject({
+              method: 'GET',
+              url: `/vouchers?${params}`,
+              headers: { 'x-forwarded-for': `10.2.${page}.1` },
+            });
+            expect(response.statusCode).toBe(200);
+            const body = response.json() as {
+              nextCursor?: string | null;
+              vouchers: { id: string; serviceCode: number }[];
+            };
+            expect(body.vouchers.every((voucher) => voucher.serviceCode === 101)).toBe(true);
+            seen.push(...body.vouchers.map((voucher) => voucher.id));
+            cursor = body.nextCursor;
+            page += 1;
+            expect(page).toBeLessThanOrEqual(expected.length + 1);
+          } while (cursor);
+
+          expect(seen).toEqual(expected);
+          expect(new Set(seen).size).toBe(expected.length);
+        },
+      ),
+      { numRuns: 20 },
     );
   }, 30_000);
 });
