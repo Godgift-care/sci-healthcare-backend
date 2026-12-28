@@ -434,8 +434,10 @@ export async function fetchProviderMetadata(
 
     const location = res.headers.get('location');
     if (!location) {
+      // The host misbehaved, not the configured URI: retryable, never one of
+      // the PERMANENT_METADATA_ERRORS that would stop refreshes for good.
       throw new MetadataFetchError(
-        'http_error',
+        'fetch_failed',
         `metadata redirect returned HTTP ${res.status} without a Location`,
       );
     }
@@ -449,7 +451,7 @@ export async function fetchProviderMetadata(
     try {
       next = new URL(location, current);
     } catch {
-      throw new MetadataFetchError('invalid_url', 'metadata redirect Location is not a valid URL');
+      throw new MetadataFetchError('fetch_failed', 'metadata redirect Location is not a valid URL');
     }
     current = next;
   }
