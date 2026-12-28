@@ -79,6 +79,7 @@ import { openapiDocsTransform } from './lib/openapi.js';
 import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
 import { adminRoutes } from './routes/admin.js';
+import { adminAuditLogRoutes } from './routes/admin-audit-log.js';
 import { attesterRoutes } from './routes/attesters.js';
 import { batchRoutes } from './routes/batch.js';
 import { beneficiaryRoutes } from './routes/beneficiaries.js';
@@ -281,6 +282,7 @@ async function registerRoutes(
   adminSecrets: readonly string[],
 ): Promise<void> {
   await scope.register(healthRoutes);
+  await scope.register(adminAuditLogRoutes);
   await scope.register(providerRoutes);
   await scope.register(serviceRoutes);
   await scope.register(searchRoutes);

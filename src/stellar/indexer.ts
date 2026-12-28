@@ -1334,17 +1334,17 @@ export class Indexer {
     await this.db.$transaction(
       async (tx) => {
         for (const { raw, decoded } of items) {
-          await tx.$executeRawUnsafe('SAVEPOINT event');
+          await tx.$executeRaw`SAVEPOINT event`;
           try {
             const signal = await this.project(decoded, tx, raw as RawEvent, false);
-            await tx.$executeRawUnsafe('RELEASE SAVEPOINT event');
+            await tx.$executeRaw`RELEASE SAVEPOINT event`;
             applied += 1;
             recordEventLatency(decoded.ledgerClosedAt);
             if (signal) pending.push(signal);
             logRows.push(this.contractEventRow(decoded));
           } catch (err) {
-            await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT event');
-            await tx.$executeRawUnsafe('RELEASE SAVEPOINT event');
+            await tx.$executeRaw`ROLLBACK TO SAVEPOINT event`;
+            await tx.$executeRaw`RELEASE SAVEPOINT event`;
             await recordFailure(tx, raw as never, decoded, err);
             this.log.warn(
               {
