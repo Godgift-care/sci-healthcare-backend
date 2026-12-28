@@ -42,7 +42,6 @@ import {
   type VoucherReader,
 } from './reconcile.js';
 import {
-  archiveContractEvents,
   pruneContractEvents,
   purgeExpiredOperationalData,
 } from '../lib/retention.js';
@@ -1304,20 +1303,104 @@ export class Indexer {
   }
 
   /** Appends the event to the append-only log. Idempotent on the event id. */
+  /** One append-only log row for `e`, shared by recordEvent and applyEvents. */
+  private contractEventRow(e: DecodedEvent): Prisma.ContractEventCreateManyInput {
+    return {
+      id: e.id,
+      contractId: e.contractId,
+      contract: this.contractType(e.contractId),
+      name: e.name,
+      ledger: e.ledger,
+      txHash: e.txHash,
+      closedAt: e.ledgerClosedAt,
+      voucherId: voucherIdOf(e.fields),
+      data: serialiseEventData(e.fields),
+    };
+  }
+
+  /**
+   * Applies an already-decoded batch, as the backfill CLI feeds it.
+   *
+   * Each event runs in its own savepoint so one bad row is dead-lettered
+   * rather than losing the batch, and the log rows are written in one COPY
+   * at the end instead of an upsert per event (#428).
+   */
+  async applyEvents(items: readonly EventBatchItem[]): Promise<number> {
+    if (items.length === 0) return 0;
+    const logRows: Prisma.ContractEventCreateManyInput[] = [];
+    const pending: PendingSignal[] = [];
+    let applied = 0;
+
+    await this.db.$transaction(
+      async (tx) => {
+        for (const { raw, decoded } of items) {
+          await tx.$executeRawUnsafe('SAVEPOINT event');
+          try {
+            const signal = await this.project(decoded, tx, raw as RawEvent, false);
+            await tx.$executeRawUnsafe('RELEASE SAVEPOINT event');
+            applied += 1;
+            recordEventLatency(decoded.ledgerClosedAt);
+            if (signal) pending.push(signal);
+            logRows.push(this.contractEventRow(decoded));
+          } catch (err) {
+            await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT event');
+            await tx.$executeRawUnsafe('RELEASE SAVEPOINT event');
+            await recordFailure(tx, raw as never, decoded, err);
+            this.log.warn(
+              {
+                err,
+                event: decoded.name,
+                id: decoded.id,
+                txHash: decoded.txHash,
+                ledger: decoded.ledger,
+              },
+              'event skipped',
+            );
+          }
+        }
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+
+    await bulkLoadRows({
+      table: 'ContractEvent',
+      columns: [
+        'id',
+        'contractId',
+        'contract',
+        'name',
+        'ledger',
+        'txHash',
+        'closedAt',
+        'voucherId',
+        'data',
+      ],
+      rows: logRows,
+      onConflictDoNothing: true,
+      fallback: async (rows) => {
+        if (rows.length === 0) return;
+        const ids = [...new Set(rows.map((row) => row.id))];
+        const existing = await this.db.contractEvent.findMany({
+          where: { id: { in: ids } },
+          select: { id: true },
+        });
+        const have = new Set(existing.map((row) => row.id));
+        const missing = rows.filter((row) => !have.has(row.id));
+        if (missing.length > 0) {
+          await this.db.contractEvent.createMany({ data: missing });
+        }
+      },
+    });
+
+    await this.publishCommitted(pending);
+    return applied;
+  }
+
+  /** Appends the event to the append-only log. Idempotent on the event id. */
   private async recordEvent(db: Db, e: DecodedEvent): Promise<void> {
     await db.contractEvent.upsert({
       where: { id: e.id },
-      create: {
-        id: e.id,
-        contractId: e.contractId,
-        contract: this.contractType(e.contractId),
-        name: e.name,
-        ledger: e.ledger,
-        txHash: e.txHash,
-        closedAt: e.ledgerClosedAt,
-        voucherId: voucherIdOf(e.fields),
-        data: serialiseEventData(e.fields),
-      },
+      create: this.contractEventRow(e),
       update: {},
     });
   }

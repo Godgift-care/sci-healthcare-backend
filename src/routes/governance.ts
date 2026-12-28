@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { listPrisma as prisma } from '../db.js';
 import { CONTRACTS } from '../env.js';
 import * as governanceRepository from '../repositories/governance.js';
 

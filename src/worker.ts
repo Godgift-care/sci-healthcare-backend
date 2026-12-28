@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import pino from 'pino';
 
 import type { FastifyBaseLogger } from 'fastify';
 
@@ -6,7 +7,6 @@ import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
 import { beginDraining, waitForDrain } from './lib/draining.js';
 import { startDatabaseMaintenanceScheduler } from './lib/db-maintenance.js';
-import { createLogger } from './lib/logger.js';
 import { WebhookDispatcher } from './lib/webhooks.js';
 import { Indexer } from './stellar/indexer.js';
 import { buildMultiNetworkIndexer, MultiNetworkIndexer } from './stellar/multi-network.js';

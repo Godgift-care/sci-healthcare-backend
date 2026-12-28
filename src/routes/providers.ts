@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { compareBaseUnits, decimalString, fromBaseUnits } from '../lib/amounts.js';
 import { nextAvailableSlots, parseServiceHours } from '../lib/availability.js';
 import { env } from '../env.js';
-import { listPrisma as prisma } from '../db.js';
 import { isPostgres } from '../lib/database.js';
 import {
   ONBOARDING_DOCUMENT_STATUSES,
@@ -944,10 +943,7 @@ export function providerRoutes(app: FastifyInstance): void {
       }
       const { days, granularity, fill } = parsed.data;
 
-      const provider = await prisma.provider.findUnique({
-        where: { address },
-        select: { address: true, name: true },
-      });
+      const provider = await providerRepository.findProviderSummary(address);
       if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
       const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -959,20 +955,8 @@ export function providerRoutes(app: FastifyInstance): void {
       const toExclusive = new Date(toExclusiveMs);
 
       const [vouchers, ratings] = await Promise.all([
-        prisma.voucher.findMany({
-          where: {
-            providerAddress: address,
-            createdAt: { gte: fromDate, lt: toExclusive },
-          },
-          select: { createdAt: true, amount: true, status: true },
-        }),
-        prisma.providerRating.findMany({
-          where: {
-            providerAddress: address,
-            ratedAt: { gte: fromDate, lt: toExclusive },
-          },
-          select: { ratedAt: true, rating: true },
-        }),
+        providerRepository.listProviderVouchersInWindow(address, fromDate, toExclusive),
+        providerRepository.listProviderRatingsInWindow(address, fromDate, toExclusive),
       ]);
 
       type Bucket = {

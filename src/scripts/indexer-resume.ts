@@ -7,9 +7,10 @@ async function main(): Promise<void> {
   if (!state)
     throw new Error('IndexerState does not exist; start the indexer once before resuming it');
   await prisma.indexerState.update({ where: { id: 1 }, data: { paused: false } });
+  const actor = process.env.USER ?? null;
   await recordAdminAction(prisma, {
     action: 'resume',
-    actor: process.env.USER ?? null,
+    actor,
     target: 'indexer',
     details: { resumedAtLedger: state.lastLedger },
     ledger: state.lastLedger,

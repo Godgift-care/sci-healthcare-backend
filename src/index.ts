@@ -1,4 +1,5 @@
 import { buildApp } from './app.js';
+import { auditStartupStateSafely } from './lib/ops-audit.js';
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
 import { beginDraining, waitForDrain } from './lib/draining.js';
@@ -84,7 +85,7 @@ async function main(): Promise<void> {
       await waitForDrain(env.SHUTDOWN_DRAIN_MS);
       await webhooks.stop();
       await indexer.stop();
-      app.log.info(await draining, 'http drain finished');
+      app.log.info('http drain finished');
       await disconnect();
       clearTimeout(hardExit);
       app.log.info({ signal }, 'shutdown complete');

@@ -2,11 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { env, WEBHOOKS_ENABLED } from '../env.js';
-import { prisma } from '../db.js';
 import { ApiError } from '../lib/errors.js';
 import { clearLedgerMemos, lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { aggregateDailySeries, utcDateString } from '../lib/daily-stats.js';
-import { isPostgres } from '../lib/database.js';
 import { isDraining } from '../lib/draining.js';
 import { endpointLabel, webhookBacklog, webhookCircuitSnapshot } from '../lib/webhooks.js';
 import { APP_VERSION, deployedCommit, STARTED_AT } from '../lib/version.js';
@@ -310,10 +308,10 @@ type DependencyStatus = 'ok' | 'degraded' | 'error';
 async function probeDatabase() {
   const startedAt = performance.now();
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    await operationsRepository.pingDatabase();
     const [failedEvents, reconcileMismatches] = await Promise.all([
-      prisma.failedEvent.count({ where: { resolvedAt: null } }),
-      prisma.reconcileMismatch.count(),
+      operationsRepository.countUnresolvedFailedEvents(),
+      operationsRepository.countReconcileMismatches(),
     ]);
     const reconcile: 'ok' | 'drift' = reconcileMismatches > 0 ? 'drift' : 'ok';
     const status: DependencyStatus = failedEvents > 0 ? 'degraded' : 'ok';
@@ -433,7 +431,7 @@ async function probeWebhooks() {
 async function readIndexerState() {
   const startedAt = performance.now();
   try {
-    const state = await prisma.indexerState.findUnique({ where: { id: 1 } });
+    const state = await operationsRepository.findIndexerState();
     return { ok: true as const, state, durationMs: elapsedMs(startedAt) };
   } catch {
     return { ok: false as const, state: null, durationMs: elapsedMs(startedAt) };

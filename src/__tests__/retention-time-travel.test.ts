@@ -134,7 +134,12 @@ describe('the hourly retention run inside the indexer', () => {
   it('waits a full hour between runs', async () => {
     const purge = vi
       .spyOn(retention, 'purgeExpiredOperationalData')
-      .mockResolvedValue({ deletedWebhooks: 0, deletedFailedEvents: 0, cutoff: NOW });
+      .mockResolvedValue({
+        deletedWebhooks: 0,
+        deletedFailedEvents: 0,
+        deletedDeadLetters: 0,
+        cutoff: NOW,
+      });
     const indexer = new Indexer(log) as unknown as { purgeRetentionIfDue(): Promise<void> };
 
     await indexer.purgeRetentionIfDue();

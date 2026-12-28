@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { Prisma } from '@prisma/client';
 import type { Span } from '@opentelemetry/api';
@@ -32,7 +32,7 @@ import {
   type WebhookBackoffStrategy,
   type WebhookRetryPolicy,
 } from './webhook-retry.js';
-import { isTracingEnabled, traceContextHeaders, traceparentHeader, withSpan } from '../tracing.js';
+import { isTracingEnabled, traceContextHeaders, withSpan } from '../tracing.js';
 import { activeSubscriptionEndpoints } from './webhook-subscriptions.js';
 
 export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';

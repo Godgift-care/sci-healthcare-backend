@@ -77,7 +77,7 @@ export type VoucherRow = {
  * matches nothing and as a maximum it matches everything, as it would
  * numerically. Leading zeros are dropped first so `007` means 7.
  */
-function amountBound(base: string): string {
+export function amountBound(base: string): string {
   const canonical = BigInt(base).toString();
   return canonical.length > AMOUNT_KEY_WIDTH ? '9'.repeat(AMOUNT_KEY_WIDTH) : amountKey(canonical);
 }
@@ -127,7 +127,7 @@ function voucherWhere(filter: VoucherFilter): Prisma.VoucherWhereInput {
  * in both directions, so the total order stays deterministic and no row can
  * fall between two pages.
  */
-function idOrder(order: SortDirection): Prisma.VoucherOrderByWithRelationInput[] {
+export function idOrder(order: SortDirection): Prisma.VoucherOrderByWithRelationInput[] {
   return [{ seq: { sort: order, nulls: 'last' } }, { id: order }];
 }
 

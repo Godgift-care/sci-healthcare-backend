@@ -51,11 +51,11 @@ import {
   sendProblem,
   sendRouteNotFound,
 } from './lib/errors.js';
+import { parseAdminSecrets } from './lib/admin-signature.js';
 import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
 import {
   apiKeyIdentityForHeader,
-  apiKeyIdForHeader,
   parseApiKeyHashes,
 } from './lib/api-keys.js';
 import { AUDIT_ACTIONS, recordStateChange } from './lib/audit.js';
@@ -281,14 +281,12 @@ async function registerRoutes(
   adminSecrets: readonly string[],
 ): Promise<void> {
   await scope.register(healthRoutes);
-  await scope.register(adminRoutes);
   await scope.register(providerRoutes);
   await scope.register(serviceRoutes);
   await scope.register(searchRoutes);
   await scope.register(voucherRoutes);
   await scope.register(disputeRoutes);
   await scope.register(transactionRoutes);
-  await scope.register(webhookRoutes);
   await scope.register(receiptRoutes);
   await scope.register(feedRoutes);
   await scope.register(governanceRoutes);
@@ -301,6 +299,8 @@ async function registerRoutes(
   await scope.register(webhookRoutes);
   await scope.register(adminRoutes, { secrets: adminSecrets });
   await scope.register(batchRoutes);
+  // Hidden from the OpenAPI document; the schema is served by introspection (#430).
+  await scope.register(graphqlRoutes);
 }
 
 /**
