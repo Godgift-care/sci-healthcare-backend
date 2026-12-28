@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,7 +29,9 @@ async function runScript(
 ): Promise<{ exitCode: number | undefined; exitCodeProp: number | string | undefined }> {
   const savedArgv = process.argv;
   const savedExitCode = process.exitCode;
-  process.argv = ['node', scriptPath, ...argv];
+  // Use the absolute script path, as `node`/`tsx` would: scripts with an
+  // `import.meta.url === pathToFileURL(argv[1])` entry guard only run then.
+  process.argv = ['node', fileURLToPath(new URL(scriptPath, import.meta.url)), ...argv];
   process.exitCode = undefined;
 
   let exitCode: number | undefined;
@@ -261,6 +264,19 @@ describe('operational CLI scripts', () => {
         vi.doMock('../stellar/indexer.js', () => ({
           Indexer: class {
             applyEvent = applyEvent;
+            // Mirrors Indexer.applyEvents (#412): failures are recorded per event.
+            async applyEvents(items: Array<{ raw: unknown; decoded: unknown }>): Promise<number> {
+              let applied = 0;
+              for (const { raw, decoded } of items) {
+                try {
+                  await applyEvent(decoded);
+                  applied += 1;
+                } catch (err) {
+                  await recordFailure({}, raw, decoded, err);
+                }
+              }
+              return applied;
+            }
           },
         }));
       });
@@ -464,12 +480,31 @@ describe('operational CLI scripts', () => {
       const ok = await runScript(script, [], () => {
         vi.doMock('../db.js', () => ({
           disconnect: vi.fn().mockResolvedValue(undefined),
-          prisma: {
-            indexerState: {
-              findUnique: vi.fn().mockResolvedValue({ id: 1, lastLedger: 42 }),
-              update: vi.fn().mockResolvedValue({}),
-            },
-          },
+          prisma: (() => {
+            const db = {
+              indexerState: {
+                findUnique: vi.fn().mockResolvedValue({ id: 1, lastLedger: 42 }),
+                update: vi.fn().mockResolvedValue({}),
+              },
+              // Both audit trails are written in one transaction (#436, #385).
+              adminAuditLog: { upsert: vi.fn().mockResolvedValue({}) },
+              auditLog: {
+                create: vi.fn().mockResolvedValue({
+                  id: 1,
+                  action: 'indexer.pause',
+                  actor: 'test',
+                  target: 'indexer',
+                  details: null,
+                  createdAt: new Date(),
+                }),
+              },
+              $transaction: vi.fn(),
+            };
+            db.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
+              fn(db),
+            );
+            return db;
+          })(),
         }));
         vi.doMock('../lib/metrics.js', () => ({ recordIndexerPaused: vi.fn() }));
       });
@@ -561,7 +596,7 @@ describe('operational CLI scripts', () => {
       vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
       vi.doMock('../lib/retention.js', () => ({
         purgeExpiredOperationalData: vi.fn().mockResolvedValue({ pruned: 1 }),
-        pruneContractEvents: vi.fn().mockResolvedValue({ pruned: 0 }),
+        archiveContractEvents: vi.fn().mockResolvedValue({ archived: 0, deleted: 0 }),
       }));
     });
     expect(retOk.exitCode).toBeUndefined();
@@ -570,7 +605,7 @@ describe('operational CLI scripts', () => {
       vi.doMock('../db.js', () => ({ disconnect: vi.fn().mockResolvedValue(undefined) }));
       vi.doMock('../lib/retention.js', () => ({
         purgeExpiredOperationalData: vi.fn().mockRejectedValue(new Error('fail')),
-        pruneContractEvents: vi.fn(),
+        archiveContractEvents: vi.fn(),
       }));
     });
     expect(retErr.exitCode).toBe(1);

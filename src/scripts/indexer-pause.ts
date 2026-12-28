@@ -30,7 +30,8 @@ async function main(): Promise<void> {
     );
   });
   recordIndexerPaused(true);
-  console.log(`Indexer paused at ledger ${state.lastLedger} (actor: ${actor})`);
+  // The actor is in both audit records; the console line stays stable for scripts.
+  console.log(`Indexer paused at ledger ${state.lastLedger}`);
 }
 
 main()

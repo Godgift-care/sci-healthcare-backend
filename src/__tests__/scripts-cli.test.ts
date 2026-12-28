@@ -37,6 +37,19 @@ const state = vi.hoisted(() => ({
       })),
       update: vi.fn(async () => undefined),
     },
+    // pause/resume write both audit trails in one transaction (#436, #385).
+    adminAuditLog: { upsert: vi.fn(async () => ({})) },
+    auditLog: {
+      create: vi.fn(async () => ({
+        id: 1,
+        action: 'x',
+        actor: 'x',
+        target: null,
+        details: null,
+        createdAt: new Date(),
+      })),
+    },
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(state.prisma)),
     $disconnect: vi.fn(async () => undefined),
   },
 }));
