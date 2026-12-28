@@ -731,3 +731,85 @@ model FeatureFlag {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 }
+
+/// Append-only audit log of admin and operational actions (#385).
+///
+/// Written whenever an operator pauses or resumes the indexer, changes the
+/// maintenance-mode or secret configuration, or runs another operational
+/// action. Rows are never updated or deleted: the application client refuses
+/// update/delete/upsert operations and the Postgres migration installs a
+/// trigger that rejects them at the database layer too.
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  /// Stable action name, e.g. `indexer.pause`, `indexer.resume`.
+  action    String
+  /// Who performed the action: operator name, process or `system`.
+  actor     String
+  /// Optional affected object, e.g. `indexer`, `maintenance`, `webhook-secrets`.
+  target    String?
+  /// Structured, non-secret details serialised as JSON.
+  details   String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([actor, createdAt])
+}
+
+/// A rating a funder left for a provider after care was delivered (#434).
+///
+/// A read model like every other table here: ratings are published on chain
+/// and projected into this row, never authored in the database.
+model ProviderRating {
+  id              String   @id
+  providerAddress String
+  /// The voucher the rating is about, when the event named one.
+  voucherId       String?
+  rating          Int
+  comment         String?
+  ratedAt         DateTime
+
+  @@index([providerAddress, ratedAt])
+}
+
+/// Admin actions observed on chain, projected for the insights routes (#436).
+///
+/// Distinct from `AuditLog`, which records this service's own operational
+/// actions. This one mirrors governance and admin events from the ledger, so
+/// it carries the ledger and transaction they arrived in.
+model AdminAuditLog {
+  id         String   @id
+  action     String
+  actor      String?
+  target     String?
+  /// Structured, non-secret details serialised as JSON.
+  details    String
+  ledger     Int?
+  txHash     String?
+  occurredAt DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([occurredAt, id])
+  @@index([action])
+}
+
+/// An event the indexer could not apply after exhausting its retries (#439).
+///
+/// Kept so a decoding bug can be fixed and the event replayed rather than
+/// lost. `resolvedAt` is set once it has been successfully reprocessed.
+model DeadLetterEvent {
+  id             String    @id
+  name           String
+  ledger         Int
+  /// The raw event payload, kept verbatim so it can be replayed as received.
+  raw            String
+  error          String
+  attempts       Int       @default(1)
+  firstSeen      DateTime
+  lastSeen       DateTime
+  deadLetteredAt DateTime
+  resolvedAt     DateTime?
+
+  @@index([ledger])
+  @@index([resolvedAt])
+}
