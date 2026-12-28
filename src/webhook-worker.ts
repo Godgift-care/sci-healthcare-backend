@@ -1,10 +1,9 @@
 import { pathToFileURL } from 'node:url';
 
 import type { FastifyBaseLogger } from 'fastify';
-import pino from 'pino';
 
 import { disconnect, waitForDatabase } from './db.js';
-import { env } from './env.js';
+import { createLogger } from './lib/logger.js';
 import { WebhookDispatcher } from './lib/webhooks.js';
 import { startTracingIfConfigured } from './tracing.js';
 
@@ -25,7 +24,7 @@ export async function start(opts: WebhookWorkerOptions = {}): Promise<WebhookDis
   // No-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set (#54).
   startTracingIfConfigured();
 
-  const log: FastifyBaseLogger = opts.logger ?? pino({ level: env.LOG_LEVEL });
+  const log: FastifyBaseLogger = opts.logger ?? createLogger();
   const webhooks = new WebhookDispatcher(log);
   // The dispatcher's own timer is unref'd for embedded callers. Keep this
   // standalone process alive between delivery cycles, and release the handle
