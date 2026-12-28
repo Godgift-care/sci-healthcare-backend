@@ -247,6 +247,8 @@ model Voucher {
   // GET /vouchers?updatedSince=...&sort=updated (#234): the range filter and
   // the `(updatedAt, id)` keyset of the sync walk read one index.
   @@index([updatedAt, id])
+  // Memo search (#486); created by 20261224000000_add_search_fields.
+  @@index([memo])
 }
 
 /// An attester trusted to confirm care, as announced on the registry.
