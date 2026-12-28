@@ -1,7 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { listPrisma as prisma } from '../db.js';
+import { cursorParam, deprecateOffset, limitParam, nextPageLink } from '../lib/cursor.js';
+import { ApiError } from '../lib/errors.js';
+import * as attesterRepository from '../repositories/attesters.js';
+import * as voucherRepository from '../repositories/vouchers.js';
 
 const listQuery = z.object({
   // `?all=true` includes removed attesters; the default is only those who

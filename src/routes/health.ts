@@ -2,11 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { env, WEBHOOKS_ENABLED } from '../env.js';
+import { prisma } from '../db.js';
+import { ApiError } from '../lib/errors.js';
 import { clearLedgerMemos, lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { aggregateDailySeries, utcDateString } from '../lib/daily-stats.js';
 import { isPostgres } from '../lib/database.js';
 import { isDraining } from '../lib/draining.js';
-import { webhookBacklog, webhookCircuitSnapshot } from '../lib/webhooks.js';
+import { endpointLabel, webhookBacklog, webhookCircuitSnapshot } from '../lib/webhooks.js';
 import { APP_VERSION, deployedCommit, STARTED_AT } from '../lib/version.js';
 import * as operationsRepository from '../repositories/operations.js';
 import * as providerRepository from '../repositories/providers.js';

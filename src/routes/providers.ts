@@ -4,6 +4,14 @@ import { z } from 'zod';
 import { compareBaseUnits, decimalString, fromBaseUnits } from '../lib/amounts.js';
 import { nextAvailableSlots, parseServiceHours } from '../lib/availability.js';
 import { env } from '../env.js';
+import { listPrisma as prisma } from '../db.js';
+import { isPostgres } from '../lib/database.js';
+import {
+  ONBOARDING_DOCUMENT_STATUSES,
+  REQUIRED_PROVIDER_DOCUMENTS,
+  VERIFICATION_STATUSES,
+  providerOnboarding,
+} from '../lib/provider-onboarding.js';
 import { negotiateLanguage } from '../lib/i18n.js';
 import {
   countParam,

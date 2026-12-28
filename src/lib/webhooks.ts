@@ -32,16 +32,13 @@ import {
   type WebhookBackoffStrategy,
   type WebhookRetryPolicy,
 } from './webhook-retry.js';
-import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
+import { isTracingEnabled, traceContextHeaders, traceparentHeader, withSpan } from '../tracing.js';
+import { activeSubscriptionEndpoints } from './webhook-subscriptions.js';
 
 export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 
 export type { WebhookBackoffStrategy, WebhookRetryPolicy } from './webhook-retry.js';
 export { retryDelayMs } from './webhook-retry.js';
-
-// Re-exported so callers and tests can reach the signer through the webhooks
-// barrel, the way they did before it moved into its own module.
-export { signWebhook };
 
 /**
  * Signed webhook notifications for voucher, clinic and service events.
@@ -209,11 +206,6 @@ function deliveryRow(url: string, event: WebhookEvent): Prisma.WebhookDeliveryCr
   return { ...common, provider: event.provider, status: event.status };
 }
 
-/** Hex HMAC-SHA256 of `body` under `secret`. */
-export function signWebhook(body: string, secret: string): string {
-  return createHmac('sha256', secret).update(body).digest('hex');
-}
-
 /**
  * Public view of one configured subscription, with secrets removed (#444).
  *
@@ -249,11 +241,6 @@ export function webhookSubscriptions(
  */
 export function webhookSignatureHeader(body: string, secrets: readonly string[]): string {
   return secrets.map((secret) => signWebhook(body, secret)).join(', ');
-}
-
-/** Hex HMAC-SHA256 of `body` under `secret`. */
-export function signWebhook(body: string, secret: string): string {
-  return createHmac('sha256', secret).update(body).digest('hex');
 }
 
 /**
@@ -929,7 +916,8 @@ export class WebhookDispatcher {
       baseMs: this.baseBackoffMs,
       maxMs: this.maxBackoffMs,
     };
-    this.batchSize = opts.batchSize ?? 50;
+    this.batchSize = opts.batchSize ?? env.WEBHOOK_DELIVERY_BATCH_SIZE;
+    this.concurrency = opts.concurrency ?? env.WEBHOOK_DELIVERY_CONCURRENCY;
     this.now = opts.now ?? (() => new Date());
     this.allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
     this.resolveHost = opts.resolveHost;
