@@ -5,7 +5,7 @@ import { z } from 'zod';
 import * as contractEventRepository from '../repositories/contract-events.js';
 import * as receiptRepository from '../repositories/receipts.js';
 import * as voucherRepository from '../repositories/vouchers.js';
-import { fromBaseUnits } from '../lib/amounts.js';
+import { decimalString, fromBaseUnits } from '../lib/amounts.js';
 import { isValidRef } from '../lib/beneficiary.js';
 import {
   countParam,
@@ -206,10 +206,15 @@ export function beneficiaryRoutes(app: FastifyInstance): void {
         }
       }
 
-      const vouchers: VoucherRow[] = await voucherRepository.listVouchersForBeneficiary(
-        address,
-        byRef,
-      );
+      // `amount` is a Decimal on PostgreSQL and a string on SQLite.
+      const vouchers: VoucherRow[] = (
+        await voucherRepository.listVouchersForBeneficiary(address, byRef)
+      ).map((v) => ({
+        ...v,
+        amount: decimalString(v.amount),
+        settledNet: v.settledNet === null ? null : decimalString(v.settledNet),
+        settledFee: v.settledFee === null ? null : decimalString(v.settledFee),
+      }));
       const voucherIds = vouchers.map((v) => v.id);
       const byVoucherId = new Map(vouchers.map((v) => [v.id, v]));
 
@@ -295,7 +300,9 @@ export function beneficiaryRoutes(app: FastifyInstance): void {
       const link = nextPageLink(req.url, nextCursor);
       if (link) reply.header('link', link);
 
-      const totalSpend = receipts.reduce((acc, r) => acc + BigInt(r.amount), 0n).toString();
+      const totalSpend = receipts
+        .reduce((acc, r) => acc + BigInt(decimalString(r.amount)), 0n)
+        .toString();
 
       return {
         address,

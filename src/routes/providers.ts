@@ -988,7 +988,7 @@ export function providerRoutes(app: FastifyInstance): void {
       for (const voucher of vouchers) {
         const key = periodStart(utcDateString(voucher.createdAt), granularity);
         const bucket = bucketFor(key);
-        const amount = BigInt(voucher.amount);
+        const amount = BigInt(decimalString(voucher.amount));
         bucket.vouchersServed += 1;
         bucket.amount += amount;
         totals.vouchersServed += 1;
