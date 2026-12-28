@@ -196,6 +196,28 @@ function isPlusBinary(node: ts.Node): node is ts.BinaryExpression {
 }
 
 /**
+ * Some statements cannot take bind parameters at all: identifiers in DDL
+ * (`REINDEX TABLE "x"`, `CREATE TEMP TABLE`), and Postgres `COPY`. Those may
+ * be exempted one at a time with a line comment directly above (or at the end
+ * of) the flagged line:
+ *
+ *   // sql-parameterisation-allow: table names come from a validated allow-list
+ *
+ * The reason is mandatory so every exemption is reviewable in the diff; an
+ * annotation with a reason shorter than 10 characters does not count.
+ */
+const ALLOW_PATTERN = /\/\/\s*sql-parameterisation-allow:\s*(.+)$/;
+
+function hasAllowAnnotation(text: string | undefined): boolean {
+  const reason = text === undefined ? undefined : ALLOW_PATTERN.exec(text)?.[1]?.trim();
+  return reason !== undefined && reason.length >= 10;
+}
+
+function isAllowed(lines: readonly string[], zeroBasedLine: number): boolean {
+  return hasAllowAnnotation(lines[zeroBasedLine]) || hasAllowAnnotation(lines[zeroBasedLine - 1]);
+}
+
+/**
  * Returns every SQL parameterisation violation in one source file.
  */
 export function findSqlViolations(file: string, source: string): SqlViolation[] {
@@ -204,8 +226,10 @@ export function findSqlViolations(file: string, source: string): SqlViolation[] 
   const declarations = collectDeclarations(sourceFile);
   const violations: SqlViolation[] = [];
 
+  const lines = source.split(/\r?\n/);
   const report = (node: ts.Node, rule: SqlLintRule, message: string): void => {
     const { line, character } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    if (isAllowed(lines, line)) return;
     violations.push({ file, line: line + 1, column: character + 1, rule, message });
   };
 

@@ -45,12 +45,12 @@ export function readMigrationSql(migrationsDir: string, name: string): string {
 
 /** Migration names already applied to this database, ignoring rolled-back rows. */
 export async function readAppliedMigrations(
-  client: Pick<PrismaClient, '$queryRawUnsafe'>,
+  client: Pick<PrismaClient, '$queryRaw'>,
 ): Promise<Set<string>> {
   try {
-    const rows = await client.$queryRawUnsafe<
+    const rows = await client.$queryRaw<
       Array<{ migration_name: string; finished_at: unknown; rolled_back_at: unknown }>
-    >('SELECT migration_name, finished_at, rolled_back_at FROM "_prisma_migrations"');
+    >`SELECT migration_name, finished_at, rolled_back_at FROM "_prisma_migrations"`;
     return new Set(
       rows
         .filter((row) => row.finished_at !== null && row.rolled_back_at === null)
@@ -80,7 +80,7 @@ export function pendingMigrations(all: readonly string[], applied: ReadonlySet<s
  * callers and tests can assert what was shown without parsing stdout.
  */
 export async function dryRunMigrations(
-  client: Pick<PrismaClient, '$queryRawUnsafe'>,
+  client: Pick<PrismaClient, '$queryRaw'>,
   migrationsDir: string,
   write: (line: string) => void = (line) => console.log(line),
 ): Promise<string[]> {

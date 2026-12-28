@@ -113,6 +113,7 @@ export async function copyRowsWithPg(
     let copyTarget = quotedTable;
     if (options.onConflictDoNothing) {
       const temp = `"_bulk_copy_${Math.random().toString(36).slice(2, 10)}"`;
+      // sql-parameterisation-allow: identifiers only (random temp name + quoteIdentifier); DDL cannot bind them
       await client.query(`CREATE TEMP TABLE ${temp} (LIKE ${quotedTable}) ON COMMIT DROP`);
       copyTarget = temp;
     }
@@ -122,6 +123,7 @@ export async function copyRowsWithPg(
     await pipeline(Readable.from([toCopyText(columns, rows)]), copyStream);
     if (options.onConflictDoNothing) {
       await client.query(
+        // sql-parameterisation-allow: identifiers only, all passed through quoteIdentifier; values arrive via COPY
         `INSERT INTO ${quotedTable} (${quotedColumns}) SELECT ${quotedColumns} FROM ${copyTarget} ON CONFLICT DO NOTHING`,
       );
     }

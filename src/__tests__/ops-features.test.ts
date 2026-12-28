@@ -172,6 +172,10 @@ describe('database maintenance (#450)', () => {
     expect(maintenanceStatements('vacuum')).toEqual(['VACUUM (ANALYZE)']);
     expect(maintenanceStatements('reindex', ['Voucher'])).toEqual(['REINDEX TABLE "Voucher"']);
     expect(maintenanceStatements('reindex')).toEqual(['REINDEX SCHEMA public']);
+    // Validated where the SQL is built, not only when parsed from the env.
+    expect(() => maintenanceStatements('reindex', ['Voucher"; DROP TABLE "Receipt'])).toThrow(
+      /Invalid maintenance table name/,
+    );
   });
 
   it('runs a job directly with dry-run and non-Postgres skip paths', async () => {
@@ -219,7 +223,17 @@ describe('database maintenance (#450)', () => {
         executed.push(sql);
         return 1;
       },
-      $queryRawUnsafe: async () => lockRows.shift() ?? [],
+      // Tagged-template calls: record the SQL text and the bound lock key.
+      $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const sql = strings.join('?');
+        if (sql.includes('pg_advisory_unlock')) {
+          executed.push(sql);
+          expect(values).toEqual(['sci-healthcare:db-maintenance']);
+          return [];
+        }
+        expect(values).toEqual(['sci-healthcare:db-maintenance']);
+        return lockRows.shift() ?? [];
+      },
     } as never;
 
     await expect(runScheduledMaintenanceJob(client, 'vacuum')).resolves.toMatchObject({
@@ -312,7 +326,7 @@ describe('database maintenance (#450)', () => {
         await gate;
         throw new Error('boom');
       },
-      $queryRawUnsafe: async () => [{ locked: true }],
+      $queryRaw: async () => [{ locked: true }],
     } as never;
     const scheduler = startDatabaseMaintenanceScheduler({
       log: log as never,
@@ -364,7 +378,7 @@ describe('database maintenance (#450)', () => {
           executed.push(sql);
           return 1;
         },
-        $queryRawUnsafe: async () => [{ locked: true }],
+        $queryRaw: async () => [{ locked: true }],
       } as never,
     });
     try {
@@ -422,7 +436,7 @@ describe('migration runner dry-run (#447)', () => {
       const lines: string[] = [];
       const pending = await dryRunMigrations(
         {
-          $queryRawUnsafe: async () => {
+          $queryRaw: async () => {
             throw Object.assign(new Error('relation "_prisma_migrations" does not exist'), {
               code: 'P2021',
             });
@@ -448,7 +462,7 @@ describe('migration runner dry-run (#447)', () => {
       const lines: string[] = [];
       await dryRunMigrations(
         {
-          $queryRawUnsafe: async () => [
+          $queryRaw: async () => [
             {
               migration_name: '20260101000000_init',
               finished_at: '2026-01-01',
