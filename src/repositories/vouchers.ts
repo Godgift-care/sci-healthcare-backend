@@ -230,6 +230,14 @@ export async function listVouchersByIds(
   });
 }
 
+/** Full rows with their provider for a known set of voucher ids (bulk lookup). */
+export function listVouchersWithProviderByIds(ids: readonly string[]) {
+  return prisma.voucher.findMany({
+    where: { id: { in: [...ids] } },
+    include: { provider: true },
+  });
+}
+
 /**
  * One offset page, filtered and ordered entirely in the database. Amount sorts
  * and bands use `amountKey`, the zero-padded amount, whose string order is

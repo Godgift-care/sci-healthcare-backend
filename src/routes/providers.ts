@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { compareBaseUnits, decimalString, fromBaseUnits } from '../lib/amounts.js';
 import { nextAvailableSlots, parseServiceHours } from '../lib/availability.js';
 import { env } from '../env.js';
-import { isPostgres } from '../lib/database.js';
 import {
   ONBOARDING_DOCUMENT_STATUSES,
   REQUIRED_PROVIDER_DOCUMENTS,
@@ -393,13 +392,6 @@ function median(values: number[]): number | null {
   values.sort((a, b) => a - b);
   const middle = Math.floor(values.length / 2);
   return values.length % 2 === 1 ? values[middle]! : (values[middle - 1]! + values[middle]!) / 2;
-}
-
-/** Case-insensitive on Postgres; SQLite's LIKE is already case-insensitive for ASCII. */
-function nameContains(q: string): { contains: string; mode?: string } {
-  const filter: { contains: string; mode?: string } = { contains: q };
-  if (isPostgres) filter.mode = 'insensitive';
-  return filter;
 }
 
 const ANALYTICS_GRANULARITIES = {

@@ -1,4 +1,3 @@
-import { amountKey } from '../../lib/amounts.js';
 import { columnSelect, includesField } from '../../lib/fields.js';
 import type { VoucherSort } from '../../repositories/vouchers.js';
 import { MATCH_FIELDS, VOUCHER_FIELDS } from './schema.js';
