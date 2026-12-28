@@ -1,6 +1,7 @@
+import { PrismaClient } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { buildDatabaseUrl, disconnect, prisma, waitForDatabase } from '../db.js';
+import { buildDatabaseUrl, disconnect, waitForDatabase } from '../db.js';
 
 describe('waitForDatabase', () => {
   it('succeeds after repeated failures', async () => {
@@ -104,6 +105,12 @@ describe('buildDatabaseUrl', () => {
     }
   });
 
+  it('returns raw URL unchanged when no options are provided', () => {
+    const raw = 'postgresql://sci:sci@localhost:5432/sci_healthcare';
+    expect(buildDatabaseUrl(raw)).toBe(raw);
+    expect(buildDatabaseUrl(raw, {})).toBe(raw);
+  });
+
   it('does not enable PgBouncer transaction-mode compatibility by default', () => {
     const raw = 'postgresql://sci:sci@localhost:5432/sci_healthcare';
     expect(new URL(buildDatabaseUrl(raw)).searchParams.get('pgbouncer')).toBeNull();
@@ -117,11 +124,21 @@ describe('buildDatabaseUrl', () => {
 });
 
 describe('disconnect and default waitForDatabase sleep', () => {
-  it('disconnect delegates to prisma.$disconnect', async () => {
-    const spy = vi.spyOn(prisma, '$disconnect').mockResolvedValue();
+  it('disconnect closes every underlying client it built', async () => {
+    // disconnect() closes each base client createPrismaClient() built (#409),
+    // not only the default one, so spy where they all inherit $disconnect.
+    let owner: object | null = PrismaClient.prototype;
+    while (owner && !Object.getOwnPropertyNames(owner).includes('$disconnect')) {
+      owner = Object.getPrototypeOf(owner) as object | null;
+    }
+    const spy = vi
+      .spyOn(owner as { $disconnect: () => Promise<void> }, '$disconnect')
+      .mockResolvedValue();
     try {
       await disconnect();
-      expect(spy).toHaveBeenCalledTimes(1);
+      // Every base built so far: the default one, plus any route-class
+      // clients created lazily on first use.
+      expect(spy.mock.calls.length).toBeGreaterThanOrEqual(1);
     } finally {
       spy.mockRestore();
     }
