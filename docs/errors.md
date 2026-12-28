@@ -92,6 +92,11 @@ the `allowed` list.
 
 `409`. A webhook subscription already uses this URL.
 
+### webhook_delivery_not_failed
+
+`409`. `POST /webhooks/deliveries/{id}/retry` only requeues an abandoned delivery; this one is
+still pending or was delivered.
+
 ### invalid_url
 
 `400`. The URL is not a valid http(s) URL, or it resolves to a private or loopback destination
@@ -134,6 +139,15 @@ that webhook delivery refuses.
 ### webhook_subscription_not_found
 
 `404`. No webhook subscription has this id.
+
+### webhook_delivery_not_found
+
+`404`. No webhook delivery has this id.
+
+### unsupported_api_version
+
+`404`. The path names an API version this build does not serve (for example `/v3/...`).
+`details.supportedVersions` lists the versions that exist.
 
 ### failure_not_found
 

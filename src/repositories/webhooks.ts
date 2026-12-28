@@ -68,3 +68,66 @@ export function updateWebhookSubscription(id: string, input: WebhookSubscription
 export function deleteWebhookSubscription(id: string) {
   return prisma.webhookSubscription.delete({ where: { id } });
 }
+
+/** One delivery row as the integrator history route (#411) reports it. */
+export type DeliveryHistoryRow = {
+  id: string;
+  url: string;
+  event: string;
+  voucherId: string | null;
+  status: string | null;
+  provider: string | null;
+  serviceCode: number | null;
+  txHash: string | null;
+  ledger: number;
+  attempts: number;
+  nextAttemptAt: Date;
+  deliveredAt: Date | null;
+  abandonedAt: Date | null;
+  lastError: string | null;
+  createdAt: Date;
+};
+
+/**
+ * Deliveries to the given endpoint URLs, newest first, after an optional
+ * keyset position. Callers pass only the URLs the caller owns.
+ */
+export async function listDeliveriesForUrls(
+  urls: readonly string[],
+  take: number,
+  after?: { createdAt: Date; id: string },
+): Promise<DeliveryHistoryRow[]> {
+  if (urls.length === 0) return [];
+  return prisma.webhookDelivery.findMany({
+    where: {
+      url: { in: [...urls] },
+      ...(after
+        ? {
+            OR: [
+              { createdAt: { lt: after.createdAt } },
+              { createdAt: after.createdAt, id: { lt: after.id } },
+            ],
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      url: true,
+      event: true,
+      voucherId: true,
+      status: true,
+      provider: true,
+      serviceCode: true,
+      txHash: true,
+      ledger: true,
+      attempts: true,
+      nextAttemptAt: true,
+      deliveredAt: true,
+      abandonedAt: true,
+      lastError: true,
+      createdAt: true,
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take,
+  });
+}

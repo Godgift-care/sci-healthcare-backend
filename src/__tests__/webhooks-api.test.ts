@@ -283,20 +283,12 @@ describe('webhook API routes', () => {
   });
 
   it('serves subscriptions, stats and dead-letter routes', async () => {
+    // Since #488 /webhooks/subscriptions is the database-backed CRUD list
+    // (covered in webhook-subscriptions.test.ts); the env-configured
+    // endpoints and their filters are reported by the stats route below.
     const subscriptions = await app.inject({ method: 'GET', url: '/webhooks/subscriptions' });
     expect(subscriptions.statusCode).toBe(200);
-    expect(subscriptions.json()).toEqual({
-      enabled: true,
-      total: 1,
-      subscriptions: [
-        {
-          endpoint: 'https://clinic.example.test/webhooks',
-          events: null,
-          provider: null,
-          secretCount: expect.any(Number),
-        },
-      ],
-    });
+    expect(subscriptions.json()).toMatchObject({ total: expect.any(Number), subscriptions: [] });
 
     await addDelivery('api-dead', {
       url: 'https://clinic.example.test/webhooks',

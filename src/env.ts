@@ -138,7 +138,7 @@ const envShape = z.object({
   DB_MAINTENANCE_REINDEX_TABLES: z.string().default(''),
   // Prune ContractEvent rows older than this many days, for settled/refunded
   // vouchers only (#275). 0 or unset keeps the full log forever.
-  EVENT_RETENTION_DAYS: z.coerce.number().int().nonnegative().default(0),
+  EVENT_RETENTION_DAYS: z.coerce.number().int().min(0).max(MAX_EVENT_RETENTION_DAYS).default(0),
 
   STELLAR_NETWORK: z.enum(['testnet', 'public', 'futurenet']).default('testnet'),
   // One of these two is required. `SOROBAN_RPC_URLS` is the comma-separated
@@ -364,7 +364,15 @@ export type WebhookEndpoint = {
   provider: string | null;
   /** Per-subscription retry policy; omitted means the dispatcher default (#443). */
   retry?: WebhookRetryPolicy;
+  /**
+   * Integrator that owns this endpoint (#411). Must match an API-key name in
+   * `API_KEY_HASHES` for the history route to expose its deliveries.
+   */
+  integrator?: string | null;
 };
+
+/** An integrator name: the same shape API_KEY_HASHES accepts for key names. */
+const integratorName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
 
 const backoffStrategySchema = z.enum(['exponential', 'linear', 'fixed']);
 
@@ -392,6 +400,13 @@ const webhookEndpointSchema = z
     backoff: z.union([backoffStrategySchema, backoffConfigSchema]).optional(),
     baseMs: z.number().int().nonnegative().optional(),
     maxMs: z.number().int().positive().optional(),
+    /** Owner of this endpoint for the delivery history route (#411). */
+    integrator: integratorName.optional(),
+    /** Aliases accepted for integrator ownership. */
+    name: integratorName.optional(),
+    tenant: integratorName.optional(),
+    owner: integratorName.optional(),
+    apiKey: integratorName.optional(),
   })
   // Strict: a misspelt `event` would otherwise silently mean "all events".
   .strict();
@@ -508,12 +523,15 @@ export function parseWebhookEndpoints(
       entry.backoff !== undefined ||
       entry.baseMs !== undefined ||
       entry.maxMs !== undefined;
+    const integrator =
+      entry.integrator ?? entry.name ?? entry.tenant ?? entry.owner ?? entry.apiKey ?? null;
     return {
       url: entry.url,
       secrets,
       events: entry.events ?? null,
       provider: entry.provider ?? null,
       ...(hasRetryConfig ? { retry: { maxAttempts, strategy, baseMs, maxMs } } : {}),
+      ...(integrator !== null ? { integrator } : {}),
     };
   });
 }
