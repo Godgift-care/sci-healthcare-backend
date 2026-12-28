@@ -24,10 +24,12 @@ import {
   recordIndexerPaused,
 } from '../lib/metrics.js';
 import { server, validateContractIds } from './client.js';
-import { asId, serialiseEventData, type DecodedEvent } from './events.js';
+import { asId, decodeEvent, serialiseEventData, type DecodedEvent } from './events.js';
 import { recordFailure } from './failed.js';
 import { IndexerLease } from './lease.js';
 import { collectEvents, type EventSource } from './paging.js';
+import { detectMissingLedgerRanges, enqueueBackfillJob, runBackfillJobs } from './backfill.js';
+import { createServer } from './rpc-pool.js';
 import { DecodeWorkerPool } from './worker-pool.js';
 import { withSpan } from '../tracing.js';
 import {
@@ -39,7 +41,20 @@ import {
   type VoucherOptionsReader,
   type VoucherReader,
 } from './reconcile.js';
-import { archiveContractEvents, purgeExpiredOperationalData } from '../lib/retention.js';
+import {
+  archiveContractEvents,
+  pruneContractEvents,
+  purgeExpiredOperationalData,
+} from '../lib/retention.js';
+import {
+  UPGRADE_EVENTS,
+  migrateContractUpgrades,
+  recordNewEventType,
+  recordUpgradeEvent,
+  type UpgradeMigrationResult,
+} from './upgrades.js';
+import { isDatabaseUnavailable } from '../lib/errors.js';
+import { recordDeploymentDetected } from '../lib/operational-events.js';
 import type { rpc } from '@stellar/stellar-sdk';
 import {
   type Db,
@@ -258,12 +273,28 @@ export type IndexerOptions = {
   rpcServer?: Pick<rpc.Server, 'getEvents' | 'getLatestLedger' | 'getHealth'>;
   /** Batch page size passed to collectEvents. */
   pageSize?: number;
+  /** Database client; defaults to the shared client and used per network schemas. */
+  db?: typeof prisma;
   /** Archive RPC used to fill detected gaps; defaults to INDEXER_ARCHIVE_RPC_URL. */
   backfillSource?: EventSource;
   /** Set false to queue gap jobs without processing them. */
   autoBackfill?: boolean;
   /** Label for logs and per-network metrics; defaults to STELLAR_NETWORK. */
   network?: string;
+  /** Contract ids this indexer subscribes to; defaults to the env contracts. */
+  contracts?: readonly string[];
+  /** Deployment rows this indexer tracks. */
+  deployments?: DeploymentEntry[];
+  /** Contract id -> contract family labels (registry/voucher/receipt/...). */
+  contractNames?: Readonly<Record<string, string>>;
+  faucetContractId?: string;
+  sponsorContractId?: string;
+  /** Initial cursor ledger when IndexerState is empty. */
+  startLedger?: number;
+  /** Poll interval in milliseconds for this network. */
+  pollMs?: number;
+  /** Disable metadata refresh in secondary network instances. */
+  enableMetadataRefresh?: boolean;
   /** Interval for structured health log entries; defaults to INDEXER_HEALTH_INTERVAL_MS. */
   healthIntervalMs?: number;
   /** Interval for scheduled reconciliation; defaults to RECONCILE_INTERVAL_MS. */
@@ -324,6 +355,18 @@ export class Indexer {
   private readonly pageSize: number;
   private readonly reconcileIntervalMs: number;
   private readonly reconciliationRunner: (options: ReconcileOptions) => Promise<ReconcileResult>;
+  private readonly db: typeof prisma;
+  private readonly backfillSource: EventSource | undefined;
+  private readonly autoBackfill: boolean;
+  private readonly network: string;
+  private readonly contracts: readonly string[];
+  private readonly deployments: DeploymentEntry[];
+  private readonly contractNames: ReadonlyMap<string, string>;
+  private readonly faucetContractId: string | undefined;
+  private readonly sponsorContractId: string | undefined;
+  private readonly startLedger: number;
+  private readonly pollMs: number;
+  private readonly enableMetadataRefresh: boolean;
   private readonly decodePool: DecodeWorkerPool;
 
   constructor(
@@ -1097,7 +1140,12 @@ export class Indexer {
    * that is not a voucher state change. Nothing is published here: the caller
    * holds the transaction, and only it knows whether the writes survive.
    */
-  private async project(e: DecodedEvent, db: Db, recordLog = true): Promise<PendingSignal | null> {
+  private async project(
+    e: DecodedEvent,
+    db: Db,
+    raw?: RawEvent,
+    recordLog = true,
+  ): Promise<PendingSignal | null> {
     // Logged in the same transaction as the projection, so the log can never
     // claim an event whose projection rolled back, or the reverse.
     if (recordLog) await this.recordEvent(db, e);
