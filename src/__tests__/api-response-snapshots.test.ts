@@ -830,6 +830,7 @@ const REQUESTS: ReadonlyArray<readonly [string, string, RequestOptions?]> = [
   ['GET /.well-known/security.txt', '/.well-known/security.txt'],
   ['POST /v1/admin/indexer/pause', '/v1/admin/indexer/pause', ADMIN_REQUEST_OPTIONS],
   ['POST /v1/admin/indexer/resume', '/v1/admin/indexer/resume', ADMIN_REQUEST_OPTIONS],
+  ['POST /v1/batch', '/v1/batch', BATCH_REQUEST_OPTIONS],
   ['GET /v1/webhooks/subscriptions', '/v1/webhooks/subscriptions'],
   ['GET /v1/webhooks/subscriptions/{id}', '/v1/webhooks/subscriptions/sub-1'],
   [
