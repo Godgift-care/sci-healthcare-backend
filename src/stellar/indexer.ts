@@ -27,7 +27,7 @@ import { server, validateContractIds } from './client.js';
 import { asId, serialiseEventData, type DecodedEvent } from './events.js';
 import { recordFailure } from './failed.js';
 import { IndexerLease } from './lease.js';
-import { collectEvents } from './paging.js';
+import { collectEvents, type EventSource } from './paging.js';
 import { DecodeWorkerPool } from './worker-pool.js';
 import { withSpan } from '../tracing.js';
 import {
@@ -258,6 +258,12 @@ export type IndexerOptions = {
   rpcServer?: Pick<rpc.Server, 'getEvents' | 'getLatestLedger' | 'getHealth'>;
   /** Batch page size passed to collectEvents. */
   pageSize?: number;
+  /** Archive RPC used to fill detected gaps; defaults to INDEXER_ARCHIVE_RPC_URL. */
+  backfillSource?: EventSource;
+  /** Set false to queue gap jobs without processing them. */
+  autoBackfill?: boolean;
+  /** Label for logs and per-network metrics; defaults to STELLAR_NETWORK. */
+  network?: string;
   /** Interval for structured health log entries; defaults to INDEXER_HEALTH_INTERVAL_MS. */
   healthIntervalMs?: number;
   /** Interval for scheduled reconciliation; defaults to RECONCILE_INTERVAL_MS. */

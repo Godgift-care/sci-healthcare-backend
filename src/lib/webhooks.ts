@@ -21,7 +21,7 @@ import {
   webhookDeliveryDuration,
 } from './metrics.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
-import { signWebhook } from './webhook-signature.js';
+import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 import {
   DEFAULT_WEBHOOK_BACKOFF_STRATEGY,
   DEFAULT_WEBHOOK_BASE_BACKOFF_MS,
@@ -33,6 +33,8 @@ import {
   type WebhookRetryPolicy,
 } from './webhook-retry.js';
 import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
+
+export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 
 export type { WebhookBackoffStrategy, WebhookRetryPolicy } from './webhook-retry.js';
 export { retryDelayMs } from './webhook-retry.js';

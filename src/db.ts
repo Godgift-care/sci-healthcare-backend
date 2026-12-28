@@ -133,6 +133,96 @@ export const configuredDatabaseUrl = buildDatabaseUrl(env.DATABASE_URL, {
 });
 
 /**
+ * Route classes whose Postgres statement timeout differs (#409).
+ *
+ * A slow list or stats query is cancelled inside its class budget rather than
+ * holding a connection an export needs.
+ */
+export type RouteClass = 'default' | 'list' | 'stats' | 'export';
+
+export const ROUTE_CLASSES: readonly RouteClass[] = ['default', 'list', 'stats', 'export'];
+
+/** Longest budget when `DATABASE_STATEMENT_TIMEOUT_MS` is unset. */
+export const DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
+
+/** Resolves the statement timeout for one route class. */
+export function statementTimeoutMsForRouteClass(
+  routeClass: RouteClass,
+  config: {
+    DATABASE_STATEMENT_TIMEOUT_MS?: number | undefined;
+    DATABASE_STATEMENT_TIMEOUT_LIST_MS?: number | undefined;
+    DATABASE_STATEMENT_TIMEOUT_STATS_MS?: number | undefined;
+    DATABASE_STATEMENT_TIMEOUT_EXPORT_MS?: number | undefined;
+  } = env,
+): number {
+  if (routeClass === 'list') return config.DATABASE_STATEMENT_TIMEOUT_LIST_MS ?? 3_000;
+  if (routeClass === 'stats') return config.DATABASE_STATEMENT_TIMEOUT_STATS_MS ?? 5_000;
+  if (routeClass === 'export') return config.DATABASE_STATEMENT_TIMEOUT_EXPORT_MS ?? 60_000;
+  return config.DATABASE_STATEMENT_TIMEOUT_MS ?? DEFAULT_STATEMENT_TIMEOUT_MS;
+}
+
+/** The Postgres URL for one route class; SQLite URLs are returned untouched. */
+export function databaseUrlForRouteClass(
+  routeClass: RouteClass,
+  rawUrl: string = env.DATABASE_URL,
+  options: DatabaseUrlOptions = {},
+): string {
+  return buildDatabaseUrl(rawUrl, {
+    poolSize: options.poolSize ?? env.DATABASE_POOL_SIZE,
+    statementTimeoutMs: options.statementTimeoutMs ?? statementTimeoutMsForRouteClass(routeClass),
+  });
+}
+
+/** Removes the version prefix and query string before matching a route. */
+function normaliseRoutePath(path: string): string {
+  const bare = path.split('?')[0]!.split('#')[0]!;
+  return bare === '/v1' ? '/' : bare.replace(/^\/v1(?=\/)/, '');
+}
+
+/**
+ * Classifies a request path into its statement-timeout class (#409).
+ *
+ * Exports get the long budget, aggregate statistics a middle one, and list /
+ * detail read routes the tightest. Probes, live streams and webhook history
+ * stay on the default class.
+ */
+export function routeClassForPath(path: string): RouteClass {
+  const route = normaliseRoutePath(path);
+  if (
+    route === '/vouchers.csv' ||
+    route.startsWith('/vouchers.csv/') ||
+    route === '/receipts.csv' ||
+    route.startsWith('/receipts.csv/')
+  ) {
+    return 'export';
+  }
+  if (route === '/stats' || route.startsWith('/stats/')) return 'stats';
+  if (
+    route === '/vouchers' ||
+    route.startsWith('/vouchers/') ||
+    route === '/receipts' ||
+    route.startsWith('/receipts/') ||
+    route === '/providers' ||
+    route.startsWith('/providers/') ||
+    route === '/services' ||
+    route.startsWith('/services/') ||
+    route === '/transactions' ||
+    route.startsWith('/transactions/') ||
+    route === '/feed' ||
+    route.startsWith('/feed/') ||
+    route === '/governance' ||
+    route.startsWith('/governance/') ||
+    route === '/attesters' ||
+    route.startsWith('/attesters/') ||
+    route === '/sponsors' ||
+    route.startsWith('/sponsors/')
+  ) {
+    return 'list';
+  }
+  return 'default';
+}
+
+/**
  * Query events are emitted to listeners only under `NODE_ENV=test`.
  *
  * A route test that has to prove which columns the SQL named (issue #321)
