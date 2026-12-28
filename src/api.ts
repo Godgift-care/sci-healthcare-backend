@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
+import { auditStartupStateSafely } from './lib/ops-audit.js';
 import { beginDraining, waitForDrain } from './lib/draining.js';
 import { startDatabaseMaintenanceScheduler } from './lib/db-maintenance.js';
 import { startTracingIfConfigured } from './tracing.js';
@@ -27,6 +28,7 @@ export async function start(opts: ApiOptions = {}): Promise<FastifyInstance> {
   startTracingIfConfigured();
 
   const app = await buildApp();
+  await auditStartupStateSafely(app.log);
   const maintenance = startDatabaseMaintenanceScheduler({ log: app.log });
 
   let shuttingDown = false;

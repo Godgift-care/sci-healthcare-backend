@@ -1,4 +1,3 @@
-
 import { Prisma, PrismaClient } from '@prisma/client';
 
 import { env } from './env.js';
@@ -271,7 +270,7 @@ export function createPrismaClient(databaseUrl: string = configuredDatabaseUrl):
     ],
   });
 
-  allBases.add(client as unknown as PrismaClient);
+  allBases.add(client);
 
   if (testInstrumentation) {
     client.$on('query', (event) => {
@@ -283,7 +282,23 @@ export function createPrismaClient(databaseUrl: string = configuredDatabaseUrl):
     query: {
       $allModels: {
         $allOperations: async ({ model, operation, query, args }) => {
-          if (testInstrumentation) queryStats.queries += 1;
+          // Audit entries are append-only (#385): reject mutations at the
+          // application boundary as well as the Postgres trigger.
+          if (
+            model === 'AuditLog' &&
+            (operation === 'update' ||
+              operation === 'updateMany' ||
+              operation === 'delete' ||
+              operation === 'deleteMany' ||
+              operation === 'upsert')
+          ) {
+            throw new Error(`AuditLog is append-only: ${operation} is not allowed`);
+          }
+          if (testInstrumentation) {
+            queryStats.queries += 1;
+            const fault = faultInjector?.(model, operation);
+            if (fault) throw fault;
+          }
           return observeDatabaseQuery(
             model,
             operation,
@@ -324,9 +339,7 @@ const classClients = new Map<RouteClass, PrismaClient>();
 export function getPrismaForRouteClass(routeClass: RouteClass): PrismaClient {
   const existing = classClients.get(routeClass);
   if (existing) return existing;
-  const client = decimalColumns
-    ? createPrismaClient(databaseUrlForRouteClass(routeClass))
-    : prisma;
+  const client = decimalColumns ? createPrismaClient(databaseUrlForRouteClass(routeClass)) : prisma;
   classClients.set(routeClass, client);
   return client;
 }
