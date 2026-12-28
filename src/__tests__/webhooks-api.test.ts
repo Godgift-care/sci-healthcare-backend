@@ -95,7 +95,10 @@ describe('webhook subscription filters and introspection (#444)', () => {
   });
 
   it('applies event and provider filters to clinic and service events too', () => {
-    const filtered = { events: ['provider.status_changed', 'service.price_changed'], provider: CLINIC };
+    const filtered = {
+      events: ['provider.status_changed', 'service.price_changed'],
+      provider: CLINIC,
+    };
     const events: WebhookEvent[] = [
       { event: 'provider.status_changed', provider: CLINIC, status: 'Suspended', ledger: 1 },
       { event: 'provider.status_changed', provider: OTHER_CLINIC, status: 'Suspended', ledger: 2 },

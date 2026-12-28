@@ -7,7 +7,11 @@ import { env } from '../env.js';
 import { server } from '../stellar/client.js';
 import { Indexer } from '../stellar/indexer.js';
 import { collectEvents } from '../stellar/paging.js';
-import { DecodeWorkerPool, decodeRawEventsInline, splitIntoChunks } from '../stellar/worker-pool.js';
+import {
+  DecodeWorkerPool,
+  decodeRawEventsInline,
+  splitIntoChunks,
+} from '../stellar/worker-pool.js';
 
 vi.mock('../stellar/paging.js', () => ({
   collectEvents: vi.fn(),
@@ -72,7 +76,10 @@ afterAll(async () => {
 describe('worker pool helpers (#438)', () => {
   it('splits work into contiguous chunks and keeps every item', () => {
     expect(splitIntoChunks([], 4)).toEqual([]);
-    expect(splitIntoChunks([1, 2, 3, 4, 5], 2)).toEqual([[1, 2, 3], [4, 5]]);
+    expect(splitIntoChunks([1, 2, 3, 4, 5], 2)).toEqual([
+      [1, 2, 3],
+      [4, 5],
+    ]);
     expect(splitIntoChunks([1, 2], 5)).toEqual([[1], [2]]);
     expect(splitIntoChunks([1, 2, 3], 5)).toEqual([[1], [2], [3]]);
   });

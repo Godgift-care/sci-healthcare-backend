@@ -1,9 +1,6 @@
 import { disconnect } from '../db.js';
 import { createLogger } from '../lib/logger.js';
-import {
-  archiveContractEvents,
-  purgeExpiredOperationalData,
-} from '../lib/retention.js';
+import { archiveContractEvents, purgeExpiredOperationalData } from '../lib/retention.js';
 
 const log = createLogger();
 

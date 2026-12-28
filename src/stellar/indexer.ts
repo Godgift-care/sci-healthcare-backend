@@ -41,10 +41,7 @@ import {
   type VoucherOptionsReader,
   type VoucherReader,
 } from './reconcile.js';
-import {
-  pruneContractEvents,
-  purgeExpiredOperationalData,
-} from '../lib/retention.js';
+import { pruneContractEvents, purgeExpiredOperationalData } from '../lib/retention.js';
 import {
   UPGRADE_EVENTS,
   migrateContractUpgrades,

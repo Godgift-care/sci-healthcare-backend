@@ -54,10 +54,7 @@ import {
 import { parseAdminSecrets } from './lib/admin-signature.js';
 import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
-import {
-  apiKeyIdentityForHeader,
-  parseApiKeyHashes,
-} from './lib/api-keys.js';
+import { apiKeyIdentityForHeader, parseApiKeyHashes } from './lib/api-keys.js';
 import { AUDIT_ACTIONS, recordStateChange } from './lib/audit.js';
 import {
   jsonApiCollection,
