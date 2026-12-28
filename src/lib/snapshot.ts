@@ -185,7 +185,10 @@ export async function importSnapshot(
   // Large Postgres restores bulk-load with COPY (#412); on Postgres the copy
   // path opens its own connection, so each table is loaded after the empty
   // check. SQLite keeps the single atomic transaction of multi-row inserts.
-  if (isPostgresConnectionString(env.DATABASE_URL)) {
+  // A replacing import (checkpoint restore, #531) always takes the
+  // transaction path: the deletes and the inserts must commit or roll back
+  // together, and COPY runs on a connection of its own.
+  if (!options.replace && isPostgresConnectionString(env.DATABASE_URL)) {
     for (const table of SNAPSHOT_TABLES)
       if ((await db[table].count()) !== 0)
         throw new Error(`Snapshot import requires an empty database; ${table} is not empty`);
@@ -208,16 +211,26 @@ export async function importSnapshot(
     return;
   }
 
-  await client.$transaction(async (tx: Prisma.TransactionClient) => {
-    const transactionDb = modelsOf(tx);
-    for (const table of SNAPSHOT_TABLES)
-      if ((await db[table].count()) !== 0)
-        throw new Error(`Snapshot import requires an empty database; ${table} is not empty`);
-    for (const table of IMPORT_ORDER) {
-      const rows = snapshot.tables[table].map((row) => restoreRow(table, row));
-      if (rows.length > 0) await transactionDb[table].createMany({ data: rows });
-    }
-  });
+  await client.$transaction(
+    async (tx: Prisma.TransactionClient) => {
+      const transactionDb = modelsOf(tx);
+      if (options.replace) {
+        // Children first, inside the same transaction: a failed import leaves
+        // the database as it was.
+        const deletable = tx as unknown as Record<string, { deleteMany: () => Promise<unknown> }>;
+        for (const table of [...IMPORT_ORDER].reverse()) await deletable[table]!.deleteMany();
+      } else {
+        for (const table of SNAPSHOT_TABLES)
+          if ((await db[table].count()) !== 0)
+            throw new Error(`Snapshot import requires an empty database; ${table} is not empty`);
+      }
+      for (const table of IMPORT_ORDER) {
+        const rows = snapshot.tables[table].map((row) => restoreRow(table, row));
+        if (rows.length > 0) await transactionDb[table].createMany({ data: rows });
+      }
+    },
+    { timeout: 120_000, maxWait: 10_000 },
+  );
 }
 export async function readSnapshot(file: string): Promise<Snapshot> {
   const parsed: unknown = JSON.parse(gunzipSync(await readFile(file)).toString('utf8'));
