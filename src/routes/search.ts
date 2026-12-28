@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
 import { ApiError } from '../lib/errors.js';
+import { countMatches, searchAll } from '../repositories/search.js';
 
 const searchQuery = z.object({
   q: z.string().min(1).max(512).trim(),
@@ -90,74 +90,16 @@ export function searchRoutes(app: FastifyInstance): void {
         throw new ApiError(401, 'unauthorized', 'Authentication required');
       }
 
-      // Build the tsquery for full-text search.
-      // We use plainto_tsquery for simple word/phrase matching.
-      // Escape single quotes and backslashes for safe inclusion in SQL.
-      const escapeSql = (s: string) => s.replace(/['\\]/g, '\\$&').replace(/%/g, '%%');
-      const qEscaped = escapeSql(q);
-      const tsQuery = `plainto_tsquery('english', '${qEscaped}')`;
-
-      // Perform three separate full-text searches and union the results.
-      // We use parameterized queries only - no raw SQL concatenation.
-
-      // 1. Search vouchers by memo
-      const voucherResults = await prisma.$queryRaw<
-        Array<{
-          id: string;
-          funder: string;
-          memo: string;
-          createdAt: Date;
-          _tsRank: number;
-        }>
-      >`SELECT
-         "id",
-         "funder",
-         "memo",
-         "createdAt",
-         ts_rank("memo"::tsvector, ${tsQuery}::any) AS "_tsRank"
-       FROM "Voucher"
-       WHERE "memo" IS NOT NULL
-         AND "memo" @@ ${tsQuery}
-       ORDER BY "_tsRank" DESC
-       LIMIT ${limit + 1}`;
-
-      // 2. Search providers by name
-      const providerResults = await prisma.$queryRaw<
-        Array<{
-          address: string;
-          name: string;
-          _tsRank: number;
-        }>
-      >`SELECT
-         "address",
-         "name",
-         ts_rank("name"::tsvector, ${tsQuery}::any) AS "_tsRank"
-       FROM "Provider"
-       WHERE "name" IS NOT NULL
-         AND "name" @@ ${tsQuery}
-       ORDER BY "_tsRank" DESC
-       LIMIT ${limit + 1}`;
-
-      // 3. Search services by description
-      const serviceResults = await prisma.$queryRaw<
-        Array<{
-          id: string;
-          code: number;
-          label: string;
-          description: string;
-          _tsRank: number;
-        }>
-      >`SELECT
-         "id",
-         "code",
-         "label",
-         "description",
-         ts_rank("description"::tsvector, ${tsQuery}::any) AS "_tsRank"
-       FROM "Service"
-       WHERE "description" IS NOT NULL
-         AND "description" @@ ${tsQuery}
-       ORDER BY "_tsRank" DESC
-       LIMIT ${limit + 1}`;
+      // An offset cursor: every table must yield enough rows to fill the
+      // requested page after the merge, not just the first one.
+      const offset = cursor ? Number(cursor) : 0;
+      if (!Number.isInteger(offset) || offset < 0) {
+        throw new ApiError(400, 'invalid_query', 'Invalid cursor');
+      }
+      const hits = await searchAll(q, offset + limit + 1);
+      const voucherResults = hits.vouchers.map((h) => ({ ...h, _tsRank: h.rank }));
+      const providerResults = hits.providers.map((h) => ({ ...h, _tsRank: h.rank }));
+      const serviceResults = hits.services.map((h) => ({ ...h, _tsRank: h.rank }));
 
       // Build unified result set
       const voucherItems = voucherResults.map((r): SearchResult => ({
@@ -192,8 +134,7 @@ export function searchRoutes(app: FastifyInstance): void {
       const dedupedResults = deduplicateSearchResults(allResults);
 
       // Apply pagination (cursor-based)
-      const cursorNum = cursor ? Number(cursor) : 0;
-      const paginatedResults = dedupedResults.slice(cursorNum, cursorNum + limit);
+      const paginatedResults = dedupedResults.slice(offset, offset + limit);
 
       // Map paginated results to the public response shape
       const responseResults = paginatedResults.map((r) => {
@@ -233,28 +174,8 @@ export function searchRoutes(app: FastifyInstance): void {
   );
 }
 
-/**
- * Count total matching records across all three tables.
- */
+/** Count total matching records across all three tables. */
 async function countTotal(query: string): Promise<number> {
-  // Escape single quotes and backslashes for safe inclusion in SQL.
-  const escapeSql = (s: string) => s.replace(/['\\]/g, '\\$&').replace(/%/g, '%%');
-  const qEscaped = escapeSql(query);
-  const tsQuery = `plainto_tsquery('english', '${qEscaped}')`;
-
-  const [voucherResult, providerResult, serviceResult] = await Promise.all([
-    prisma.$queryRaw`SELECT COUNT(*) AS cnt FROM "Voucher" WHERE "memo" IS NOT NULL AND "memo" @@ ${tsQuery}`,
-    prisma.$queryRaw`SELECT COUNT(*) AS cnt FROM "Provider" WHERE "name" IS NOT NULL AND "name" @@ ${tsQuery}`,
-    prisma.$queryRaw`SELECT COUNT(*) AS cnt FROM "Service" WHERE "description" IS NOT NULL AND "description" @@ ${tsQuery}`,
-  ]);
-
-  const voucherCount = (voucherResult as { cnt: number }).cnt;
-  const providerCount = (providerResult as { cnt: number }).cnt;
-  const serviceCount = (serviceResult as { cnt: number }).cnt;
-
-  return (
-    (typeof voucherCount === 'number' ? voucherCount : 0) +
-    (typeof providerCount === 'number' ? providerCount : 0) +
-    (typeof serviceCount === 'number' ? serviceCount : 0)
-  );
+  const counts = await countMatches(query);
+  return counts.vouchers + counts.providers + counts.services;
 }
