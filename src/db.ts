@@ -251,6 +251,12 @@ const queryListeners = new Set<(sql: string) => void>();
  * `databaseUrl`. Multi-network indexing uses one of these per isolated schema
  * (#441) so handlers still get `amountKey` and Decimal normalisation.
  */
+/**
+ * Every underlying (unextended) client built here, so disconnect() can close
+ * each one: an extended client does not expose $disconnect.
+ */
+const allBases = new Set<PrismaClient>();
+
 export function createPrismaClient(databaseUrl: string = configuredDatabaseUrl): PrismaClient {
   const client = new PrismaClient({
     datasources: {
@@ -265,6 +271,8 @@ export function createPrismaClient(databaseUrl: string = configuredDatabaseUrl):
       ...testQueryEvents,
     ],
   });
+
+  allBases.add(client as unknown as PrismaClient);
 
   if (testInstrumentation) {
     client.$on('query', (event) => {
@@ -305,6 +313,29 @@ export function createPrismaClient(databaseUrl: string = configuredDatabaseUrl):
 }
 
 export const prisma = createPrismaClient();
+
+/** One client per route class, built on first use and reused after that. */
+const classClients = new Map<RouteClass, PrismaClient>();
+
+/**
+ * The client whose statement timeout matches `routeClass`. Only Postgres
+ * honours the per-class timeout, so elsewhere every class shares the default
+ * client rather than opening pools that would behave identically.
+ */
+export function getPrismaForRouteClass(routeClass: RouteClass): PrismaClient {
+  const existing = classClients.get(routeClass);
+  if (existing) return existing;
+  const client = decimalColumns
+    ? createPrismaClient(databaseUrlForRouteClass(routeClass))
+    : prisma;
+  classClients.set(routeClass, client);
+  return client;
+}
+
+/** Purpose-built clients used by the route modules. */
+export const listPrisma = getPrismaForRouteClass('list');
+export const statsPrisma = getPrismaForRouteClass('stats');
+export const exportPrisma = getPrismaForRouteClass('export');
 
 export function onQuery(listener: (sql: string) => void): () => void {
   queryListeners.add(listener);
