@@ -27,7 +27,11 @@ function registered(address: string, ledger: number) {
       nativeToScVal('provider_registered', { type: 'symbol' }),
       Address.fromString(address).toScVal(),
     ],
-    value: nativeToScVal({ name: 'Bulk Clinic', country: 'GH', registered_at: 1700000000 }),
+    value: nativeToScVal({
+      name: 'Backfill Bulk Clinic',
+      country: 'GH',
+      registered_at: 1700000000,
+    }),
   };
 }
 
@@ -36,7 +40,7 @@ beforeEach(async () => {
   await prisma.failedEvent.deleteMany();
   // Only this file's clinics: other files' providers have rows that
   // reference them, and deleting those would violate foreign keys.
-  await prisma.provider.deleteMany({ where: { name: 'Bulk Clinic' } });
+  await prisma.provider.deleteMany({ where: { name: 'Backfill Bulk Clinic' } });
 });
 
 afterAll(async () => {
@@ -54,12 +58,12 @@ describe('bulk backfill applyEvents (#412)', () => {
     const indexer = new Indexer(fakeLog());
 
     expect(await indexer.applyEvents(items)).toBe(150);
-    expect(await prisma.provider.count({ where: { name: 'Bulk Clinic' } })).toBe(150);
+    expect(await prisma.provider.count({ where: { name: 'Backfill Bulk Clinic' } })).toBe(150);
     expect(await prisma.contractEvent.count()).toBe(150);
 
     // Replaying the same page must not fail on duplicate primary keys.
     expect(await indexer.applyEvents(items)).toBe(150);
-    expect(await prisma.provider.count({ where: { name: 'Bulk Clinic' } })).toBe(150);
+    expect(await prisma.provider.count({ where: { name: 'Backfill Bulk Clinic' } })).toBe(150);
     expect(await prisma.contractEvent.count()).toBe(150);
 
     const row = await prisma.contractEvent.findUniqueOrThrow({

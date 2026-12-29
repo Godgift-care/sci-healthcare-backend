@@ -192,8 +192,9 @@ describe('database maintenance (#450)', () => {
       statements: ['VACUUM (ANALYZE)'],
       executed: false,
     });
-    // No explicit `postgres` option falls back to the database engine (SQLite).
-    await expect(runMaintenanceJob(client, 'vacuum')).resolves.toMatchObject({
+    // A non-Postgres engine skips the job. Explicit, so the test means the
+    // same thing on the SQLite and Postgres CI legs.
+    await expect(runMaintenanceJob(client, 'vacuum', { postgres: false })).resolves.toMatchObject({
       executed: false,
       skipped: 'maintenance jobs require Postgres',
     });
@@ -236,7 +237,9 @@ describe('database maintenance (#450)', () => {
       },
     } as never;
 
-    await expect(runScheduledMaintenanceJob(client, 'vacuum')).resolves.toMatchObject({
+    await expect(
+      runScheduledMaintenanceJob(client, 'vacuum', { postgres: false }),
+    ).resolves.toMatchObject({
       executed: false,
       skipped: 'maintenance jobs require Postgres',
     });
@@ -295,6 +298,7 @@ describe('database maintenance (#450)', () => {
       tables: '',
       vacuumIntervalMs: 1,
       reindexIntervalMs: 1,
+      postgres: false,
       now: () => new Date('2026-01-01T00:00:00Z'),
     });
     try {

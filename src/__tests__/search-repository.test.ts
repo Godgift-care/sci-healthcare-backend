@@ -46,7 +46,9 @@ beforeAll(async () => {
         status: 'Funded',
         createdAt: now,
         expiresAt: now,
-        memo: i < 2 ? `zebrawood visit ${i}` : 'unrelated memo',
+        // Words, not digits: Postgres full-text search would match the `1` in
+        // the injection probe below against a memo ending in `1`.
+        memo: i < 2 ? `zebrawood visit ${['first', 'second'][i]}` : 'unrelated memo',
       },
     });
   }
