@@ -465,17 +465,30 @@ export class Indexer {
    */
   private async initializeDeployments(): Promise<void> {
     const deployments = this.deployments;
+    const seen = new Set<string>();
     for (const dep of deployments) {
-      await this.db.deployment.upsert({
-        where: { contractId: dep.contractId },
-        create: {
-          type: dep.type,
-          contractId: dep.contractId,
-          fromLedger: dep.fromLedger,
-          toLedger: dep.toLedger ?? null,
-        },
-        update: {}, // Don't overwrite existing rows
-      });
+      // getAllDeployments() lists the historical entries and the current
+      // three, which can name the same id; counting it twice would make one
+      // deployment look like two.
+      if (seen.has(dep.contractId)) continue;
+      seen.add(dep.contractId);
+
+      try {
+        await this.db.deployment.create({
+          data: {
+            type: dep.type,
+            contractId: dep.contractId,
+            fromLedger: dep.fromLedger,
+            toLedger: dep.toLedger ?? null,
+          },
+        });
+      } catch (err) {
+        // P2002: the row exists, so this deployment was already recorded (by
+        // a previous boot or by the other replica). Nothing new to announce.
+        if ((err as { code?: unknown }).code === 'P2002') continue;
+        throw err;
+      }
+      this.noteDeploymentDetected(dep);
     }
     this.log.info({ count: deployments.length }, 'deployment tracking initialized');
   }
@@ -688,6 +701,13 @@ export class Indexer {
    * cycles plus skipped events in the interval). The first completed cycle
    * always emits one so an operator sees data immediately.
    */
+  /** Remembers where the last successful poll left the cursor (#492). */
+  private noteHealthPosition(latestLedger: number, cursorLedger: number): void {
+    this.lastLatestLedger = latestLedger;
+    this.lastCursorLedger = cursorLedger;
+    this.lastQueueDepth = Math.max(0, latestLedger - cursorLedger);
+  }
+
   private maybeEmitHealth(): void {
     const now = Date.now();
     if (this.lastHealthAt !== 0 && now - this.lastHealthAt < this.healthIntervalMs) return;
@@ -888,6 +908,7 @@ export class Indexer {
     if (startLedger > health.latestLedger) {
       // Caught up: nothing to read is still a poll that worked.
       recordIndexerLag(this.network, health.latestLedger - state.lastLedger);
+      this.noteHealthPosition(health.latestLedger, state.lastLedger);
       markIndexerSuccess();
       return 0;
     }
@@ -1001,6 +1022,8 @@ export class Indexer {
       eventsSkipped.inc({ contract, name }, n);
     }
     recordIndexerLag(this.network, health.latestLedger - advanceTo);
+    this.noteHealthPosition(health.latestLedger, advanceTo);
+    this.healthProcessed += applied;
     markIndexerSuccess();
 
     await this.publishCommitted(pending);
