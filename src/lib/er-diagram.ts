@@ -62,6 +62,8 @@ export const LOGICAL_REFERENCES: readonly LogicalReference[] = [
   { from: 'SponsorMatch', column: 'matchedVoucherId', to: 'Voucher', key: 'id', oneToOne: true },
   { from: 'ReconcileMismatch', column: 'voucherId', to: 'Voucher', key: 'id', oneToOne: true },
   { from: 'WebhookDelivery', column: 'voucherId', to: 'Voucher', key: 'id' },
+  { from: 'ProviderRating', column: 'providerAddress', to: 'Provider', key: 'address' },
+  { from: 'ProviderRating', column: 'voucherId', to: 'Voucher', key: 'id' },
 ];
 
 /**
@@ -84,6 +86,7 @@ export const ER_GROUPS: readonly { title: string; models: readonly string[] }[] 
       'ContractEventArchive',
       'ProviderStatusChange',
       'ServicePriceChange',
+      'ProviderRating',
       'GovernanceEvent',
     ],
   },
@@ -105,7 +108,15 @@ export const ER_GROUPS: readonly { title: string; models: readonly string[] }[] 
       'DailyStat',
       'FaucetDrip',
       'FeatureFlag',
+      'DeadLetterEvent',
+      'BackfillJob',
     ],
+  },
+  {
+    // Who changed what: the operator trail (#436) and the append-only audit
+    // log (#385). Neither references another table.
+    title: 'Audit trails',
+    models: ['AdminAuditLog', 'AuditLog'],
   },
 ];
 

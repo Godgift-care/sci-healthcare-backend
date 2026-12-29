@@ -91,6 +91,7 @@ erDiagram
     String id PK
     Int code
     String label
+    String description "nullable"
     String price
     Boolean active
     Boolean available
@@ -100,6 +101,7 @@ erDiagram
   }
   Voucher {
     String id PK
+    String memo "nullable"
     BigInt seq "nullable"
     String funder
     String beneficiaryRef
@@ -154,6 +156,8 @@ erDiagram
   Voucher |o..o{ ContractEventArchive : "voucherId (not enforced)"
   Provider |o..o{ ProviderStatusChange : "providerAddress (not enforced)"
   Provider |o..o{ ServicePriceChange : "providerAddress (not enforced)"
+  Provider |o..o{ ProviderRating : "providerAddress (not enforced)"
+  Voucher |o..o{ ProviderRating : "voucherId (not enforced)"
   ContractEvent {
     String id PK
     String contractId
@@ -191,6 +195,14 @@ erDiagram
     String price
     Int ledger
     DateTime changedAt
+  }
+  ProviderRating {
+    String id PK
+    String providerAddress FK
+    String voucherId FK "nullable"
+    Int rating
+    String comment "nullable"
+    DateTime ratedAt
   }
   GovernanceEvent {
     String id PK
@@ -322,6 +334,8 @@ erDiagram
     DateTime deliveredAt "nullable"
     DateTime abandonedAt "nullable"
     String lastError "nullable"
+    Int latencyMs "nullable"
+    Int statusCode "nullable"
     DateTime createdAt
   }
   WebhookSubscription {
@@ -358,6 +372,55 @@ erDiagram
     String description "nullable"
     DateTime createdAt
     DateTime updatedAt
+  }
+  DeadLetterEvent {
+    String id PK
+    String name
+    Int ledger
+    String raw
+    String error
+    Int attempts
+    DateTime firstSeen
+    DateTime lastSeen
+    DateTime deadLetteredAt
+    DateTime resolvedAt "nullable"
+  }
+  BackfillJob {
+    Int id PK
+    Int fromLedger
+    Int toLedger
+    String reason
+    String status
+    Int attempts
+    String lastError "nullable"
+    DateTime createdAt
+    DateTime updatedAt
+    DateTime completedAt "nullable"
+  }
+```
+
+### Audit trails
+
+```mermaid
+erDiagram
+  AdminAuditLog {
+    String id PK
+    String action
+    String actor "nullable"
+    String target "nullable"
+    String details
+    Int ledger "nullable"
+    String txHash "nullable"
+    DateTime occurredAt
+    DateTime createdAt
+  }
+  AuditLog {
+    Int id PK
+    String action
+    String actor
+    String target "nullable"
+    String details "nullable"
+    DateTime createdAt
   }
 ```
 

@@ -495,6 +495,23 @@ retries and backs off independently.
 | `statusCode` | `Int?` | Yes | dispatcher, HTTP status of the most recent attempt | Null for network or blocked failures |
 | `createdAt` | `DateTime` | No | database default `now()` | When it was enqueued; indexed for the analytics window |
 
+## `AuditLog`
+
+Append-only record of administrative and operational actions (#385). Every
+operator action — pausing or resuming the indexer, changing maintenance mode,
+rotating secrets and running a local reset — adds one timestamped row.
+Entries are never updated or deleted: the application client rejects those
+operations and the Postgres migration installs a trigger that rejects them too.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | `Int` | No | database autoincrement | Primary key; ordering tie-breaker within one timestamp |
+| `action` | `String` | No | `recordAudit()` in `src/lib/audit.ts` | Stable action name such as `indexer.pause` or `maintenance.enabled` |
+| `actor` | `String` | No | `AUDIT_ACTOR`, the OS user or `system` | Who performed the action |
+| `target` | `String?` | Yes | caller | Affected object such as `indexer`, `maintenance` or `webhook-secrets` |
+| `details` | `String?` | Yes | caller, JSON-serialised | Structured, non-secret context for the action |
+| `createdAt` | `DateTime` | No | database default `now()` | When the action was recorded |
+
 ## `WebhookSubscription`
 
 Webhook subscriptions managed through the CRUD endpoints by the frontend
@@ -538,6 +555,22 @@ not data.
 zero, so a gap in this table is not a gap in the API's output. It can aggregate
 these rows by day, ISO week (Monday start, UTC) or calendar month, and
 `fill=false` returns only periods that have at least one row.
+
+## `FeatureFlag`
+
+Operator-controlled rollout switches for new API features. Rows are written
+by an operator, not by the indexer, and are not part of the on-chain read
+model. A missing row means the feature is off. See
+[feature flags](feature-flags.md) for how a route uses one.
+
+| Column | Type | Nullable | Written from | Notes |
+| --- | --- | --- | --- | --- |
+| `key` | `String` | No | operator | Primary key; the identifier passed to `config.featureFlag` or `request.featureFlags.isEnabled(...)` |
+| `enabled` | `Boolean` | No | operator | Master switch; `false` disables the feature even at 100 percent |
+| `rolloutPercentage` | `Int` | No | operator | Percentage of rollout subjects (0-100) that see the feature; values outside the range are clamped |
+| `description` | `String?` | Yes | operator | Optional note for operators |
+| `createdAt` | `DateTime` | No | database default `now()` | When the row was created |
+| `updatedAt` | `DateTime` | No | Prisma `@updatedAt` | When the flag was last changed |
 
 ## `ProviderRating`
 
