@@ -34,7 +34,9 @@ function registered(address: string, ledger: number) {
 beforeEach(async () => {
   await prisma.contractEvent.deleteMany();
   await prisma.failedEvent.deleteMany();
-  await prisma.provider.deleteMany();
+  // Only this file's clinics: other files' providers have rows that
+  // reference them, and deleting those would violate foreign keys.
+  await prisma.provider.deleteMany({ where: { name: 'Bulk Clinic' } });
 });
 
 afterAll(async () => {
@@ -52,12 +54,12 @@ describe('bulk backfill applyEvents (#412)', () => {
     const indexer = new Indexer(fakeLog());
 
     expect(await indexer.applyEvents(items)).toBe(150);
-    expect(await prisma.provider.count()).toBe(150);
+    expect(await prisma.provider.count({ where: { name: 'Bulk Clinic' } })).toBe(150);
     expect(await prisma.contractEvent.count()).toBe(150);
 
     // Replaying the same page must not fail on duplicate primary keys.
     expect(await indexer.applyEvents(items)).toBe(150);
-    expect(await prisma.provider.count()).toBe(150);
+    expect(await prisma.provider.count({ where: { name: 'Bulk Clinic' } })).toBe(150);
     expect(await prisma.contractEvent.count()).toBe(150);
 
     const row = await prisma.contractEvent.findUniqueOrThrow({
@@ -70,5 +72,6 @@ describe('bulk backfill applyEvents (#412)', () => {
       txHash: 'a'.repeat(64),
     });
     expect(JSON.parse(row.data)).toBeTruthy();
-  });
+    // Two passes over 150 events; slower runners need more than the default.
+  }, 30_000);
 });
