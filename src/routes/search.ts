@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { ApiError } from '../lib/errors.js';
+import { LIST_ROUTE_RATE_LIMIT } from '../lib/rate-limits.js';
 import { countMatches, searchAll } from '../repositories/search.js';
 
 const searchQuery = z.object({
@@ -73,7 +74,8 @@ export function searchRoutes(app: FastifyInstance): void {
           'Search term is matched against voucher memos, provider names, and service descriptions ' +
           'using PostgreSQL full-text search (`plainto_tsquery`). Requires authentication via `x-api-key` header.',
       },
-      config: { rateLimit: { max: 30, timeWindow: 'min' } },
+      // Search scans three tables, so it shares the list routes' budget.
+      config: { rateLimit: LIST_ROUTE_RATE_LIMIT },
     },
     async (req, _reply) => {
       const parsed = searchQuery.safeParse(req.query);
