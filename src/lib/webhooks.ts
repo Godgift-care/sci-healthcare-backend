@@ -301,9 +301,21 @@ export async function enqueueWebhook(
   // one clinic's `voucher_settled` does not get a row it will never be sent.
   const targets = targetsAll.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
-  await tx.webhookDelivery.createMany({
-    data: targets.map((endpoint) => deliveryRow(endpoint.url, event)),
-  });
+  for (const endpoint of targets) {
+    const row = deliveryRow(endpoint.url, event);
+    if (event.eventId === undefined) {
+      await tx.webhookDelivery.create({ data: row });
+      continue;
+    }
+    // Upsert on the id derived from the event, so a replay is a no-op (#463).
+    // createMany cannot skip duplicates on SQLite.
+    const id = deliveryId(event.eventId, endpoint.url);
+    await tx.webhookDelivery.upsert({
+      where: { id },
+      create: { ...row, id },
+      update: {},
+    });
+  }
 }
 
 /** Backoff in milliseconds for the given attempt count. Defaults to exponential. */
