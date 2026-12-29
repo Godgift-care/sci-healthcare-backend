@@ -26,5 +26,6 @@ describe('reconcile command arguments', () => {
 
     expect(error).toHaveBeenCalledWith('--sample <n> must be a non-negative integer');
     expect(exit).toHaveBeenCalledWith(1);
-  });
+    // A cold import of the script's module graph can take several seconds.
+  }, 30_000);
 });
