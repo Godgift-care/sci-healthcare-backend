@@ -25,7 +25,7 @@
     "request": "/metrics",
     "status": 200,
     "contentType": "text/plain; version=0.0.4; charset=utf-8",
-    "body": "# HELP api_key_requests_total HTTP requests handled by API key identity\n# HELP database_query_duration_seconds Duration of Prisma model operations in seconds\n# HELP events_applied_total Contract events projected into the read model\n# HELP events_skipped_total Contract events that failed to project and were recorded as failed\n# HELP http_request_duration_seconds HTTP request duration in seconds\n# HELP http_requests_total HTTP requests handled\n# HELP indexer_contract_upgrades_pending Detected contract upgrades whose new event types are not yet projected\n# HELP indexer_event_latency_seconds Seconds between ledger close and the event being projected in the read model\n# HELP indexer_gap Whether the indexer cursor has fallen outside RPC event retention\n# HELP indexer_lag_ledgers Ledgers between the chain tip and the indexer cursor after the last poll\n# HELP indexer_paused Whether the indexer is paused (1) or running (0)\n# HELP indexer_reconcile_duration_seconds Duration of scheduled read-model reconciliation passes\n# HELP indexer_reconcile_open_mismatches Open voucher mismatches found by the most recent reconciliation pass\n# HELP indexer_seconds_since_success Seconds since the last poll that completed without error\n# HELP reconcile_mismatches Reconciliation mismatches currently recorded against the read model\n# HELP stream_connections Server-sent event streams currently open in this process\n# HELP webhook_circuit_consecutive_failures Consecutive failed webhook deliveries per endpoint\n# HELP webhook_circuit_state Webhook circuit breaker state per endpoint (0 closed, 1 half-open, 2 open)\n# HELP webhook_deliveries_abandoned Webhook deliveries given up on after retries or a permanent response\n# HELP webhook_deliveries_pending Webhook deliveries queued but not yet delivered or abandoned\n# HELP webhook_deliveries_total Webhook HTTP delivery attempts by outcome\n# HELP webhook_delivery_duration_seconds Webhook HTTP delivery attempt duration in seconds\n# TYPE api_key_requests_total counter\n# TYPE database_query_duration_seconds histogram\n# TYPE events_applied_total counter\n# TYPE events_skipped_total counter\n# TYPE http_request_duration_seconds histogram\n# TYPE http_requests_total counter\n# TYPE indexer_contract_upgrades_pending gauge\n# TYPE indexer_event_latency_seconds histogram\n# TYPE indexer_gap gauge\n# TYPE indexer_lag_ledgers gauge\n# TYPE indexer_paused gauge\n# TYPE indexer_reconcile_duration_seconds histogram\n# TYPE indexer_reconcile_open_mismatches gauge\n# TYPE indexer_seconds_since_success gauge\n# TYPE reconcile_mismatches gauge\n# TYPE stream_connections gauge\n# TYPE webhook_circuit_consecutive_failures gauge\n# TYPE webhook_circuit_state gauge\n# TYPE webhook_deliveries_abandoned gauge\n# TYPE webhook_deliveries_pending gauge\n# TYPE webhook_deliveries_total counter\n# TYPE webhook_delivery_duration_seconds histogram\n"
+    "body": "# HELP api_key_requests_total HTTP requests handled by API key identity\n# HELP database_query_duration_seconds Duration of Prisma model operations in seconds\n# HELP deployments_detected_total New contract deployments detected while tracking deployments\n# HELP events_applied_total Contract events projected into the read model\n# HELP events_skipped_total Contract events that failed to project and were recorded as failed\n# HELP http_request_duration_seconds HTTP request duration in seconds\n# HELP http_requests_total HTTP requests handled\n# HELP indexer_contract_upgrades_pending Detected contract upgrades whose new event types are not yet projected\n# HELP indexer_event_latency_seconds Seconds between ledger close and the event being projected in the read model\n# HELP indexer_gap Whether the indexer cursor has fallen outside RPC event retention\n# HELP indexer_lag_ledgers Ledgers between the chain tip and the indexer cursor after the last poll\n# HELP indexer_network_lag_ledgers Ledgers between the chain tip and the indexer cursor per network after the last poll\n# HELP indexer_paused Whether the indexer is paused (1) or running (0)\n# HELP indexer_reconcile_duration_seconds Duration of scheduled read-model reconciliation passes\n# HELP indexer_reconcile_open_mismatches Open voucher mismatches found by the most recent reconciliation pass\n# HELP indexer_seconds_since_success Seconds since the last poll that completed without error\n# HELP reconcile_mismatches Reconciliation mismatches currently recorded against the read model\n# HELP stream_connections Server-sent event streams currently open in this process\n# HELP stream_messages_sent_total Server-sent event data frames written to connected clients\n# HELP stream_reconnects_total Server-sent event connections that resumed from a Last-Event-ID\n# HELP stream_slow_consumer_drops_total Server-sent event clients dropped for not draining their socket\n# HELP webhook_circuit_consecutive_failures Consecutive failed webhook deliveries per endpoint\n# HELP webhook_circuit_state Webhook circuit breaker state per endpoint (0 closed, 1 half-open, 2 open)\n# HELP webhook_deliveries_abandoned Webhook deliveries given up on after retries or a permanent response\n# HELP webhook_deliveries_pending Webhook deliveries queued but not yet delivered or abandoned\n# HELP webhook_deliveries_total Webhook HTTP delivery attempts by outcome\n# HELP webhook_delivery_duration_seconds Webhook HTTP delivery attempt duration in seconds\n# TYPE api_key_requests_total counter\n# TYPE database_query_duration_seconds histogram\n# TYPE deployments_detected_total counter\n# TYPE events_applied_total counter\n# TYPE events_skipped_total counter\n# TYPE http_request_duration_seconds histogram\n# TYPE http_requests_total counter\n# TYPE indexer_contract_upgrades_pending gauge\n# TYPE indexer_event_latency_seconds histogram\n# TYPE indexer_gap gauge\n# TYPE indexer_lag_ledgers gauge\n# TYPE indexer_network_lag_ledgers gauge\n# TYPE indexer_paused gauge\n# TYPE indexer_reconcile_duration_seconds histogram\n# TYPE indexer_reconcile_open_mismatches gauge\n# TYPE indexer_seconds_since_success gauge\n# TYPE reconcile_mismatches gauge\n# TYPE stream_connections gauge\n# TYPE stream_messages_sent_total counter\n# TYPE stream_reconnects_total counter\n# TYPE stream_slow_consumer_drops_total counter\n# TYPE webhook_circuit_consecutive_failures gauge\n# TYPE webhook_circuit_state gauge\n# TYPE webhook_deliveries_abandoned gauge\n# TYPE webhook_deliveries_pending gauge\n# TYPE webhook_deliveries_total counter\n# TYPE webhook_delivery_duration_seconds histogram\n"
   },
   "GET /schemas/provider-metadata.json": {
     "request": "/schemas/provider-metadata.json",
@@ -162,6 +162,18 @@
       ]
     }
   },
+  "GET /v1/admin/audit-log": {
+    "request": "/v1/admin/audit-log",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "total": 0,
+      "limit": 50,
+      "offset": 0,
+      "nextCursor": null,
+      "entries": []
+    }
+  },
   "GET /v1/attesters": {
     "request": "/v1/attesters",
     "status": 200,
@@ -204,6 +216,247 @@
       "attestations": 4,
       "disputedAfterAttestation": 1,
       "medianSecondsFromClaim": 36000
+    }
+  },
+  "GET /v1/beneficiaries/{address}/history": {
+    "request": "/v1/beneficiaries/GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45/history",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "address": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+      "beneficiaryRef": null,
+      "kind": "stellarAddress",
+      "limit": 50,
+      "offset": 0,
+      "nextCursor": null,
+      "order": "asc",
+      "voucherCount": 6,
+      "settledCount": 1,
+      "totalSpend": "30000000",
+      "totalSpendDisplay": "3.0000000",
+      "history": [
+        {
+          "voucherId": "2",
+          "event": "funded",
+          "status": "Funded",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 202,
+          "serviceLabel": "Malaria rapid test",
+          "amount": "10000000",
+          "amountDisplay": "1.0000000",
+          "id": "2:funded",
+          "type": "voucher_funded",
+          "ledger": null,
+          "txHash": null,
+          "at": "2026-09-05T12:00:00.000Z",
+          "kind": "voucher"
+        },
+        {
+          "voucherId": "3",
+          "event": "funded",
+          "status": "Funded",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 303,
+          "serviceLabel": "Antenatal visit",
+          "amount": "50000000",
+          "amountDisplay": "5.0000000",
+          "id": "3:funded",
+          "type": "voucher_funded",
+          "ledger": null,
+          "txHash": null,
+          "at": "2026-09-14T12:00:00.000Z",
+          "kind": "voucher"
+        },
+        {
+          "voucherId": "1",
+          "event": "funded",
+          "status": "Funded",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 101,
+          "serviceLabel": "Outpatient consult",
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "id": "ce-1",
+          "type": "voucher_created",
+          "ledger": 20,
+          "txHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "at": "2026-10-05T12:00:00.000Z",
+          "kind": "event"
+        },
+        {
+          "voucherId": "1",
+          "event": "settled",
+          "status": "Settled",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 101,
+          "serviceLabel": "Outpatient consult",
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "id": "ce-2",
+          "type": "voucher_settled",
+          "ledger": 22,
+          "txHash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "at": "2026-10-07T14:00:00.000Z",
+          "kind": "event"
+        },
+        {
+          "voucherId": "4",
+          "event": "funded",
+          "status": "Funded",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 101,
+          "serviceLabel": "Outpatient consult",
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "id": "4:funded",
+          "type": "voucher_funded",
+          "ledger": null,
+          "txHash": null,
+          "at": "2026-10-10T12:00:00.000Z",
+          "kind": "voucher"
+        },
+        {
+          "voucherId": "7",
+          "event": "funded",
+          "status": "Funded",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 202,
+          "serviceLabel": "Malaria rapid test",
+          "amount": "10000000",
+          "amountDisplay": "1.0000000",
+          "id": "7:funded",
+          "type": "voucher_funded",
+          "ledger": null,
+          "txHash": null,
+          "at": "2026-10-10T12:00:00.000Z",
+          "kind": "voucher"
+        },
+        {
+          "voucherId": "4",
+          "event": "claimed",
+          "status": "Claimed",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 101,
+          "serviceLabel": "Outpatient consult",
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "id": "4:claimed",
+          "type": "voucher_claimed",
+          "ledger": null,
+          "txHash": null,
+          "at": "2026-10-11T08:00:00.000Z",
+          "kind": "voucher"
+        },
+        {
+          "voucherId": "4",
+          "event": "attested",
+          "status": "Attested",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 101,
+          "serviceLabel": "Outpatient consult",
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "id": "4:attested",
+          "type": "voucher_attested",
+          "ledger": null,
+          "txHash": null,
+          "at": "2026-10-11T12:00:00.000Z",
+          "kind": "voucher"
+        },
+        {
+          "voucherId": "7",
+          "event": "refunded",
+          "status": "Refunded",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 202,
+          "serviceLabel": "Malaria rapid test",
+          "amount": "10000000",
+          "amountDisplay": "1.0000000",
+          "id": "7:refunded",
+          "type": "voucher_refunded",
+          "ledger": null,
+          "txHash": null,
+          "at": "2026-10-12T12:00:00.000Z",
+          "kind": "voucher"
+        },
+        {
+          "voucherId": "5",
+          "event": "attested",
+          "status": "Attested",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 999,
+          "serviceLabel": null,
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "id": "ce-5",
+          "type": "voucher_attested",
+          "ledger": 40,
+          "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+          "at": "2026-10-14T06:00:00.000Z",
+          "kind": "event"
+        },
+        {
+          "voucherId": "5",
+          "event": "disputed",
+          "status": "Disputed",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 999,
+          "serviceLabel": null,
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "id": "ce-6",
+          "type": "voucher_disputed",
+          "ledger": 42,
+          "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+          "at": "2026-10-14T11:00:00.000Z",
+          "kind": "event"
+        },
+        {
+          "voucherId": "5",
+          "event": "disputed",
+          "status": "Disputed",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 999,
+          "serviceLabel": null,
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "id": "ce-7",
+          "type": "dispute_resolved",
+          "ledger": 44,
+          "txHash": "9999999999999999999999999999999999999999999999999999999999999999",
+          "at": "2026-10-14T16:00:00.000Z",
+          "kind": "event"
+        },
+        {
+          "voucherId": "3",
+          "event": "claimed",
+          "status": "Claimed",
+          "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+          "providerName": "Ikeja General Clinic",
+          "serviceCode": 303,
+          "serviceLabel": "Antenatal visit",
+          "amount": "50000000",
+          "amountDisplay": "5.0000000",
+          "id": "3:claimed",
+          "type": "voucher_claimed",
+          "ledger": null,
+          "txHash": null,
+          "at": "2026-10-15T00:00:00.000Z",
+          "kind": "voucher"
+        }
+      ]
     }
   },
   "GET /v1/countries": {
@@ -633,6 +886,424 @@
       "updatedAt": "2026-10-15T11:00:00.000Z"
     }
   },
+  "GET /v1/providers/{address}/analytics": {
+    "request": "/v1/providers/GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK/analytics",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "address": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+      "name": "Ikeja General Clinic",
+      "days": 30,
+      "granularity": "day",
+      "fill": true,
+      "from": "2026-09-16T00:00:00.000Z",
+      "to": "2026-10-15T00:00:00.000Z",
+      "totals": {
+        "vouchersServed": 5,
+        "amount": "115000000",
+        "amountDisplay": "11.5000000",
+        "settledVouchers": 2,
+        "settledAmount": "45000000",
+        "settledAmountDisplay": "4.5000000",
+        "ratings": {
+          "count": 0,
+          "average": null
+        }
+      },
+      "series": [
+        {
+          "date": "2026-09-16",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-17",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-18",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-19",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-20",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-21",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-22",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-23",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-24",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-25",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-26",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-27",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-28",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-29",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-09-30",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-01",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-02",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-03",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-04",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-05",
+          "vouchersServed": 1,
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "settledVouchers": 1,
+          "settledAmount": "30000000",
+          "settledAmountDisplay": "3.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-06",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-07",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-08",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-09",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-10",
+          "vouchersServed": 2,
+          "amount": "40000000",
+          "amountDisplay": "4.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-11",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-12",
+          "vouchersServed": 1,
+          "amount": "15000000",
+          "amountDisplay": "1.5000000",
+          "settledVouchers": 1,
+          "settledAmount": "15000000",
+          "settledAmountDisplay": "1.5000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-13",
+          "vouchersServed": 1,
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-14",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        },
+        {
+          "date": "2026-10-15",
+          "vouchersServed": 0,
+          "amount": "0",
+          "amountDisplay": "0.0000000",
+          "settledVouchers": 0,
+          "settledAmount": "0",
+          "settledAmountDisplay": "0.0000000",
+          "ratings": {
+            "count": 0,
+            "average": null
+          }
+        }
+      ]
+    }
+  },
   "GET /v1/providers/{address}/availability": {
     "request": "/v1/providers/GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK/availability?from=2026-10-15T12:00:00.000Z",
     "status": 200,
@@ -937,6 +1608,12 @@
       ]
     }
   },
+  "GET /v1/search": {
+    "request": "/v1/search?q=clinic",
+    "status": 401,
+    "contentType": "application/problem+json; charset=utf-8",
+    "body": "{\"type\":\"https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#unauthorized\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"Authentication required\",\"instance\":\"/v1/search\",\"error\":\"unauthorized\",\"message\":\"Authentication required\"}"
+  },
   "GET /v1/services": {
     "request": "/v1/services",
     "status": 200,
@@ -1115,6 +1792,26 @@
       "settledMatchedAmountDisplay": "0.6000000",
       "refundedMatchedAmount": "0",
       "refundedMatchedAmountDisplay": "0.0000000"
+    }
+  },
+  "GET /v1/sponsors/{address}/impact": {
+    "request": "/v1/sponsors/GDFEKR6EXP5WZERLLVT7FE5ZT7W7VRMG63ZBW2DXIXYNXISXJBSXEMWO/impact",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "address": "GDFEKR6EXP5WZERLLVT7FE5ZT7W7VRMG63ZBW2DXIXYNXISXJBSXEMWO",
+      "totalMatched": "6000000",
+      "totalMatchedDisplay": "0.6000000",
+      "matchCount": 1,
+      "beneficiariesReached": 1,
+      "geographicDistribution": [
+        {
+          "country": "NG",
+          "matchCount": 1,
+          "totalMatched": "6000000",
+          "totalMatchedDisplay": "0.6000000"
+        }
+      ]
     }
   },
   "GET /v1/stats": {
@@ -2223,6 +2920,54 @@
       ]
     }
   },
+  "GET /v1/vouchers/export": {
+    "request": "/v1/vouchers/export?funder=GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+    "status": 200,
+    "contentType": "text/csv; charset=utf-8",
+    "body": "id,funder,providerAddress,providerName,providerCountry,serviceCode,serviceLabel,amount,amountDisplay,status,createdAt,expiresAt,claimedAt,attestedAt,disputeDeadline,disputeReason,settledNet,settledFee,refundableAt,isSettleable,isRefundable\r\n1,GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45,GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK,Ikeja General Clinic,NG,101,Outpatient consult,30000000,3.0000000,Settled,2026-10-05T12:00:00.000Z,2026-11-04T12:00:00.000Z,2026-10-06T08:00:00.000Z,2026-10-07T04:00:00.000Z,2026-10-07T08:00:00.000Z,,29700000,300000,,false,false\r\n2,GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45,GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK,Ikeja General Clinic,NG,202,Malaria rapid test,10000000,1.0000000,Funded,2026-09-05T12:00:00.000Z,2026-10-14T12:00:00.000Z,,,,,,,2026-10-14T12:00:00.000Z,false,true\r\n3,GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45,GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK,Ikeja General Clinic,NG,303,Antenatal visit,50000000,5.0000000,Claimed,2026-09-14T12:00:00.000Z,2026-10-14T12:00:00.000Z,2026-10-15T00:00:00.000Z,,,,,,2026-10-21T12:00:00.000Z,false,false\r\n4,GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45,GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK,Ikeja General Clinic,NG,101,Outpatient consult,30000000,3.0000000,Attested,2026-10-10T12:00:00.000Z,2026-11-09T12:00:00.000Z,2026-10-11T08:00:00.000Z,2026-10-11T12:00:00.000Z,2026-10-15T11:00:00.000Z,,,,,true,false\r\n5,GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45,GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK,Ikeja General Clinic,NG,999,,30000000,3.0000000,Disputed,2026-10-13T12:00:00.000Z,2026-11-12T12:00:00.000Z,2026-10-13T20:00:00.000Z,2026-10-14T06:00:00.000Z,,2,,,,false,false\r\n7,GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45,GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK,Ikeja General Clinic,NG,202,Malaria rapid test,10000000,1.0000000,Refunded,2026-10-10T12:00:00.000Z,2026-10-17T12:00:00.000Z,,,,,,,,false,false\r\n"
+  },
+  "GET /v1/webhooks/deliveries": {
+    "request": "/v1/webhooks/deliveries",
+    "status": 401,
+    "contentType": "application/problem+json; charset=utf-8",
+    "body": "{\"type\":\"https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#unauthorized\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"A valid x-api-key header is required to read webhook delivery history\",\"instance\":\"/v1/webhooks/deliveries\",\"error\":\"unauthorized\",\"message\":\"A valid x-api-key header is required to read webhook delivery history\"}"
+  },
+  "GET /v1/webhooks/deliveries/failed": {
+    "request": "/v1/webhooks/deliveries/failed",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "total": 0,
+      "limit": 50,
+      "offset": 0,
+      "deliveries": []
+    }
+  },
+  "GET /v1/webhooks/deliveries/stats": {
+    "request": "/v1/webhooks/deliveries/stats",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "enabled": true,
+      "windowDays": 7,
+      "since": "2026-10-08T12:00:00.000Z",
+      "subscriptions": [
+        {
+          "endpoint": "https://clinic.example.test/webhooks",
+          "events": null,
+          "provider": null,
+          "total": 0,
+          "delivered": 0,
+          "pending": 0,
+          "abandoned": 0,
+          "attempts": 0,
+          "successRate": null,
+          "averageLatencyMs": null,
+          "failureReasons": []
+        }
+      ]
+    }
+  },
   "GET /v1/webhooks/subscriptions": {
     "request": "/v1/webhooks/subscriptions",
     "status": 200,
@@ -2296,6 +3041,144 @@
       "paused": false,
       "lastLedger": 150
     }
+  },
+  "POST /v1/batch": {
+    "request": "/v1/batch",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "results": [
+        {
+          "status": 200,
+          "body": {
+            "id": "1",
+            "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+            "beneficiaryRef": "72676a6f4fff92b09ab1c6368672b05112062f683014d07c9518d4141d094745",
+            "provider": {
+              "address": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+              "name": "Ikeja General Clinic",
+              "country": "NG"
+            },
+            "serviceCode": 101,
+            "serviceLabel": "Outpatient consult",
+            "amount": "30000000",
+            "amountDisplay": "3.0000000",
+            "matchedAmount": "6000000",
+            "matchedAmountDisplay": "0.6000000",
+            "matchedBy": "GDFEKR6EXP5WZERLLVT7FE5ZT7W7VRMG63ZBW2DXIXYNXISXJBSXEMWO",
+            "matchStatus": "Settled",
+            "matchedAt": "2026-10-12T12:00:00.000Z",
+            "status": "Settled",
+            "createdAt": "2026-10-05T12:00:00.000Z",
+            "expiresAt": "2026-11-04T12:00:00.000Z",
+            "claimedAt": "2026-10-06T08:00:00.000Z",
+            "claimedWithProof": false,
+            "attestedAt": "2026-10-07T04:00:00.000Z",
+            "attestedBy": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "disputeDeadline": "2026-10-07T08:00:00.000Z",
+            "disputeWindowSecs": 604800,
+            "presenceCommitment": null,
+            "disputeReason": null,
+            "disputeResolvedAt": null,
+            "disputeResolvedBy": null,
+            "disputeOutcome": null,
+            "settledNet": "29700000",
+            "settledFee": "300000",
+            "updatedAt": "2026-10-15T11:00:00.000Z",
+            "refundableAt": null,
+            "isSettleable": false,
+            "isRefundable": false,
+            "receipt": {
+              "voucherId": "1",
+              "beneficiaryRef": "72676a6f4fff92b09ab1c6368672b05112062f683014d07c9518d4141d094745",
+              "providerAddress": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+              "serviceCode": 101,
+              "amount": "30000000",
+              "settledAt": "2026-10-07T14:00:00.000Z",
+              "deploymentId": 3
+            }
+          }
+        },
+        {
+          "status": 400,
+          "body": {
+            "type": "https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#invalid_query",
+            "title": "Invalid query parameters",
+            "status": 400,
+            "detail": "Invalid sub-request parameters",
+            "error": "invalid_query",
+            "message": "Invalid sub-request parameters",
+            "details": [
+              {
+                "path": [
+                  "requests"
+                ],
+                "message": "`path` does not name an allowed read route"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "POST /v1/vouchers/bulk": {
+    "request": "/v1/vouchers/bulk",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "requested": 2,
+      "found": 1,
+      "missing": [
+        "missing-id"
+      ],
+      "vouchers": [
+        {
+          "id": "1",
+          "funder": "GDUPJTF3PNSYJ73WWLNTYLG6UXN7HHBKCGFEEMDFMWKWGR3UMQT3JG45",
+          "beneficiaryRef": "72676a6f4fff92b09ab1c6368672b05112062f683014d07c9518d4141d094745",
+          "provider": {
+            "address": "GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK",
+            "name": "Ikeja General Clinic",
+            "country": "NG"
+          },
+          "serviceCode": 101,
+          "serviceLabel": "Outpatient consult",
+          "amount": "30000000",
+          "amountDisplay": "3.0000000",
+          "matchedAmount": "6000000",
+          "matchedAmountDisplay": "0.6000000",
+          "matchedBy": "GDFEKR6EXP5WZERLLVT7FE5ZT7W7VRMG63ZBW2DXIXYNXISXJBSXEMWO",
+          "matchStatus": "Settled",
+          "matchedAt": "2026-10-12T12:00:00.000Z",
+          "status": "Settled",
+          "createdAt": "2026-10-05T12:00:00.000Z",
+          "expiresAt": "2026-11-04T12:00:00.000Z",
+          "claimedAt": "2026-10-06T08:00:00.000Z",
+          "claimedWithProof": false,
+          "attestedAt": "2026-10-07T04:00:00.000Z",
+          "attestedBy": "GATTESTERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "disputeDeadline": "2026-10-07T08:00:00.000Z",
+          "disputeWindowSecs": 604800,
+          "presenceCommitment": null,
+          "disputeReason": null,
+          "disputeResolvedAt": null,
+          "disputeResolvedBy": null,
+          "disputeOutcome": null,
+          "settledNet": "29700000",
+          "settledFee": "300000",
+          "updatedAt": "2026-10-15T11:00:00.000Z",
+          "refundableAt": null,
+          "isSettleable": false,
+          "isRefundable": false
+        }
+      ]
+    }
+  },
+  "POST /v1/webhooks/deliveries/{id}/retry": {
+    "request": "/v1/webhooks/deliveries/00000000-0000-4000-8000-000000000000/retry",
+    "status": 404,
+    "contentType": "application/problem+json; charset=utf-8",
+    "body": "{\"type\":\"https://github.com/Godgift-care/sci-healthcare-backend/blob/main/docs/errors.md#webhook_delivery_not_found\",\"title\":\"Webhook delivery not found\",\"status\":404,\"detail\":\"Webhook delivery not found\",\"instance\":\"/v1/webhooks/deliveries/00000000-0000-4000-8000-000000000000/retry\",\"error\":\"webhook_delivery_not_found\",\"message\":\"Webhook delivery not found\"}"
   },
   "POST /v1/webhooks/subscriptions": {
     "request": "/v1/webhooks/subscriptions",
