@@ -85,6 +85,9 @@ const NO_STORE_ROUTES = new Set([
   '/openapi.json',
   '/batch',
   '/stream',
+  // A POST lookup is never reusable: its answer is the body the caller sent.
+  '/vouchers/bulk',
+  '/graphql',
   '/ws',
   '/docs',
   '/docs/',

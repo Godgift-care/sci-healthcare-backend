@@ -1,5 +1,7 @@
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 
+import { beginDraining, resetDraining } from './draining.js';
+
 /**
  * Graceful HTTP draining on shutdown (#413).
  *
@@ -18,16 +20,13 @@ import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
  * traffic elsewhere.
  */
 
-let draining = false;
-
-/** Whether this process has begun shutting down. Read by `/ready`. */
-export function isDraining(): boolean {
-  return draining;
-}
+// One process-wide flag, shared with the rolling-restart delay (#449), so
+// `/ready` reports draining whichever path started the shutdown.
+export { isDraining } from './draining.js';
 
 /** Marks the process as draining. Idempotent. */
 export function markDraining(): void {
-  draining = true;
+  beginDraining();
 }
 
 /**
@@ -37,7 +36,7 @@ export function markDraining(): void {
  * again, and resetting it in production would make `/ready` lie.
  */
 export function resetDrainingState(): void {
-  draining = false;
+  resetDraining();
 }
 
 export type DrainOutcome = {
