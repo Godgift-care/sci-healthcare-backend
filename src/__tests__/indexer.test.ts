@@ -6,7 +6,7 @@ import { prisma } from '../db.js';
 import { env } from '../env.js';
 import { registry } from '../lib/metrics.js';
 import { server } from '../stellar/client.js';
-import { Indexer, nextDelay } from '../stellar/indexer.js';
+import { Indexer, nextDelay, RETENTION_EDGE_MARGIN_LEDGERS } from '../stellar/indexer.js';
 import { collectEvents } from '../stellar/paging.js';
 import type { ReconcileResult } from '../stellar/reconcile.js';
 
@@ -180,7 +180,7 @@ describe('RPC retention gap', () => {
     );
   });
 
-  it('accepts the gap and resumes from the oldest ledger when the operator opts in', async () => {
+  it('accepts the gap and reads from inside the retention window when the operator opts in', async () => {
     vi.spyOn(server, 'getHealth').mockResolvedValue({
       oldestLedger: 200,
       latestLedger: 1000,
@@ -192,12 +192,19 @@ describe('RPC retention gap', () => {
       const log = fakeLog();
       await new Indexer(log).tick();
 
+      // A margin past the edge, so the advancing edge cannot overtake the
+      // cursor again before the read; and the read happens in the same poll.
+      const resumeFrom = 200 + RETENTION_EDGE_MARGIN_LEDGERS;
+      expect(collectEvents).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ startLedger: resumeFrom }),
+      );
       const state = await prisma.indexerState.findUniqueOrThrow({ where: { id: 1 } });
       expect(state.gap).toBe(false);
-      expect(state.lastLedger).toBe(199);
+      expect(state.lastLedger).toBe(resumeFrom - 1);
       expect(state.gapOldestLedger).toBeNull();
       expect(log.warn).toHaveBeenCalledWith(
-        expect.objectContaining({ skippedFrom: 101, skippedTo: 199, resumeFrom: 200 }),
+        expect.objectContaining({ skippedFrom: 101, skippedTo: resumeFrom - 1, resumeFrom }),
         expect.stringContaining('accepted RPC retention gap'),
       );
       expect(log.error).not.toHaveBeenCalledWith(

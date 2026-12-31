@@ -301,6 +301,13 @@ export type IndexerOptions = {
   workers?: number;
 };
 
+/**
+ * How far inside the RPC retention window the indexer resumes after accepting
+ * a gap (about ten minutes of testnet ledgers), so the edge cannot overtake
+ * the cursor before the first read.
+ */
+export const RETENTION_EDGE_MARGIN_LEDGERS = 120;
+
 export class Indexer {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
@@ -862,14 +869,20 @@ export class Indexer {
     }
     // Before the new range: held events are older than anything it holds.
     await this.migrateUpgradesIfDue();
-    const startLedger = state.lastLedger + 1;
+    let startLedger = state.lastLedger + 1;
 
     const health = await withSpan('rpc.getHealth', () => this.rpcServer.getHealth());
     if (startLedger < health.oldestLedger) {
       if (env.INDEXER_ACCEPT_RETENTION_GAP === 'true' && !this.backfillSource) {
         // The operator chose to accept the gap (RUNBOOK option B): nothing can
-        // serve these ledgers, so move past them instead of halting.
-        const resumeFrom = health.oldestLedger;
+        // serve these ledgers, so move past them instead of halting. The
+        // retention edge advances with every ledger, so resuming exactly at
+        // it would fall outside again by the next poll and never read an
+        // event; resume a margin inside the window and read in this poll.
+        const resumeFrom = Math.min(
+          health.oldestLedger + RETENTION_EDGE_MARGIN_LEDGERS,
+          health.latestLedger,
+        );
         await this.db.indexerState.update({
           where: { id: 1 },
           data: {
@@ -884,8 +897,12 @@ export class Indexer {
           'accepted RPC retention gap (INDEXER_ACCEPT_RETENTION_GAP=true); ' +
             'events in the skipped range are not in this database',
         );
-        return 0;
+        state.lastLedger = resumeFrom - 1;
+        state.gap = false;
+        startLedger = resumeFrom;
       }
+    }
+    if (startLedger < health.oldestLedger) {
       if (!state.gap) {
         await this.db.indexerState.update({
           where: { id: 1 },
