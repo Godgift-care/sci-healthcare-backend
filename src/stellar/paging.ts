@@ -89,10 +89,36 @@ export async function collectEvents(
   // them — applying them anyway would leave the next cycle to apply them
   // again, and the read model's counters and the webhook outbox would each
   // record the same fact twice.
+  //
+  // "As far as `latestLedger` reaches" is only true when the RPC scanned
+  // that far. stellar-rpc scans a bounded range per request (10,000 ledgers
+  // on the public testnet endpoint) and says where it stopped in the
+  // response cursor, so a short (even empty) page from far behind the tip
+  // covers only up to that cursor. Moving to `latestLedger` there would skip
+  // every ledger between the two.
   const drained = events.filter((e) => e.ledger <= res.latestLedger);
+  const scannedThrough = cursorLedger(res.cursor);
+  const lastEvent = drained.length > 0 ? drained[drained.length - 1]!.ledger : 0;
+  const throughLedger =
+    scannedThrough === undefined
+      ? res.latestLedger
+      : Math.min(res.latestLedger, Math.max(scannedThrough, lastEvent, startLedger - 1));
   return {
     events: drained,
-    throughLedger: res.latestLedger,
-    hasMore: drained.length < events.length,
+    throughLedger,
+    hasMore: drained.length < events.length || throughLedger < res.latestLedger,
   };
+}
+
+/**
+ * The ledger an RPC event cursor points into, or `undefined` if the cursor
+ * is not in stellar-rpc's `<19-digit TOID>-<event index>` form. A TOID keeps
+ * the ledger sequence in its high 32 bits; the end-of-scan cursor is the
+ * last possible position of the last ledger scanned, so every event in that
+ * ledger has been returned.
+ */
+export function cursorLedger(cursor: string | undefined): number | undefined {
+  const m = /^(\d{19})-\d+$/.exec(cursor ?? '');
+  if (!m) return undefined;
+  return Number(BigInt(m[1]!) >> 32n);
 }

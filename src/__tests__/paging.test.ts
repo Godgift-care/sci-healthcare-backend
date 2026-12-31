@@ -1,7 +1,7 @@
 import type { rpc } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 
-import { collectEvents, type EventSource } from '../stellar/paging.js';
+import { collectEvents, cursorLedger, type EventSource } from '../stellar/paging.js';
 
 const CONTRACT = 'CAMO4ITIU22HSBO2WGV4MQSSKOE3EOVUEJOVYLBYPFW32VYZOTJ2XE7N';
 const LATEST = 5_000;
@@ -189,5 +189,41 @@ describe('collectEvents', () => {
     expect(out.events.map((e) => e.id)).toEqual(['1-0', '1-1']);
     expect(out.throughLedger).toBe(1);
     expect(out.hasMore).toBe(true);
+  });
+
+  /**
+   * Regression test: stellar-rpc scans a bounded range per request and puts
+   * the end of that range in the cursor. From 120,000 ledgers behind the tip
+   * it answers with no events and a cursor 10,000 ledgers on; advancing to
+   * `latestLedger` skipped the other 110,000 ledgers and every event in them.
+   */
+  it('stops at the end of the range the RPC scanned, not at the tip', async () => {
+    const scanEnd = (ledger: number) =>
+      `${((BigInt(ledger + 1) << 32n) - 1n).toString().padStart(19, '0')}-4294967295`;
+    const source: EventSource = {
+      async getEvents() {
+        return {
+          events: [],
+          cursor: scanEnd(30_000),
+          latestLedger: 140_000,
+          oldestLedger: 20_000,
+          latestLedgerCloseTime: '0',
+          oldestLedgerCloseTime: '0',
+        } as unknown as rpc.Api.GetEventsResponse;
+      },
+    };
+    const out = await collectEvents(source, { startLedger: 20_001, contractIds: [CONTRACT] });
+    expect(out.events).toHaveLength(0);
+    expect(out.throughLedger).toBe(30_000);
+    expect(out.hasMore).toBe(true);
+  });
+
+  it('reads the ledger out of a stellar-rpc cursor', () => {
+    expect(cursorLedger('0027618787196927999-4294967295')).toBe(6_430_499);
+    expect(cursorLedger(`${(6_541_037n << 32n) + 4096n}`.padStart(19, '0') + '-0000000001')).toBe(
+      6_541_037,
+    );
+    expect(cursorLedger('3')).toBeUndefined();
+    expect(cursorLedger(undefined)).toBeUndefined();
   });
 });
