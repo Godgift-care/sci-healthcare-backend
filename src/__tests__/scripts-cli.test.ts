@@ -308,7 +308,7 @@ describe('CLI scripts', () => {
     state.waitForDatabase.mockRejectedValueOnce(new Error('unavailable'));
     await import('../scripts/wait-for-database.js');
     await vi.waitFor(() =>
-      expect(errorSpy).toHaveBeenCalledWith('Database availability check failed'),
+      expect(errorSpy).toHaveBeenCalledWith('Database availability check failed: unavailable'),
     );
     expect(exitSpy).toHaveBeenCalledWith(1);
   });

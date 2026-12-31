@@ -496,7 +496,7 @@ describe('small operator scripts', () => {
     exitSpy.mockClear();
     mocks.waitForDatabase.mockRejectedValueOnce(new Error('down'));
     await run('wait-for-database');
-    expect(errorSpy).toHaveBeenCalledWith('Database availability check failed');
+    expect(errorSpy).toHaveBeenCalledWith('Database availability check failed: down');
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
