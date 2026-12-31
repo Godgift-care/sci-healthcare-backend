@@ -866,6 +866,26 @@ export class Indexer {
 
     const health = await withSpan('rpc.getHealth', () => this.rpcServer.getHealth());
     if (startLedger < health.oldestLedger) {
+      if (env.INDEXER_ACCEPT_RETENTION_GAP === 'true' && !this.backfillSource) {
+        // The operator chose to accept the gap (RUNBOOK option B): nothing can
+        // serve these ledgers, so move past them instead of halting.
+        const resumeFrom = health.oldestLedger;
+        await this.db.indexerState.update({
+          where: { id: 1 },
+          data: {
+            lastLedger: resumeFrom - 1,
+            gap: false,
+            gapOldestLedger: null,
+            gapCursorLedger: null,
+          },
+        });
+        this.log.warn(
+          { skippedFrom: startLedger, skippedTo: resumeFrom - 1, resumeFrom },
+          'accepted RPC retention gap (INDEXER_ACCEPT_RETENTION_GAP=true); ' +
+            'events in the skipped range are not in this database',
+        );
+        return 0;
+      }
       if (!state.gap) {
         await this.db.indexerState.update({
           where: { id: 1 },

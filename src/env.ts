@@ -151,6 +151,14 @@ const envShape = z.object({
    * next. One blip is not an outage, so the default waits for a small streak.
    */
   SOROBAN_RPC_MAX_FAILURES: z.coerce.number().int().positive().default(3),
+  /**
+   * Accept a retention gap instead of halting (docs/RUNBOOK.md, option B).
+   * When the cursor is older than the oldest ledger the RPC serves and no
+   * archive RPC can fill the range, the indexer moves its cursor to the oldest
+   * available ledger, logs the skipped range, and carries on. Events in that
+   * range are lost to this database. Off by default.
+   */
+  INDEXER_ACCEPT_RETENTION_GAP: z.enum(['true', 'false']).default('false'),
   INDEXER_ARCHIVE_RPC_URL: z.preprocess(
     blankToUndefined,
     z.string().refine(isValidHttpUrl).optional(),
