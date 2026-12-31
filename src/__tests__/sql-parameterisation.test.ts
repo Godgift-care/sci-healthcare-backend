@@ -67,6 +67,25 @@ describe('SQL parameterisation lint', () => {
     expect(rules(source)).toEqual([]);
   });
 
+  it('honours an allow annotation only when it gives a reason', () => {
+    const source = [
+      'async function ddl(prisma: PrismaClient, statement: string) {',
+      '  // sql-parameterisation-allow: identifiers come from a validated allow-list',
+      '  await prisma.$executeRawUnsafe(statement);',
+      '  await prisma.$executeRawUnsafe(statement); // sql-parameterisation-allow: DDL identifier, quoted',
+      '  // sql-parameterisation-allow: short',
+      '  await prisma.$executeRawUnsafe(statement);',
+      '  // sql-parameterisation-allow:',
+      '  await prisma.$executeRawUnsafe(statement);',
+      '  // sql-parameterisation-allow: applies to the next line only',
+      '',
+      '  await prisma.$executeRawUnsafe(statement);',
+      '}',
+    ].join('\n');
+
+    expect(findSqlViolations('fixture.ts', source).map((v) => v.line)).toEqual([6, 8, 11]);
+  });
+
   it('reports a violation at the line and column of the unsafe node', () => {
     const violations = findSqlViolations(
       'fixture.ts',

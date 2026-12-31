@@ -590,7 +590,6 @@ export const API_ERROR_CODES = [
   'method_not_allowed',
   'webhook_subscription_exists',
   // Refusals that are about the server rather than the request.
-  'unauthorized',
   'rate_limited',
   'database_unavailable',
   'maintenance_mode',
@@ -601,6 +600,7 @@ export const API_ERROR_CODES = [
   'admin_signature_required',
   'admin_signature_invalid',
   'indexer_not_initialized',
+  'unsupported_api_version',
 ] as const;
 
 /** One of the documented `error` codes; see `API_ERROR_CODES`. */

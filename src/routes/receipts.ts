@@ -523,29 +523,9 @@ async function* receiptCsv(filter: ReceiptFilter, order: 'asc' | 'desc'): AsyncG
 
   let boundary: ReceiptPosition | undefined;
   for (;;) {
-    const after = boundary;
-    const batch = await exportPrisma.receipt.findMany({
-      where: after
-        ? {
-            AND: [
-              where,
-              {
-                OR: [
-                  {
-                    settledAt: order === 'asc' ? { gt: after.settledAt } : { lt: after.settledAt },
-                  },
-                  {
-                    settledAt: after.settledAt,
-                    voucherId: order === 'asc' ? { gt: after.voucherId } : { lt: after.voucherId },
-                  },
-                ],
-              },
-            ],
-          }
-        : where,
-      orderBy: [{ settledAt: order }, { voucherId: order }],
-      take: CSV_BATCH_SIZE,
-    });
+    // Annotated because the batch feeds the boundary that fetches the next one.
+    const batch: Awaited<ReturnType<typeof receiptRepository.listReceiptBatch>> =
+      await receiptRepository.listReceiptBatch(filter, order, CSV_BATCH_SIZE, boundary);
     if (batch.length === 0) return;
 
     const [labels, clinics] = await Promise.all([serviceLabels(batch), providerSummaries(batch)]);

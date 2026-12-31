@@ -257,3 +257,27 @@ export async function countActiveProvidersByCountry(): Promise<
   });
   return grouped.map((row) => ({ country: row.country, count: row._count._all }));
 }
+
+/** Vouchers a clinic was issued within a half-open date window, for the analytics series. */
+export function listProviderVouchersInWindow(
+  providerAddress: string,
+  from: Date,
+  toExclusive: Date,
+) {
+  return prisma.voucher.findMany({
+    where: { providerAddress, createdAt: { gte: from, lt: toExclusive } },
+    select: { createdAt: true, amount: true, status: true },
+  });
+}
+
+/** Ratings left for a clinic within a half-open date window. */
+export function listProviderRatingsInWindow(
+  providerAddress: string,
+  from: Date,
+  toExclusive: Date,
+) {
+  return prisma.providerRating.findMany({
+    where: { providerAddress, ratedAt: { gte: from, lt: toExclusive } },
+    select: { ratedAt: true, rating: true },
+  });
+}

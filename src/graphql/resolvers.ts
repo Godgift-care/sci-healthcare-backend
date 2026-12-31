@@ -4,7 +4,7 @@ import { GraphQLError } from 'graphql';
 import { prisma } from '../db.js';
 import { openVoucherCounts, providerDetails, serialiseProviderDetail } from '../lib/providers.js';
 import { receiptsByVoucherId, type SerialisedReceipt } from '../lib/receipts.js';
-import { amountBound, idOrder } from '../routes/vouchers/query.js';
+import { amountBound, idOrder } from '../repositories/vouchers.js';
 import { serialisePage, type Row } from '../routes/vouchers/serialiser.js';
 import { BULK_LOOKUP_MAX_IDS } from '../routes/vouchers/bulk.js';
 

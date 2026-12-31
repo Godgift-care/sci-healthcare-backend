@@ -114,6 +114,12 @@ describe('environment reference (docs/environment.md)', () => {
     }
   });
 
+  it('gives every row a description', () => {
+    for (const [name, { purpose }] of documented) {
+      expect(purpose, name).not.toBe('');
+    }
+  });
+
   it('gives every row a type, validation rule and description', () => {
     for (const [name, { type, validation, purpose }] of documented) {
       expect(type, `${name} type`).not.toBe('');

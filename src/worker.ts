@@ -4,10 +4,10 @@ import type { FastifyBaseLogger } from 'fastify';
 
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
+import { auditStartupStateSafely } from './lib/ops-audit.js';
 import { beginDraining, waitForDrain } from './lib/draining.js';
 import { startDatabaseMaintenanceScheduler } from './lib/db-maintenance.js';
 import { createLogger } from './lib/logger.js';
-import { WebhookDispatcher } from './lib/webhooks.js';
 import { Indexer } from './stellar/indexer.js';
 import { buildMultiNetworkIndexer, MultiNetworkIndexer } from './stellar/multi-network.js';
 import { parseIndexerNetworks } from './stellar/networks.js';
@@ -30,7 +30,8 @@ export async function start(opts: WorkerOptions = {}): Promise<Indexer | MultiNe
   // No-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set (#54).
   startTracingIfConfigured();
 
-  const log: FastifyBaseLogger = opts.logger ?? pino({ level: env.LOG_LEVEL });
+  const log: FastifyBaseLogger = opts.logger ?? createLogger();
+  await auditStartupStateSafely(log);
   const networks = parseIndexerNetworks(env.INDEXER_NETWORKS, {
     databaseUrl: env.DATABASE_URL,
     pollMs: env.INDEXER_POLL_MS,
@@ -38,8 +39,8 @@ export async function start(opts: WorkerOptions = {}): Promise<Indexer | MultiNe
   });
   const indexer = networks.length > 0 ? buildMultiNetworkIndexer(log, networks) : new Indexer(log);
 
-  const webhooks = new WebhookDispatcher(log);
-  webhooks.start();
+  // Webhook delivery is its own service (src/webhook-worker.ts, #511): the
+  // indexer only writes outbox rows inside its transactions.
   const maintenance = startDatabaseMaintenanceScheduler({ log });
 
   let shuttingDown = false;
@@ -51,7 +52,6 @@ export async function start(opts: WorkerOptions = {}): Promise<Indexer | MultiNe
     try {
       maintenance.stop();
       await waitForDrain(env.SHUTDOWN_DRAIN_MS);
-      await webhooks.stop();
       await indexer.stop();
       await disconnect();
       log.info({ signal }, 'indexer shutdown complete');

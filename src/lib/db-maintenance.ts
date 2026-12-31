@@ -58,6 +58,9 @@ export function isWithinMaintenanceWindow(
   );
 }
 
+/** A plain SQL identifier: the only shape a REINDEX target may take. */
+const TABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 /** Parses the optional comma-separated table allow-list for REINDEX. */
 export function parseMaintenanceTables(raw: string): string[] {
   const tables: string[] = [];
@@ -65,7 +68,7 @@ export function parseMaintenanceTables(raw: string): string[] {
   for (const entry of raw.split(',')) {
     const table = entry.trim();
     if (table === '' || seen.has(table)) continue;
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) {
+    if (!TABLE_NAME.test(table)) {
       throw new Error('Invalid DB_MAINTENANCE_REINDEX_TABLES entry');
     }
     seen.add(table);
@@ -82,6 +85,11 @@ export function maintenanceStatements(
   tables: readonly string[] = [],
 ): string[] {
   if (job === 'vacuum') return ['VACUUM (ANALYZE)'];
+  // Identifiers cannot be bound as parameters, so validate them here, where
+  // the SQL is built, rather than trusting every caller to have parsed them.
+  for (const table of tables) {
+    if (!TABLE_NAME.test(table)) throw new Error(`Invalid maintenance table name: ${table}`);
+  }
   return tables.length > 0
     ? tables.map((table) => `REINDEX TABLE "${table}"`)
     : ['REINDEX SCHEMA public'];
@@ -111,13 +119,16 @@ export async function runMaintenanceJob(
   if (!(options.postgres ?? isPostgres)) {
     return { job, statements, executed: false, skipped: 'maintenance jobs require Postgres' };
   }
-  for (const statement of statements) await client.$executeRawUnsafe(statement);
+  for (const statement of statements) {
+    // sql-parameterisation-allow: VACUUM/REINDEX take identifiers, which cannot be bound; maintenanceStatements validates them
+    await client.$executeRawUnsafe(statement);
+  }
   return { job, statements, executed: true };
 }
 
 const ADVISORY_LOCK_KEY = 'sci-healthcare:db-maintenance';
 
-type LockClient = Pick<PrismaClient, '$executeRawUnsafe' | '$queryRawUnsafe'>;
+type LockClient = Pick<PrismaClient, '$executeRawUnsafe' | '$queryRaw'>;
 
 /**
  * Runs a job under a Postgres advisory lock, so two replicas waking at the
@@ -138,9 +149,9 @@ export async function runScheduledMaintenanceJob(
     };
   }
 
-  const rows = await client.$queryRawUnsafe<{ locked: boolean }[]>(
-    `SELECT pg_try_advisory_lock(hashtext('${ADVISORY_LOCK_KEY}')) AS locked`,
-  );
+  const rows = await client.$queryRaw<
+    { locked: boolean }[]
+  >`SELECT pg_try_advisory_lock(hashtext(${ADVISORY_LOCK_KEY})) AS locked`;
   if (!rows[0]?.locked) {
     return {
       job,
@@ -153,7 +164,7 @@ export async function runScheduledMaintenanceJob(
   try {
     return await runMaintenanceJob(client, job, { ...options, postgres: true });
   } finally {
-    await client.$executeRawUnsafe(`SELECT pg_advisory_unlock(hashtext('${ADVISORY_LOCK_KEY}'))`);
+    await client.$queryRaw`SELECT pg_advisory_unlock(hashtext(${ADVISORY_LOCK_KEY}))`;
   }
 }
 

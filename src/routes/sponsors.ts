@@ -1,9 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../db.js';
 import { fromBaseUnits } from '../lib/amounts.js';
-import { cursorParam, decodeCursor, encodeCursor, limitParam } from '../lib/cursor.js';
+import {
+  cursorParam,
+  decodeCursor,
+  deprecateOffset,
+  encodeCursor,
+  limitParam,
+  nextPageLink,
+} from '../lib/cursor.js';
 import { ApiError } from '../lib/errors.js';
 import { applyFields, parseFields } from '../lib/fields.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../lib/rate-limits.js';
@@ -139,40 +145,19 @@ export function sponsorRoutes(app: FastifyInstance): void {
     },
     async (req) => {
       const { address } = req.params as { address: string };
-      const sponsor = await prisma.sponsor.findUnique({
-        where: { address },
-        select: { address: true },
-      });
-      if (!sponsor) throw new ApiError(404, 'sponsor_not_found', 'Sponsor not found');
+      if (!(await sponsorRepository.sponsorExists(address))) {
+        throw new ApiError(404, 'sponsor_not_found', 'Sponsor not found');
+      }
 
-      const matches = await prisma.sponsorMatch.findMany({
-        where: { sponsorAddress: address },
-        select: {
-          matchedVoucherId: true,
-          originalVoucherId: true,
-          providerAddress: true,
-          amount: true,
-        },
-        orderBy: [{ matchedAt: 'asc' }, { matchedVoucherId: 'asc' }],
-      });
+      const matches = await sponsorRepository.listSponsorMatches(address);
 
       const providerAddresses = [...new Set(matches.map((m) => m.providerAddress))];
       const voucherIds = [
         ...new Set(matches.flatMap((m) => [m.matchedVoucherId, m.originalVoucherId])),
       ];
       const [providers, vouchers] = await Promise.all([
-        providerAddresses.length
-          ? prisma.provider.findMany({
-              where: { address: { in: providerAddresses } },
-              select: { address: true, country: true },
-            })
-          : Promise.resolve([]),
-        voucherIds.length
-          ? prisma.voucher.findMany({
-              where: { id: { in: voucherIds } },
-              select: { id: true, beneficiaryRef: true },
-            })
-          : Promise.resolve([]),
+        sponsorRepository.listProviderCountries(providerAddresses),
+        sponsorRepository.listVoucherBeneficiaries(voucherIds),
       ]);
       const countryByProvider = new Map(providers.map((p) => [p.address, p.country]));
       const beneficiaryByVoucher = new Map(vouchers.map((v) => [v.id, v.beneficiaryRef]));

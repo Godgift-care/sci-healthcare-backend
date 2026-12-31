@@ -1,8 +1,11 @@
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import pino from 'pino';
+import type { FastifyBaseLogger } from 'fastify';
+import type { Prisma } from '@prisma/client';
 
 import { disconnect, prisma } from '../db.js';
-import { createLogger } from '../lib/logger.js';
+import { env } from '../env.js';
 import { reconcileRegistry } from '../stellar/reconcile-registry.js';
 import {
   readVoucherFromChain,
@@ -58,7 +61,12 @@ export function parseReconcileArgs(argv: string[]): ReconcileCliArgs {
   };
 }
 
-const log = createLogger();
+export type ReconcileDeps = {
+  reconcile?: typeof reconcile;
+  reconcileRegistry?: typeof reconcileRegistry;
+  countMismatches?: (where: Prisma.ReconcileMismatchWhereInput) => Promise<number>;
+  log?: FastifyBaseLogger;
+};
 
 export type ReconcileRunResult = {
   result: Record<string, unknown>;
@@ -114,17 +122,25 @@ export async function main(
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // Reject bad flags before any work starts, as the command always has.
+  try {
+    parseReconcileArgs(process.argv.slice(2));
+  } catch (err) {
+    // Only the fixed sample message is echoed; parseArgs errors quote user input.
+    const sampleError = '--sample <n> must be a non-negative integer';
+    console.error(
+      err instanceof Error && err.message === sampleError
+        ? sampleError
+        : 'reconcile failed; verify CLI flags',
+    );
+    process.exit(1);
+  }
   main()
     .then((code) => {
       process.exit(code);
     })
-    .catch((err: unknown) => {
-      const sampleError = '--sample <n> must be a non-negative integer';
-      if (err instanceof Error && err.message === sampleError) {
-        console.error(sampleError);
-      } else {
-        console.error('reconcile failed; verify CLI flags and database connectivity');
-      }
+    .catch(() => {
+      console.error('reconcile failed; verify CLI flags and database connectivity');
       process.exit(1);
     });
 }

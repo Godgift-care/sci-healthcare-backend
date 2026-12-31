@@ -252,6 +252,37 @@ describe('coercions', () => {
     expect(() => asBoolean(undefined)).toThrow();
   });
 
+  it('reads amounts and ids from every accepted representation', () => {
+    expect(asAmount(42n)).toBe('42');
+    expect(asAmount('9007199254740993')).toBe('9007199254740993');
+    expect(asAmount(7)).toBe('7');
+    expect(() => asAmount(1.5)).toThrow();
+    expect(asId(9n)).toBe('9');
+    expect(asId(9)).toBe('9');
+    expect(asId('9')).toBe('9');
+    expect(() => asId(undefined)).toThrow();
+    expect(asNumber(5n)).toBe(5);
+    expect(asNumber(5)).toBe(5);
+    expect(() => asNumber('5')).toThrow();
+    expect(asHex(new Uint8Array([1, 2]))).toBe('0102');
+    expect(asHex(Buffer.from('ab', 'hex'))).toBe('ab');
+    expect(asHex('abcd')).toBe('abcd');
+    expect(() => asHex(42)).toThrow();
+  });
+
+  it('passes through a provider status name and decodes a bodyless event', () => {
+    expect(providerStatusName('Active')).toBe('Active');
+    const decoded = decodeEvent({
+      id: 'evt-2',
+      contractId: 'c',
+      ledger: 1,
+      ledgerClosedAt: '2026-09-02T12:00:00Z',
+      topic: undefined as unknown as unknown[],
+      value: 'not-a-scval',
+    });
+    expect(decoded).toBeNull();
+  });
+
   it('normalises amounts, ids, numbers, hex and status names across input types', () => {
     expect(asAmount('42')).toBe('42');
     expect(asAmount(42)).toBe('42');

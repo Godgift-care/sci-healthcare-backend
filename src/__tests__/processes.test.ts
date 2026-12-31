@@ -54,6 +54,27 @@ describe('separate API and indexer processes', () => {
     }
   });
 
+  it('runs webhook delivery on its own, with no API or indexer', async () => {
+    const info = vi.fn();
+    const log = {
+      info,
+      warn: vi.fn(),
+      error: vi.fn(),
+      debug: vi.fn(),
+    } as unknown as FastifyBaseLogger;
+
+    const webhooks = await startWebhooks({ logger: log });
+    try {
+      expect(info).toHaveBeenCalledWith('sci-healthcare webhook worker running');
+      expect(info).toHaveBeenCalledWith(
+        expect.objectContaining({ endpoints: expect.any(Number) }),
+        'webhook delivery started',
+      );
+    } finally {
+      await webhooks.stop();
+    }
+  });
+
   it('combined entry point starts API, indexer and webhooks and shuts down cleanly on SIGTERM', async () => {
     const handlers = new Map<string, () => void>();
     const onceSpy = vi.spyOn(process, 'once').mockImplementation(((
@@ -83,6 +104,18 @@ describe('separate API and indexer processes', () => {
       disconnect,
     }));
     vi.doMock('../tracing.js', () => ({ startTracingIfConfigured: vi.fn() }));
+    // The entry point also records startup state (#385) and runs the DB
+    // maintenance scheduler (#450); both touch the database, which is mocked.
+    vi.doMock('../lib/ops-audit.js', () => ({ auditStartupStateSafely: vi.fn() }));
+    // Skip the readiness drain window (SHUTDOWN_DRAIN_MS) so shutdown runs now.
+    vi.doMock('../lib/draining.js', () => ({
+      beginDraining: vi.fn(),
+      waitForDrain: vi.fn().mockResolvedValue(undefined),
+    }));
+    const maintenanceStop = vi.fn();
+    vi.doMock('../lib/db-maintenance.js', () => ({
+      startDatabaseMaintenanceScheduler: vi.fn(() => ({ stop: maintenanceStop })),
+    }));
     vi.doMock('../app.js', () => ({
       buildApp: vi.fn().mockResolvedValue({
         log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -121,6 +154,7 @@ describe('separate API and indexer processes', () => {
       expect(webhooksStop).toHaveBeenCalledTimes(1);
       expect(indexerStop).toHaveBeenCalledTimes(1);
       expect(appClose).toHaveBeenCalledTimes(1);
+      expect(maintenanceStop).toHaveBeenCalledTimes(1);
       expect(disconnect).toHaveBeenCalledTimes(1);
       expect(exitCodes).toEqual([0]);
     } finally {
@@ -128,6 +162,9 @@ describe('separate API and indexer processes', () => {
       exitSpy.mockRestore();
       vi.doUnmock('../db.js');
       vi.doUnmock('../tracing.js');
+      vi.doUnmock('../lib/ops-audit.js');
+      vi.doUnmock('../lib/draining.js');
+      vi.doUnmock('../lib/db-maintenance.js');
       vi.doUnmock('../app.js');
       vi.doUnmock('../stellar/indexer.js');
       vi.doUnmock('../lib/webhooks.js');

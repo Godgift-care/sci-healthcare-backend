@@ -1,7 +1,9 @@
 import { buildApp } from './app.js';
+import { auditStartupStateSafely } from './lib/ops-audit.js';
 import { disconnect, waitForDatabase } from './db.js';
 import { env } from './env.js';
 import { beginDraining, waitForDrain } from './lib/draining.js';
+import { drainHttpServer } from './lib/http-drain.js';
 import { startDatabaseMaintenanceScheduler } from './lib/db-maintenance.js';
 import { WebhookDispatcher } from './lib/webhooks.js';
 import { Indexer } from './stellar/indexer.js';
@@ -82,6 +84,12 @@ async function main(): Promise<void> {
       // window so the load balancer stops routing here and in-flight requests
       // finish before `close()` waits on the remaining connections.
       await waitForDrain(env.SHUTDOWN_DRAIN_MS);
+      // Then stop accepting connections and let in-flight requests finish
+      // (#413) while the indexer commits its cycle: the two waits overlap.
+      const draining = drainHttpServer(app, {
+        graceMs: env.SHUTDOWN_TIMEOUT_MS,
+        log: app.log,
+      });
       await webhooks.stop();
       await indexer.stop();
       app.log.info(await draining, 'http drain finished');

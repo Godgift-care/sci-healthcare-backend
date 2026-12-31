@@ -95,7 +95,10 @@ describe('webhook subscription filters and introspection (#444)', () => {
   });
 
   it('applies event and provider filters to clinic and service events too', () => {
-    const filtered = { events: ['provider.status_changed', 'service.price_changed'], provider: CLINIC };
+    const filtered = {
+      events: ['provider.status_changed', 'service.price_changed'],
+      provider: CLINIC,
+    };
     const events: WebhookEvent[] = [
       { event: 'provider.status_changed', provider: CLINIC, status: 'Suspended', ledger: 1 },
       { event: 'provider.status_changed', provider: OTHER_CLINIC, status: 'Suspended', ledger: 2 },
@@ -280,20 +283,12 @@ describe('webhook API routes', () => {
   });
 
   it('serves subscriptions, stats and dead-letter routes', async () => {
+    // Since #488 /webhooks/subscriptions is the database-backed CRUD list
+    // (covered in webhook-subscriptions.test.ts); the env-configured
+    // endpoints and their filters are reported by the stats route below.
     const subscriptions = await app.inject({ method: 'GET', url: '/webhooks/subscriptions' });
     expect(subscriptions.statusCode).toBe(200);
-    expect(subscriptions.json()).toEqual({
-      enabled: true,
-      total: 1,
-      subscriptions: [
-        {
-          endpoint: 'https://clinic.example.test/webhooks',
-          events: null,
-          provider: null,
-          secretCount: expect.any(Number),
-        },
-      ],
-    });
+    expect(subscriptions.json()).toMatchObject({ total: expect.any(Number), subscriptions: [] });
 
     await addDelivery('api-dead', {
       url: 'https://clinic.example.test/webhooks',

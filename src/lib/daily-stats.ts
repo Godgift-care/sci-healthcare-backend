@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { prisma } from '../db.js';
 import { decimalString, type DecimalAmount } from './amounts.js';
+import { bulkLoadRows } from './bulk-copy.js';
 
 type Db = Prisma.TransactionClient | PrismaClient;
 

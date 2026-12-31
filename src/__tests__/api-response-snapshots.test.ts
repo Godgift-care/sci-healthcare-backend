@@ -830,6 +830,7 @@ const REQUESTS: ReadonlyArray<readonly [string, string, RequestOptions?]> = [
   ['GET /.well-known/security.txt', '/.well-known/security.txt'],
   ['POST /v1/admin/indexer/pause', '/v1/admin/indexer/pause', ADMIN_REQUEST_OPTIONS],
   ['POST /v1/admin/indexer/resume', '/v1/admin/indexer/resume', ADMIN_REQUEST_OPTIONS],
+  ['POST /v1/batch', '/v1/batch', BATCH_REQUEST_OPTIONS],
   ['GET /v1/webhooks/subscriptions', '/v1/webhooks/subscriptions'],
   ['GET /v1/webhooks/subscriptions/{id}', '/v1/webhooks/subscriptions/sub-1'],
   [
@@ -855,6 +856,28 @@ const REQUESTS: ReadonlyArray<readonly [string, string, RequestOptions?]> = [
     'DELETE /v1/webhooks/subscriptions/{id}',
     '/v1/webhooks/subscriptions/sub-1',
     { method: 'DELETE' },
+  ],
+  ['GET /v1/providers/{address}/analytics', `/v1/providers/${CLINIC}/analytics`],
+  ['GET /v1/beneficiaries/{address}/history', `/v1/beneficiaries/${FUNDER}/history`],
+  ['GET /v1/sponsors/{address}/impact', `/v1/sponsors/${SPONSOR_A}/impact`],
+  // Search requires an API key; the snapshot pins the problem response.
+  ['GET /v1/search', '/v1/search?q=clinic', { expectedStatus: 401 }],
+  ['GET /v1/vouchers/export', `/v1/vouchers/export?funder=${FUNDER}`],
+  ['GET /v1/admin/audit-log', '/v1/admin/audit-log'],
+  [
+    'POST /v1/vouchers/bulk',
+    '/v1/vouchers/bulk',
+    { method: 'POST', payload: { ids: ['1', 'missing-id'] } },
+  ],
+  // Tenant-scoped (#411): without an integrator key the answer is 401.
+  ['GET /v1/webhooks/deliveries', '/v1/webhooks/deliveries', { expectedStatus: 401 }],
+  ['GET /v1/webhooks/deliveries/failed', '/v1/webhooks/deliveries/failed'],
+  ['GET /v1/webhooks/deliveries/stats', '/v1/webhooks/deliveries/stats'],
+  [
+    'POST /v1/webhooks/deliveries/{id}/retry',
+    '/v1/webhooks/deliveries/00000000-0000-4000-8000-000000000000/retry',
+    // No delivery has this id: pins the problem response.
+    { method: 'POST', expectedStatus: 404 },
   ],
   [
     'POST /v1/webhooks/test',
@@ -1109,8 +1132,14 @@ describe('API response payload snapshots (#485)', () => {
     await seedFixture();
     resetStatsCache();
 
+    let v2Seeded = false;
     for (const [path, operations] of Object.entries(spec.paths)) {
-      const canonicalPath = path.startsWith('/v1/') ? path : `/v1${path}`;
+      // `/v2` (#431) and the unversioned aliases run the same handlers as
+      // `/v1`, so both are checked against the /v1 snapshot.
+      const isV2 = path.startsWith('/v2/');
+      const canonicalPath = path.startsWith('/v1/')
+        ? path
+        : `/v1${isV2 ? path.slice('/v2'.length) : path}`;
       for (const method of Object.keys(operations)) {
         const key = `${method.toUpperCase()} ${canonicalPath}`;
         expect(snapshot[key], `${key} must have a snapshot`).toBeDefined();
@@ -1122,10 +1151,25 @@ describe('API response payload snapshots (#485)', () => {
         if (key === 'GET /v1/stream') continue; // checked over a live socket above
         const canonical = REQUESTS.find(([k]) => k === key);
         expect(canonical, `${key} must have a request`).toBeDefined();
-        const aliasUrl = canonical![1].replace(/^\/v1\//, '/');
+        const aliasUrl = canonical![1].replace(/^\/v1\//, isV2 ? '/v2/' : '/');
+        if (isV2 && !v2Seeded) {
+          // `/v2` replays the same writes in the same order, so it starts
+          // from the fixture the /v1 snapshot saw, not from the rows the
+          // legacy aliases already changed.
+          v2Seeded = true;
+          await clearDatabase();
+          await seedFixture();
+          resetStatsCache();
+        }
         const alias = await capture(key, aliasUrl, canonical![2]);
         expect(alias.status).toBe(snapshot[key]!.status);
-        expect(alias.body).toEqual(snapshot[key]!.body);
+        // A problem response names the path it answered in `instance`, which
+        // is the only part allowed to differ between namespaces.
+        const aliasBody =
+          typeof alias.body === 'string'
+            ? alias.body.replace(/"instance":"\/(?:v2\/)?(?!v1\/)/, '"instance":"/v1/')
+            : alias.body;
+        expect(aliasBody).toEqual(snapshot[key]!.body);
       }
     }
   }, 30_000);

@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => {
       $disconnect: fn(),
       indexerState: { findUnique: fn(), update: fn(), upsert: fn() },
       reconcileMismatch: { count: fn() },
+      // pause/resume write both audit trails in one transaction (#436, #385).
+      adminAuditLog: { upsert: fn() },
+      auditLog: { create: fn() },
+      $transaction: fn(),
     },
     disconnect: fn(),
     waitForDatabase: fn(),
@@ -60,6 +64,20 @@ vi.mock('../stellar/client.js', () => ({ server: mocks.server }));
 vi.mock('../stellar/indexer.js', () => ({
   Indexer: class {
     applyEvent = mocks.indexerInstance.applyEvent;
+    // Mirrors Indexer.applyEvents (#412): one savepoint per event, failures
+    // recorded to FailedEvent and skipped rather than aborting the page.
+    async applyEvents(items: Array<{ raw: unknown; decoded: unknown }>): Promise<number> {
+      let applied = 0;
+      for (const { raw, decoded } of items) {
+        try {
+          await mocks.indexerInstance.applyEvent(decoded);
+          applied += 1;
+        } catch (err) {
+          await mocks.recordFailure(mocks.prisma, raw, decoded, err);
+        }
+      }
+      return applied;
+    }
   },
 }));
 vi.mock('../stellar/paging.js', () => ({ collectEvents: mocks.collectEvents }));
@@ -142,6 +160,18 @@ beforeEach(() => {
   mocks.prisma.indexerState.findUnique.mockResolvedValue(null);
   mocks.prisma.indexerState.update.mockResolvedValue({});
   mocks.prisma.indexerState.upsert.mockResolvedValue({});
+  mocks.prisma.adminAuditLog.upsert.mockResolvedValue({});
+  mocks.prisma.auditLog.create.mockResolvedValue({
+    id: 1,
+    action: 'indexer.pause',
+    actor: 'test',
+    target: 'indexer',
+    details: null,
+    createdAt: new Date(),
+  });
+  mocks.prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
+    fn(mocks.prisma),
+  );
   mocks.prisma.reconcileMismatch.count.mockResolvedValue(0);
   mocks.server.getHealth.mockResolvedValue({ latestLedger: 200, oldestLedger: 100 });
   mocks.server.getEvents.mockResolvedValue({ events: [], latestLedger: 200, cursor: 'c' });

@@ -24,10 +24,12 @@ import {
   recordIndexerPaused,
 } from '../lib/metrics.js';
 import { server, validateContractIds } from './client.js';
-import { asId, serialiseEventData, type DecodedEvent } from './events.js';
+import { asId, decodeEvent, serialiseEventData, type DecodedEvent } from './events.js';
 import { recordFailure } from './failed.js';
 import { IndexerLease } from './lease.js';
-import { collectEvents } from './paging.js';
+import { collectEvents, type EventSource } from './paging.js';
+import { detectMissingLedgerRanges, enqueueBackfillJob, runBackfillJobs } from './backfill.js';
+import { createServer } from './rpc-pool.js';
 import { DecodeWorkerPool } from './worker-pool.js';
 import { withSpan } from '../tracing.js';
 import {
@@ -39,7 +41,16 @@ import {
   type VoucherOptionsReader,
   type VoucherReader,
 } from './reconcile.js';
-import { archiveContractEvents, purgeExpiredOperationalData } from '../lib/retention.js';
+import { pruneContractEvents, purgeExpiredOperationalData } from '../lib/retention.js';
+import {
+  UPGRADE_EVENTS,
+  migrateContractUpgrades,
+  recordNewEventType,
+  recordUpgradeEvent,
+  type UpgradeMigrationResult,
+} from './upgrades.js';
+import { isDatabaseUnavailable } from '../lib/errors.js';
+import { recordDeploymentDetected } from '../lib/operational-events.js';
 import type { rpc } from '@stellar/stellar-sdk';
 import {
   type Db,
@@ -258,6 +269,28 @@ export type IndexerOptions = {
   rpcServer?: Pick<rpc.Server, 'getEvents' | 'getLatestLedger' | 'getHealth'>;
   /** Batch page size passed to collectEvents. */
   pageSize?: number;
+  /** Database client; defaults to the shared client and used per network schemas. */
+  db?: typeof prisma;
+  /** Archive RPC used to fill detected gaps; defaults to INDEXER_ARCHIVE_RPC_URL. */
+  backfillSource?: EventSource;
+  /** Set false to queue gap jobs without processing them. */
+  autoBackfill?: boolean;
+  /** Label for logs and per-network metrics; defaults to STELLAR_NETWORK. */
+  network?: string;
+  /** Contract ids this indexer subscribes to; defaults to the env contracts. */
+  contracts?: readonly string[];
+  /** Deployment rows this indexer tracks. */
+  deployments?: DeploymentEntry[];
+  /** Contract id -> contract family labels (registry/voucher/receipt/...). */
+  contractNames?: Readonly<Record<string, string>>;
+  faucetContractId?: string;
+  sponsorContractId?: string;
+  /** Initial cursor ledger when IndexerState is empty. */
+  startLedger?: number;
+  /** Poll interval in milliseconds for this network. */
+  pollMs?: number;
+  /** Disable metadata refresh in secondary network instances. */
+  enableMetadataRefresh?: boolean;
   /** Interval for structured health log entries; defaults to INDEXER_HEALTH_INTERVAL_MS. */
   healthIntervalMs?: number;
   /** Interval for scheduled reconciliation; defaults to RECONCILE_INTERVAL_MS. */
@@ -318,6 +351,18 @@ export class Indexer {
   private readonly pageSize: number;
   private readonly reconcileIntervalMs: number;
   private readonly reconciliationRunner: (options: ReconcileOptions) => Promise<ReconcileResult>;
+  private readonly db: typeof prisma;
+  private readonly backfillSource: EventSource | undefined;
+  private readonly autoBackfill: boolean;
+  private readonly network: string;
+  private readonly contracts: readonly string[];
+  private readonly deployments: DeploymentEntry[];
+  private readonly contractNames: ReadonlyMap<string, string>;
+  private readonly faucetContractId: string | undefined;
+  private readonly sponsorContractId: string | undefined;
+  private readonly startLedger: number;
+  private readonly pollMs: number;
+  private readonly enableMetadataRefresh: boolean;
   private readonly decodePool: DecodeWorkerPool;
 
   constructor(
@@ -420,17 +465,30 @@ export class Indexer {
    */
   private async initializeDeployments(): Promise<void> {
     const deployments = this.deployments;
+    const seen = new Set<string>();
     for (const dep of deployments) {
-      await this.db.deployment.upsert({
-        where: { contractId: dep.contractId },
-        create: {
-          type: dep.type,
-          contractId: dep.contractId,
-          fromLedger: dep.fromLedger,
-          toLedger: dep.toLedger ?? null,
-        },
-        update: {}, // Don't overwrite existing rows
-      });
+      // getAllDeployments() lists the historical entries and the current
+      // three, which can name the same id; counting it twice would make one
+      // deployment look like two.
+      if (seen.has(dep.contractId)) continue;
+      seen.add(dep.contractId);
+
+      try {
+        await this.db.deployment.create({
+          data: {
+            type: dep.type,
+            contractId: dep.contractId,
+            fromLedger: dep.fromLedger,
+            toLedger: dep.toLedger ?? null,
+          },
+        });
+      } catch (err) {
+        // P2002: the row exists, so this deployment was already recorded (by
+        // a previous boot or by the other replica). Nothing new to announce.
+        if ((err as { code?: unknown }).code === 'P2002') continue;
+        throw err;
+      }
+      this.noteDeploymentDetected(dep);
     }
     this.log.info({ count: deployments.length }, 'deployment tracking initialized');
   }
@@ -643,6 +701,13 @@ export class Indexer {
    * cycles plus skipped events in the interval). The first completed cycle
    * always emits one so an operator sees data immediately.
    */
+  /** Remembers where the last successful poll left the cursor (#492). */
+  private noteHealthPosition(latestLedger: number, cursorLedger: number): void {
+    this.lastLatestLedger = latestLedger;
+    this.lastCursorLedger = cursorLedger;
+    this.lastQueueDepth = Math.max(0, latestLedger - cursorLedger);
+  }
+
   private maybeEmitHealth(): void {
     const now = Date.now();
     if (this.lastHealthAt !== 0 && now - this.lastHealthAt < this.healthIntervalMs) return;
@@ -843,6 +908,7 @@ export class Indexer {
     if (startLedger > health.latestLedger) {
       // Caught up: nothing to read is still a poll that worked.
       recordIndexerLag(this.network, health.latestLedger - state.lastLedger);
+      this.noteHealthPosition(health.latestLedger, state.lastLedger);
       markIndexerSuccess();
       return 0;
     }
@@ -956,6 +1022,8 @@ export class Indexer {
       eventsSkipped.inc({ contract, name }, n);
     }
     recordIndexerLag(this.network, health.latestLedger - advanceTo);
+    this.noteHealthPosition(health.latestLedger, advanceTo);
+    this.healthProcessed += applied;
     markIndexerSuccess();
 
     await this.publishCommitted(pending);
@@ -1091,7 +1159,12 @@ export class Indexer {
    * that is not a voucher state change. Nothing is published here: the caller
    * holds the transaction, and only it knows whether the writes survive.
    */
-  private async project(e: DecodedEvent, db: Db, recordLog = true): Promise<PendingSignal | null> {
+  private async project(
+    e: DecodedEvent,
+    db: Db,
+    raw?: RawEvent,
+    recordLog = true,
+  ): Promise<PendingSignal | null> {
     // Logged in the same transaction as the projection, so the log can never
     // claim an event whose projection rolled back, or the reverse.
     if (recordLog) await this.recordEvent(db, e);
@@ -1250,20 +1323,104 @@ export class Indexer {
   }
 
   /** Appends the event to the append-only log. Idempotent on the event id. */
+  /** One append-only log row for `e`, shared by recordEvent and applyEvents. */
+  private contractEventRow(e: DecodedEvent): Prisma.ContractEventCreateManyInput {
+    return {
+      id: e.id,
+      contractId: e.contractId,
+      contract: this.contractType(e.contractId),
+      name: e.name,
+      ledger: e.ledger,
+      txHash: e.txHash,
+      closedAt: e.ledgerClosedAt,
+      voucherId: voucherIdOf(e.fields),
+      data: serialiseEventData(e.fields),
+    };
+  }
+
+  /**
+   * Applies an already-decoded batch, as the backfill CLI feeds it.
+   *
+   * Each event runs in its own savepoint so one bad row is dead-lettered
+   * rather than losing the batch, and the log rows are written in one COPY
+   * at the end instead of an upsert per event (#428).
+   */
+  async applyEvents(items: readonly EventBatchItem[]): Promise<number> {
+    if (items.length === 0) return 0;
+    const logRows: Prisma.ContractEventCreateManyInput[] = [];
+    const pending: PendingSignal[] = [];
+    let applied = 0;
+
+    await this.db.$transaction(
+      async (tx) => {
+        for (const { raw, decoded } of items) {
+          await tx.$executeRaw`SAVEPOINT event`;
+          try {
+            const signal = await this.project(decoded, tx, raw as RawEvent, false);
+            await tx.$executeRaw`RELEASE SAVEPOINT event`;
+            applied += 1;
+            recordEventLatency(decoded.ledgerClosedAt);
+            if (signal) pending.push(signal);
+            logRows.push(this.contractEventRow(decoded));
+          } catch (err) {
+            await tx.$executeRaw`ROLLBACK TO SAVEPOINT event`;
+            await tx.$executeRaw`RELEASE SAVEPOINT event`;
+            await recordFailure(tx, raw as never, decoded, err);
+            this.log.warn(
+              {
+                err,
+                event: decoded.name,
+                id: decoded.id,
+                txHash: decoded.txHash,
+                ledger: decoded.ledger,
+              },
+              'event skipped',
+            );
+          }
+        }
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+
+    await bulkLoadRows({
+      table: 'ContractEvent',
+      columns: [
+        'id',
+        'contractId',
+        'contract',
+        'name',
+        'ledger',
+        'txHash',
+        'closedAt',
+        'voucherId',
+        'data',
+      ],
+      rows: logRows,
+      onConflictDoNothing: true,
+      fallback: async (rows) => {
+        if (rows.length === 0) return;
+        const ids = [...new Set(rows.map((row) => row.id))];
+        const existing = await this.db.contractEvent.findMany({
+          where: { id: { in: ids } },
+          select: { id: true },
+        });
+        const have = new Set(existing.map((row) => row.id));
+        const missing = rows.filter((row) => !have.has(row.id));
+        if (missing.length > 0) {
+          await this.db.contractEvent.createMany({ data: missing });
+        }
+      },
+    });
+
+    await this.publishCommitted(pending);
+    return applied;
+  }
+
+  /** Appends the event to the append-only log. Idempotent on the event id. */
   private async recordEvent(db: Db, e: DecodedEvent): Promise<void> {
     await db.contractEvent.upsert({
       where: { id: e.id },
-      create: {
-        id: e.id,
-        contractId: e.contractId,
-        contract: this.contractType(e.contractId),
-        name: e.name,
-        ledger: e.ledger,
-        txHash: e.txHash,
-        closedAt: e.ledgerClosedAt,
-        voucherId: voucherIdOf(e.fields),
-        data: serialiseEventData(e.fields),
-      },
+      create: this.contractEventRow(e),
       update: {},
     });
   }

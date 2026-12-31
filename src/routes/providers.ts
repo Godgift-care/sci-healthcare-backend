@@ -4,6 +4,12 @@ import { z } from 'zod';
 import { compareBaseUnits, decimalString, fromBaseUnits } from '../lib/amounts.js';
 import { nextAvailableSlots, parseServiceHours } from '../lib/availability.js';
 import { env } from '../env.js';
+import {
+  ONBOARDING_DOCUMENT_STATUSES,
+  REQUIRED_PROVIDER_DOCUMENTS,
+  VERIFICATION_STATUSES,
+  providerOnboarding,
+} from '../lib/provider-onboarding.js';
 import { negotiateLanguage } from '../lib/i18n.js';
 import {
   countParam,
@@ -386,13 +392,6 @@ function median(values: number[]): number | null {
   values.sort((a, b) => a - b);
   const middle = Math.floor(values.length / 2);
   return values.length % 2 === 1 ? values[middle]! : (values[middle - 1]! + values[middle]!) / 2;
-}
-
-/** Case-insensitive on Postgres; SQLite's LIKE is already case-insensitive for ASCII. */
-function nameContains(q: string): { contains: string; mode?: string } {
-  const filter: { contains: string; mode?: string } = { contains: q };
-  if (isPostgres) filter.mode = 'insensitive';
-  return filter;
 }
 
 const ANALYTICS_GRANULARITIES = {
@@ -936,10 +935,7 @@ export function providerRoutes(app: FastifyInstance): void {
       }
       const { days, granularity, fill } = parsed.data;
 
-      const provider = await prisma.provider.findUnique({
-        where: { address },
-        select: { address: true, name: true },
-      });
+      const provider = await providerRepository.findProviderSummary(address);
       if (!provider) throw new ApiError(404, 'provider_not_found', 'Provider not found');
 
       const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -951,20 +947,8 @@ export function providerRoutes(app: FastifyInstance): void {
       const toExclusive = new Date(toExclusiveMs);
 
       const [vouchers, ratings] = await Promise.all([
-        prisma.voucher.findMany({
-          where: {
-            providerAddress: address,
-            createdAt: { gte: fromDate, lt: toExclusive },
-          },
-          select: { createdAt: true, amount: true, status: true },
-        }),
-        prisma.providerRating.findMany({
-          where: {
-            providerAddress: address,
-            ratedAt: { gte: fromDate, lt: toExclusive },
-          },
-          select: { ratedAt: true, rating: true },
-        }),
+        providerRepository.listProviderVouchersInWindow(address, fromDate, toExclusive),
+        providerRepository.listProviderRatingsInWindow(address, fromDate, toExclusive),
       ]);
 
       type Bucket = {
@@ -1004,7 +988,7 @@ export function providerRoutes(app: FastifyInstance): void {
       for (const voucher of vouchers) {
         const key = periodStart(utcDateString(voucher.createdAt), granularity);
         const bucket = bucketFor(key);
-        const amount = BigInt(voucher.amount);
+        const amount = BigInt(decimalString(voucher.amount));
         bucket.vouchersServed += 1;
         bucket.amount += amount;
         totals.vouchersServed += 1;

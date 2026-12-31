@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { prisma } from '../../db.js';
+import { listVouchersWithProviderByIds } from '../../repositories/vouchers.js';
 import { ApiError } from '../../lib/errors.js';
 import { LIST_ROUTE_RATE_LIMIT } from '../../lib/rate-limits.js';
 import { serviceLabels } from '../../lib/services.js';
@@ -62,10 +62,7 @@ export function registerVoucherBulk(app: FastifyInstance): void {
       // with duplicates in it would otherwise do the work twice.
       const ids = [...new Set(parsed.data.ids)];
 
-      const vouchers = (await prisma.voucher.findMany({
-        where: { id: { in: ids } },
-        include: { provider: true },
-      })) as unknown as Row[];
+      const vouchers = (await listVouchersWithProviderByIds(ids)) as unknown as Row[];
       const byId = new Map(vouchers.map((v) => [v.id, v]));
       const found = ids.flatMap((id) => {
         const row = byId.get(id);

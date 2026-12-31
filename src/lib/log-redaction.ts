@@ -70,8 +70,10 @@ function escapeRegExp(value: string): string {
  * and only matches a real parameter introduced by `?` or `&`.
  */
 export function redactUrl(url: string, fields: readonly string[]): string {
-  if (fields.length === 0) return url;
-  let out = url;
+  // A beneficiary pseudonym in the path is masked whatever the configured
+  // fields are: it is patient data, not an opt-in filter.
+  let out = url.replace(BENEFICIARY_REF_PATH, `$1${REDACTED_URL_VALUE}`);
+  if (fields.length === 0) return out;
   for (const field of fields) {
     if (field.includes('.')) continue;
     const pattern = new RegExp(`([?&]${escapeRegExp(field)}=)[^&#]*`, 'gi');

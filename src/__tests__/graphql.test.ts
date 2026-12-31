@@ -156,14 +156,13 @@ describe('POST /v1/graphql (#430)', () => {
   });
 
   it('refuses an unfiltered voucher list, as the REST route does', async () => {
-    const { statusCode, body } =
-      await graphql(`
-        {
-          vouchers {
-            total
-          }
+    const { statusCode, body } = await graphql(`
+      {
+        vouchers {
+          total
         }
-      `);
+      }
+    `);
     expect(statusCode).toBe(200);
     expect(body.data).toBeNull();
     const errors = body.errors as { message: string; extensions?: { code?: string } }[];

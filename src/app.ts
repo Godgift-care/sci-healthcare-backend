@@ -51,9 +51,20 @@ import {
   sendProblem,
   sendRouteNotFound,
 } from './lib/errors.js';
+import { parseAdminSecrets } from './lib/admin-signature.js';
 import { registerFeatureFlagMiddleware } from './lib/feature-flags.js';
 import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-allowed.js';
-import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
+import { apiKeyIdentityForHeader, parseApiKeyHashes } from './lib/api-keys.js';
+import { AUDIT_ACTIONS, recordStateChange } from './lib/audit.js';
+import {
+  jsonApiCollection,
+  JSON_API_TYPE,
+  JsonApiIdMissingError,
+  negotiateJsonApi,
+  toJsonApiDocument,
+  toJsonApiErrors,
+} from './lib/json-api.js';
+import { degradedStatus, isShedPath, type DegradedStatus } from './lib/degraded.js';
 import {
   parseRedactFields,
   redactUrl,
@@ -65,6 +76,7 @@ import { openapiDocsTransform } from './lib/openapi.js';
 import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
 import { adminRoutes } from './routes/admin.js';
+import { adminAuditLogRoutes } from './routes/admin-audit-log.js';
 import { attesterRoutes } from './routes/attesters.js';
 import { batchRoutes } from './routes/batch.js';
 import { beneficiaryRoutes } from './routes/beneficiaries.js';
@@ -82,7 +94,6 @@ import { sponsorRoutes } from './routes/sponsors.js';
 import { streamRoutes } from './routes/stream.js';
 import { websocketRoutes } from './routes/websocket.js';
 import { transactionRoutes } from './routes/transactions.js';
-import { webhookRoutes } from './routes/webhooks.js';
 import { voucherRoutes } from './routes/vouchers/index.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import { DEFAULT_RATE_LIMIT } from './lib/rate-limits.js';
@@ -183,6 +194,10 @@ export type BuildAppOptions = {
 declare module 'fastify' {
   interface FastifyRequest {
     apiKeyId: string | null;
+    /** Integrator name behind the matched API key, for logs and metrics. */
+    apiKeyIntegrator: string | null;
+    /** Degraded-mode snapshot taken once per request (#385). */
+    degradedStatus: DegradedStatus | null;
     traceSpan: Span | null;
   }
 }
@@ -264,14 +279,13 @@ async function registerRoutes(
   adminSecrets: readonly string[],
 ): Promise<void> {
   await scope.register(healthRoutes);
-  await scope.register(adminRoutes);
+  await scope.register(adminAuditLogRoutes);
   await scope.register(providerRoutes);
   await scope.register(serviceRoutes);
   await scope.register(searchRoutes);
   await scope.register(voucherRoutes);
   await scope.register(disputeRoutes);
   await scope.register(transactionRoutes);
-  await scope.register(webhookRoutes);
   await scope.register(receiptRoutes);
   await scope.register(feedRoutes);
   await scope.register(governanceRoutes);
@@ -284,6 +298,8 @@ async function registerRoutes(
   await scope.register(webhookRoutes);
   await scope.register(adminRoutes, { secrets: adminSecrets });
   await scope.register(batchRoutes);
+  // Hidden from the OpenAPI document; the schema is served by introspection (#430).
+  await scope.register(graphqlRoutes);
 }
 
 /**
@@ -322,54 +338,6 @@ export async function buildApp(
   });
 
   installBodyLimits(app, { maxBodyBytes: bodyLimit, maxJsonDepth });
-
-  // One server span per request, continuing an incoming W3C trace context
-  // when the caller supplied one (#451), and active for the rest of the
-  // request so outgoing RPC calls inherit the same trace.
-  app.decorateRequest('traceSpan', null);
-  const requestSpanEnd = new WeakMap<FastifyRequest, () => void>();
-  app.addHook('onRequest', (req, reply, done) => {
-    const path = req.url.split('?')[0]!.split('#')[0]!;
-    const route = req.routeOptions.url;
-    const parent = extractTraceContext(req.headers);
-    const span = startSpan(`${req.method} ${route ?? path}`, {
-      parent,
-      kind: SpanKind.SERVER,
-      attributes: {
-        'http.request.method': req.method,
-        'url.path': path,
-        ...(route !== undefined ? { 'http.route': route } : {}),
-      },
-    });
-    req.traceSpan = span;
-
-    let finished = false;
-    const finish = (): void => {
-      if (finished) return;
-      finished = true;
-      span.setAttribute('http.response.status_code', reply.statusCode);
-      if (reply.statusCode >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
-      span.end();
-    };
-    requestSpanEnd.set(req, finish);
-    // A hijacked response (the SSE stream) never reaches onResponse; its
-    // socket close is the fallback that ends the span exactly once.
-    reply.raw.once('close', finish);
-
-    runWithTraceContext(trace.setSpan(parent, span), () => done());
-  });
-
-  app.addHook('onError', async (req, _reply, err) => {
-    const span = req.traceSpan;
-    if (!span) return;
-    span.recordException(err);
-    span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
-  });
-
-  app.addHook('onResponse', (req, _reply, done) => {
-    requestSpanEnd.get(req)?.();
-    done();
-  });
 
   // One server span per request, continuing an incoming W3C trace context
   // when the caller supplied one (#451), and active for the rest of the

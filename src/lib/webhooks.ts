@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { Prisma } from '@prisma/client';
 import type { Span } from '@opentelemetry/api';
@@ -21,7 +21,7 @@ import {
   webhookDeliveryDuration,
 } from './metrics.js';
 import { assertSafeDestination, UnsafeDestinationError, type ResolveHost } from './url-safety.js';
-import { signWebhook } from './webhook-signature.js';
+import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 import {
   DEFAULT_WEBHOOK_BACKOFF_STRATEGY,
   DEFAULT_WEBHOOK_BASE_BACKOFF_MS,
@@ -32,14 +32,13 @@ import {
   type WebhookBackoffStrategy,
   type WebhookRetryPolicy,
 } from './webhook-retry.js';
-import { isTracingEnabled, traceparentHeader, withSpan } from '../tracing.js';
+import { isTracingEnabled, traceContextHeaders, withSpan } from '../tracing.js';
+import { activeSubscriptionEndpoints } from './webhook-subscriptions.js';
+
+export { signWebhook, WEBHOOK_SIGNATURE_HEADER } from './webhook-signature.js';
 
 export type { WebhookBackoffStrategy, WebhookRetryPolicy } from './webhook-retry.js';
 export { retryDelayMs } from './webhook-retry.js';
-
-// Re-exported so callers and tests can reach the signer through the webhooks
-// barrel, the way they did before it moved into its own module.
-export { signWebhook };
 
 /**
  * Signed webhook notifications for voucher, clinic and service events.
@@ -207,11 +206,6 @@ function deliveryRow(url: string, event: WebhookEvent): Prisma.WebhookDeliveryCr
   return { ...common, provider: event.provider, status: event.status };
 }
 
-/** Hex HMAC-SHA256 of `body` under `secret`. */
-export function signWebhook(body: string, secret: string): string {
-  return createHmac('sha256', secret).update(body).digest('hex');
-}
-
 /**
  * Public view of one configured subscription, with secrets removed (#444).
  *
@@ -247,11 +241,6 @@ export function webhookSubscriptions(
  */
 export function webhookSignatureHeader(body: string, secrets: readonly string[]): string {
   return secrets.map((secret) => signWebhook(body, secret)).join(', ');
-}
-
-/** Hex HMAC-SHA256 of `body` under `secret`. */
-export function signWebhook(body: string, secret: string): string {
-  return createHmac('sha256', secret).update(body).digest('hex');
 }
 
 /**
@@ -312,9 +301,21 @@ export async function enqueueWebhook(
   // one clinic's `voucher_settled` does not get a row it will never be sent.
   const targets = targetsAll.filter((endpoint) => endpointWantsEvent(endpoint, event));
   if (targets.length === 0) return;
-  await tx.webhookDelivery.createMany({
-    data: targets.map((endpoint) => deliveryRow(endpoint.url, event)),
-  });
+  for (const endpoint of targets) {
+    const row = deliveryRow(endpoint.url, event);
+    if (event.eventId === undefined) {
+      await tx.webhookDelivery.create({ data: row });
+      continue;
+    }
+    // Upsert on the id derived from the event, so a replay is a no-op (#463).
+    // createMany cannot skip duplicates on SQLite.
+    const id = deliveryId(event.eventId, endpoint.url);
+    await tx.webhookDelivery.upsert({
+      where: { id },
+      create: { ...row, id },
+      update: {},
+    });
+  }
 }
 
 /** Backoff in milliseconds for the given attempt count. Defaults to exponential. */
@@ -927,7 +928,8 @@ export class WebhookDispatcher {
       baseMs: this.baseBackoffMs,
       maxMs: this.maxBackoffMs,
     };
-    this.batchSize = opts.batchSize ?? 50;
+    this.batchSize = opts.batchSize ?? env.WEBHOOK_DELIVERY_BATCH_SIZE;
+    this.concurrency = opts.concurrency ?? env.WEBHOOK_DELIVERY_CONCURRENCY;
     this.now = opts.now ?? (() => new Date());
     this.allowPrivate = opts.allowPrivate ?? WEBHOOK_ALLOW_PRIVATE;
     this.resolveHost = opts.resolveHost;
