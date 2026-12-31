@@ -8,7 +8,7 @@
 #   build   - everything, including the Prisma CLI, used by the `migrate`
 #             service in docker-compose.yml to apply the schema before the
 #             API starts.
-#   runtime - production dependencies only, non-root, runs `dist/src/index.js`.
+#   runtime - production dependencies only, non-root, runs `dist/index.js`.
 #
 # The committed schema stays on SQLite; `scripts/use-postgres.sh` flips it to
 # Postgres inside the image, so a contributor cloning the repo still needs no
@@ -44,8 +44,7 @@ COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/dist ./dist
-# tsc does not emit the runtime JSON fixture read by src/lib/openapi.ts.
-COPY --from=build /app/src/fixtures ./dist/src/fixtures
+# dist/fixtures (the OpenAPI docs src/lib/openapi.ts reads) is copied by `npm run build`.
 
 # The image never needs to write to disk; run it as the unprivileged user that
 # ships with the Node image.
@@ -59,4 +58,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || '8080') + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
 
-CMD ["node", "dist/src/index.js"]
+CMD ["node", "dist/index.js"]

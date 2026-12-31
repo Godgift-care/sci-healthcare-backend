@@ -1,0 +1,10 @@
+{
+  "$comment": "What `npm run build` emits: the server under src/, into dist/ with src/ as the root, so dist/index.js and dist/scripts/*.js are where package.json, render.yaml and the Dockerfile run them. tsconfig.json type-checks more than src/ (scripts/, packages/, examples/, test/); emitting from it makes tsc pick the repository root as rootDir and writes dist/src/index.js instead, which broke every `node dist/...` script from #329 on. Tests are not emitted.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist", "src/**/*.test.ts", "src/__tests__/**"]
+}
