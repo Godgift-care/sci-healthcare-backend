@@ -394,17 +394,43 @@ export async function waitForDatabase(
 
   // Say why: "can't reach the server", "authentication failed" and "database
   // does not exist" need different fixes, and without the cause a hosted
-  // deploy only logs that the check failed.
-  const cause = lastError === undefined ? '' : `: ${describeConnectError(lastError)}`;
-  throw new Error(`Database did not become reachable within ${timeoutMs}ms${cause}`);
+  // deploy only logs that the check failed. Only a fixed explanation chosen
+  // by Prisma's error code is reported, never the raw error text, which can
+  // carry parts of DATABASE_URL.
+  throw new DatabaseUnavailableError(timeoutMs, connectFailureReason(lastError));
 }
 
-/** The last connection error as one line, with any URL credentials removed. */
-export function describeConnectError(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
-  return message
-    .replace(/(\w+:\/\/)[^\s/@]*@/g, '$1***@')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 500);
+/** Prisma connection error codes and what each means for DATABASE_URL. */
+const CONNECT_FAILURE_REASONS: Readonly<Record<string, string>> = {
+  P1000: 'authentication failed; check the user and password in DATABASE_URL',
+  P1001:
+    "can't reach the database server; check the host and port in DATABASE_URL and that the database is running",
+  P1002: 'the database server did not answer in time',
+  P1003: 'the database named in DATABASE_URL does not exist',
+  P1010: 'the database user was denied access',
+  P1011: 'the TLS connection to the database failed',
+  P1017: 'the database server closed the connection',
+};
+
+/** A fixed, credential-free explanation of a failed `$connect`. */
+export function connectFailureReason(err: unknown): string {
+  if (err === undefined) return 'no connection attempt completed';
+  const code: unknown =
+    typeof err === 'object' && err !== null ? Reflect.get(err, 'errorCode') : undefined;
+  for (const [known, reason] of Object.entries(CONNECT_FAILURE_REASONS)) {
+    if (code === known) return `${known}: ${reason}`;
+  }
+  return 'unrecognised connection error';
+}
+
+/** Thrown by `waitForDatabase` when the deadline passes. */
+export class DatabaseUnavailableError extends Error {
+  constructor(
+    timeoutMs: number,
+    /** Fixed text from `connectFailureReason`; safe to log. */
+    readonly reason: string,
+  ) {
+    super(`Database did not become reachable within ${timeoutMs}ms: ${reason}`);
+    this.name = 'DatabaseUnavailableError';
+  }
 }
