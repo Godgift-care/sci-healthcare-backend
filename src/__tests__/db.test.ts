@@ -1,7 +1,13 @@
 import { PrismaClient } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { buildDatabaseUrl, disconnect, waitForDatabase } from '../db.js';
+import {
+  buildDatabaseUrl,
+  connectFailureReason,
+  DatabaseUnavailableError,
+  disconnect,
+  waitForDatabase,
+} from '../db.js';
 
 describe('waitForDatabase', () => {
   it('succeeds after repeated failures', async () => {
@@ -30,26 +36,36 @@ describe('waitForDatabase', () => {
     };
 
     await expect(waitForDatabase(client, 150, async () => {})).rejects.toThrow(
-      'Database did not become reachable within 150ms: database refused connection',
+      'Database did not become reachable within 150ms: unrecognised connection error',
     );
   });
 
-  it('reports the last connection error without credentials', async () => {
+  it('explains a known Prisma connection error without echoing it', async () => {
     const client = {
       $connect: async () => {
-        throw new Error(
-          "Can't reach database server at `postgresql://sci:s3cret@dpg-x.oregon-postgres.render.com:5432`\n\nPlease make sure it is running.",
+        throw Object.assign(
+          new Error("Can't reach database server at `postgresql://sci:s3cret@db.example:5432`"),
+          { errorCode: 'P1001' },
         );
       },
     };
 
-    const err = await waitForDatabase(client, 50, async () => {}).catch((e: Error) => e);
-    expect(err).toBeInstanceOf(Error);
-    const message = (err as Error).message;
-    expect(message).toContain("Can't reach database server");
-    expect(message).toContain('postgresql://***@dpg-x.oregon-postgres.render.com:5432');
+    const err = await waitForDatabase(client, 50, async () => {}).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DatabaseUnavailableError);
+    const { reason, message } = err as DatabaseUnavailableError;
+    expect(reason).toMatch(/^P1001: can't reach the database server/);
+    expect(message).toContain(reason);
     expect(message).not.toContain('s3cret');
-    expect(message).not.toContain('\n');
+    expect(message).not.toContain('db.example');
+  });
+
+  it('maps each known code and falls back for the rest', () => {
+    expect(connectFailureReason({ errorCode: 'P1000' })).toMatch(/^P1000: authentication failed/);
+    expect(connectFailureReason({ errorCode: 'P1003' })).toMatch(/does not exist/);
+    expect(connectFailureReason({ errorCode: 'P9999' })).toBe('unrecognised connection error');
+    expect(connectFailureReason(new Error('boom'))).toBe('unrecognised connection error');
+    expect(connectFailureReason(null)).toBe('unrecognised connection error');
+    expect(connectFailureReason(undefined)).toBe('no connection attempt completed');
   });
 });
 

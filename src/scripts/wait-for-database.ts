@@ -6,8 +6,14 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
+  // `reason` (set by DatabaseUnavailableError) is fixed text chosen by
+  // Prisma's error code, never the raw error, so nothing from DATABASE_URL
+  // reaches the deploy log.
+  const reason = (err as { reason?: unknown } | null)?.reason;
   console.error(
-    `Database availability check failed: ${err instanceof Error ? err.message : String(err)}`,
+    typeof reason === 'string'
+      ? `Database availability check failed: ${reason}`
+      : 'Database availability check failed',
   );
   process.exit(1);
 });

@@ -496,7 +496,17 @@ describe('small operator scripts', () => {
     exitSpy.mockClear();
     mocks.waitForDatabase.mockRejectedValueOnce(new Error('down'));
     await run('wait-for-database');
-    expect(errorSpy).toHaveBeenCalledWith('Database availability check failed: down');
+    expect(errorSpy).toHaveBeenCalledWith('Database availability check failed');
+    expect(exitSpy).toHaveBeenCalledWith(1);
+
+    exitSpy.mockClear();
+    mocks.waitForDatabase.mockRejectedValueOnce(
+      Object.assign(new Error('deadline'), { reason: "P1001: can't reach the database server" }),
+    );
+    await run('wait-for-database');
+    expect(errorSpy).toHaveBeenCalledWith(
+      "Database availability check failed: P1001: can't reach the database server",
+    );
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
