@@ -188,6 +188,13 @@ gap:
    WHERE id = 1;
    ```
 2. Restart the indexer. It picks up from the new cursor.
+
+Without database access (for example Render's free plan, which has no
+shell), set `INDEXER_ACCEPT_RETENTION_GAP=true` and redeploy instead. On the
+next poll the indexer moves its cursor to the oldest ledger the RPC serves,
+clears the gap and logs the skipped range (`accepted RPC retention gap`).
+It has no effect while `INDEXER_ARCHIVE_RPC_URL` is set, since the archive
+can fill the range.
 3. Events between the old cursor and the new one are permanently lost.
 
 #### Option C — Full reindex

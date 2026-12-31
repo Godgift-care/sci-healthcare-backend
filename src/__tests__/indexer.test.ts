@@ -180,6 +180,35 @@ describe('RPC retention gap', () => {
     );
   });
 
+  it('accepts the gap and resumes from the oldest ledger when the operator opts in', async () => {
+    vi.spyOn(server, 'getHealth').mockResolvedValue({
+      oldestLedger: 200,
+      latestLedger: 1000,
+    } as never);
+    stubEvents([], 100);
+    const saved = env.INDEXER_ACCEPT_RETENTION_GAP;
+    (env as { INDEXER_ACCEPT_RETENTION_GAP: string }).INDEXER_ACCEPT_RETENTION_GAP = 'true';
+    try {
+      const log = fakeLog();
+      await new Indexer(log).tick();
+
+      const state = await prisma.indexerState.findUniqueOrThrow({ where: { id: 1 } });
+      expect(state.gap).toBe(false);
+      expect(state.lastLedger).toBe(199);
+      expect(state.gapOldestLedger).toBeNull();
+      expect(log.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ skippedFrom: 101, skippedTo: 199, resumeFrom: 200 }),
+        expect.stringContaining('accepted RPC retention gap'),
+      );
+      expect(log.error).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining('retention window'),
+      );
+    } finally {
+      (env as { INDEXER_ACCEPT_RETENTION_GAP: string }).INDEXER_ACCEPT_RETENTION_GAP = saved;
+    }
+  });
+
   it('logs the gap error only once', async () => {
     vi.spyOn(server, 'getHealth').mockResolvedValue({
       oldestLedger: 200,
