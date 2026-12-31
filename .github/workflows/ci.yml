@@ -202,6 +202,9 @@ jobs:
       - run: ./scripts/use-postgres.sh
       - run: ./scripts/check-populated-migrations.sh
       - run: ./scripts/check-migration-rollbacks.sh
+      # Fails when the committed migrations applied to a fresh database do
+      # not produce prisma/schema.prisma (#466).
+      - run: ./scripts/check-schema-drift.sh
 
   # Fails the pull request on high and critical advisories in production
   # dependencies. Threshold: `--audit-level=high` — moderate findings are
