@@ -5,7 +5,9 @@ async function main(): Promise<void> {
   await disconnect();
 }
 
-main().catch(() => {
-  console.error('Database availability check failed');
+main().catch((err: unknown) => {
+  console.error(
+    `Database availability check failed: ${err instanceof Error ? err.message : String(err)}`,
+  );
   process.exit(1);
 });

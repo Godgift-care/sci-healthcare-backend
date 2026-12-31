@@ -30,8 +30,26 @@ describe('waitForDatabase', () => {
     };
 
     await expect(waitForDatabase(client, 150, async () => {})).rejects.toThrow(
-      'Database did not become reachable within 150ms',
+      'Database did not become reachable within 150ms: database refused connection',
     );
+  });
+
+  it('reports the last connection error without credentials', async () => {
+    const client = {
+      $connect: async () => {
+        throw new Error(
+          "Can't reach database server at `postgresql://sci:s3cret@dpg-x.oregon-postgres.render.com:5432`\n\nPlease make sure it is running.",
+        );
+      },
+    };
+
+    const err = await waitForDatabase(client, 50, async () => {}).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    const message = (err as Error).message;
+    expect(message).toContain("Can't reach database server");
+    expect(message).toContain('postgresql://***@dpg-x.oregon-postgres.render.com:5432');
+    expect(message).not.toContain('s3cret');
+    expect(message).not.toContain('\n');
   });
 });
 

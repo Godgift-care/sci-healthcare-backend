@@ -376,12 +376,14 @@ export async function waitForDatabase(
 ): Promise<void> {
   const startedAt = Date.now();
   let delayMs = 1000;
+  let lastError: unknown;
 
   while (Date.now() - startedAt < timeoutMs) {
     try {
       await connector.$connect();
       return;
-    } catch {
+    } catch (err) {
+      lastError = err;
       const remainingMs = timeoutMs - (Date.now() - startedAt);
       if (remainingMs <= 0) break;
       const waitMs = Math.min(delayMs, remainingMs);
@@ -390,5 +392,19 @@ export async function waitForDatabase(
     }
   }
 
-  throw new Error(`Database did not become reachable within ${timeoutMs}ms`);
+  // Say why: "can't reach the server", "authentication failed" and "database
+  // does not exist" need different fixes, and without the cause a hosted
+  // deploy only logs that the check failed.
+  const cause = lastError === undefined ? '' : `: ${describeConnectError(lastError)}`;
+  throw new Error(`Database did not become reachable within ${timeoutMs}ms${cause}`);
+}
+
+/** The last connection error as one line, with any URL credentials removed. */
+export function describeConnectError(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  return message
+    .replace(/(\w+:\/\/)[^\s/@]*@/g, '$1***@')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 500);
 }
